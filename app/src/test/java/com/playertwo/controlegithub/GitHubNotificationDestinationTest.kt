@@ -4,6 +4,7 @@ import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GitHubNotificationDestinationTest {
@@ -20,6 +21,40 @@ class GitHubNotificationDestinationTest {
                 url = "https://api.github.com/repos/acme/app/pulls/12"
             ))
         )
+    }
+
+    @Test
+    fun releaseWithTrustedMatchingUrlResolvesExactReleaseId() {
+        val largeId = 3_000_000_042L
+        val item = notification(
+            type = "Release",
+            repository = "Acme/App",
+            url = "https://api.github.com/repos/acme/app/releases/$largeId"
+        )
+        assertEquals(
+            GitHubNotificationDestination.Release("Acme/App", largeId),
+            notificationDestination(item)
+        )
+        assertNull(releaseDestinationFallbackReason(item))
+    }
+
+    @Test
+    fun releaseFallbackReasonExplainsMissingUntrustedAndDivergentTargets() {
+        val missingUrl = notification(type = "Release", url = null)
+        assertEquals(GitHubNotificationDestination.Repository("acme/app"), notificationDestination(missingUrl))
+        assertTrue(releaseDestinationFallbackReason(missingUrl).orEmpty().contains("identificador"))
+
+        val untrustedUrl = notification(type = "Release", url = "https://evil.example/repos/acme/app/releases/1")
+        assertEquals(GitHubNotificationDestination.Repository("acme/app"), notificationDestination(untrustedUrl))
+        assertTrue(releaseDestinationFallbackReason(untrustedUrl).orEmpty().contains("confiável"))
+
+        val divergentRepo = notification(
+            type = "Release",
+            repository = "other-owner/other-repo",
+            url = "https://api.github.com/repos/captured/name/releases/1"
+        )
+        assertEquals(GitHubNotificationDestination.Repository("other-owner/other-repo"), notificationDestination(divergentRepo))
+        assertTrue(releaseDestinationFallbackReason(divergentRepo).orEmpty().contains("outro repositório"))
     }
 
     @Test
