@@ -1,6 +1,7 @@
 package com.playertwo.controlegithub
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.MutableState
@@ -9,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.BufferedReader
+import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -17,16 +21,26 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class GitHubRepositoriesFilterScreenTest {
     @get:Rule val compose = createComposeRule()
     private val favorites = MemoryRepositoryFavoritesStore()
+
+    @Before fun resetSharedGridColumns() {
+        runBlocking {
+            RepositoryGridPreferences(InstrumentationRegistry.getInstrumentation().targetContext)
+                .setColumns(DEFAULT_REPOSITORY_GRID_COLUMNS)
+        }
+    }
 
     @Test fun loadedRepositoryListOffersFavoritesFilter() {
         RepositoryFixtureApi().use { api ->
@@ -37,6 +51,14 @@ class GitHubRepositoriesFilterScreenTest {
             }
             if (pauseForMaestroPreviewIfRequested()) return
 
+            compose.onNodeWithTag("my_repo_filters")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Recolhido"))
+            compose.onNodeWithText("Favoritos").assertDoesNotExist()
+
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithTag("my_repo_filters")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expandido"))
             compose.onNodeWithText("Favoritos").assertIsDisplayed()
             assertEquals(1, api.requestCount.get())
         }
@@ -49,6 +71,7 @@ class GitHubRepositoriesFilterScreenTest {
 
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.onNodeWithContentDescription("Remover acme/Mobile dos favoritos").assertIsDisplayed()
+            compose.onNodeWithTag("my_repo_filters").performClick()
             compose.onNodeWithText("Favoritos").performClick()
 
             compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
@@ -88,6 +111,7 @@ class GitHubRepositoriesFilterScreenTest {
             showRepositories(api)
             awaitRepositories(api)
             compose.onNodeWithText("Não foi possível carregar favoritos").assertIsDisplayed()
+            compose.onNodeWithTag("my_repo_filters").performClick()
             compose.onNodeWithText("Favoritos").assertIsNotEnabled()
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").assertIsNotEnabled()
 
@@ -142,6 +166,7 @@ class GitHubRepositoriesFilterScreenTest {
             assertEquals(1, api.requestCount.get())
 
             compose.onNodeWithContentDescription("Limpar busca").performClick()
+            compose.onNodeWithTag("my_repo_filters").performClick()
             compose.onNodeWithText("Públicos").performClick()
             compose.onNodeWithText("Markdown").performClick()
             compose.onNodeWithText("acme/docs").assertIsDisplayed()
@@ -216,19 +241,180 @@ class GitHubRepositoriesFilterScreenTest {
             compose.onNodeWithText("Nenhum repositório acessível").assertDoesNotExist()
             assertEquals(1, api.requestCount.get())
 
+            compose.onNodeWithContentDescription("Limpar busca").performClick()
+            compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
+
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithText("Favoritos").performClick()
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithText("Filtros (1)").assertIsDisplayed()
+            compose.onNodeWithText("Nenhum repositório corresponde aos critérios").assertIsDisplayed()
             compose.onNodeWithText("Limpar filtros").performClick()
             compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
+            compose.onNodeWithText("Filtros").assertIsDisplayed()
             assertEquals(1, api.requestCount.get())
+        }
+    }
+
+    @Test fun defaultSortPrioritizesRecentPushWithNullsLastAndPreservesSortOnClear() {
+        val now = java.time.Instant.now()
+        val newest = now.minusSeconds(3600).toString()
+        val older = now.minusSeconds(86400 * 30).toString()
+        val page2Newest = now.minusSeconds(60).toString()
+        val page1Json = """[
+          {"id":1,"name":"NoDate","full_name":"acme/NoDate","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":5,"pushed_at":null,"updated_at":"$newest"},
+          {"id":2,"name":"Older","full_name":"acme/Older","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":10,"pushed_at":"$older"},
+          {"id":3,"name":"Newest","full_name":"acme/Newest","owner":{"login":"acme"},"private":true,"description":null,"language":"Kotlin","stargazers_count":1,"pushed_at":"$newest"}
+        ]"""
+        val page2Json = """[
+          {"id":4,"name":"PageTwoFresh","full_name":"acme/PageTwoFresh","owner":{"login":"acme"},"private":false,"description":null,"language":"Java","stargazers_count":0,"pushed_at":"$page2Newest"}
+        ]"""
+        RepositoryFixtureApi(firstPageOverride = page1Json, nextPageOverride = page2Json).use { api ->
+            showRepositories(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("acme/Newest").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("my_repo_sort").assertIsDisplayed()
+            compose.onNodeWithText("Ordem: Push recente").assertIsDisplayed()
+            compose.onNodeWithText("Ordem dos 3 repositórios carregados.").assertIsDisplayed()
+
+            val newestTop = compose.onNodeWithTag("repo_card_3").getUnclippedBoundsInRoot().top
+            val olderTop = compose.onNodeWithTag("repo_card_2").getUnclippedBoundsInRoot().top
+            val noDateTop = compose.onNodeWithTag("repo_card_1").getUnclippedBoundsInRoot().top
+            assert(newestTop < olderTop && olderTop < noDateTop) {
+                "Expected Newest ($newestTop) < Older ($olderTop) < NoDate ($noDateTop)"
+            }
+
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithText("Privados").performClick()
+            compose.onNodeWithText("Filtros (1)").assertIsDisplayed()
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithText("Filtros (1)").assertIsDisplayed()
+            compose.onNodeWithText("acme/Newest").assertIsDisplayed()
+            compose.onNodeWithText("acme/Older").assertDoesNotExist()
+
+            compose.onNodeWithTag("my_repo_sort").performClick()
+            compose.onNodeWithText("Nome").performClick()
+            compose.onNodeWithText("Ordem: Nome").assertIsDisplayed()
+
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithTag("repo_grid_columns_2").performClick()
+            compose.onNodeWithText("Limpar filtros").performClick()
+            compose.onNodeWithText("Ordem: Nome").assertIsDisplayed()
+            compose.onNodeWithText("Filtros").assertIsDisplayed()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Older").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Older").assertIsDisplayed()
+
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("my_repo_sort"))
+            compose.onNodeWithTag("my_repo_sort").performClick()
+            compose.onNodeWithText("Push recente").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Carregar mais"))
+            compose.onNodeWithText("Carregar mais").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("PageTwoFresh").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Ordem dos 3 repositórios carregados.").assertDoesNotExist()
+        }
+    }
+
+    @Test fun poorHealthCardsHighlightOnlyEmptyStaleAndAbandonedInLightTheme() {
+        val now = java.time.Instant.now()
+        val stalePush = now.minusSeconds(86400L * 220).toString()
+        val abandonedPush = now.minusSeconds(86400L * 420).toString()
+        val activePush = now.minusSeconds(86400L * 2).toString()
+        val healthJson = """[
+          {"id":11,"name":"EmptyRepo","full_name":"acme/EmptyRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":0,"archived":false,"pushed_at":"$activePush"},
+          {"id":12,"name":"StaleRepo","full_name":"acme/StaleRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":"$stalePush"},
+          {"id":13,"name":"AbandonedRepo","full_name":"acme/AbandonedRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":"$abandonedPush"},
+          {"id":14,"name":"ArchivedRepo","full_name":"acme/ArchivedRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":true,"pushed_at":"$abandonedPush"},
+          {"id":15,"name":"ActiveRepo","full_name":"acme/ActiveRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":"$activePush"},
+          {"id":16,"name":"UnknownRepo","full_name":"acme/UnknownRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":null}
+        ]"""
+        RepositoryFixtureApi(firstPageOverride = healthJson, emptyCommits409 = true).use { api ->
+            showRepositories(api, themeMode = AppThemeMode.LIGHT)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Vazio · sem arquivos").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("acme/ActiveRepo").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_card_11").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, true))
+            compose.onNodeWithTag("repo_card_15").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_12"))
+            compose.onNodeWithTag("repo_card_12").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, true))
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_13"))
+            compose.onNodeWithTag("repo_card_13").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, true))
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_14"))
+            compose.onNodeWithTag("repo_card_14").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_16"))
+            compose.onNodeWithTag("repo_card_16").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
+        }
+    }
+
+    @Test fun poorHealthStatusesRenderInDarkThemeWithTwoAndThreeColumns() {
+        val now = java.time.Instant.now()
+        val stalePush = now.minusSeconds(86400L * 220).toString()
+        val abandonedPush = now.minusSeconds(86400L * 420).toString()
+        val activePush = now.minusSeconds(86400L * 2).toString()
+        val healthJson = """[
+          {"id":11,"name":"EmptyRepo","full_name":"acme/EmptyRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":0,"archived":false,"pushed_at":"$activePush"},
+          {"id":12,"name":"StaleRepo","full_name":"acme/StaleRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":"$stalePush"},
+          {"id":13,"name":"AbandonedRepo","full_name":"acme/AbandonedRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":false,"pushed_at":"$abandonedPush"},
+          {"id":14,"name":"ArchivedRepo","full_name":"acme/ArchivedRepo","owner":{"login":"acme"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0,"size":10,"archived":true,"pushed_at":"$abandonedPush"}
+        ]"""
+        RepositoryFixtureApi(firstPageOverride = healthJson, emptyCommits409 = true).use { api ->
+            showRepositories(api, themeMode = AppThemeMode.DARK)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Vazio · sem arquivos").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("acme/EmptyRepo").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("my_repo_filters").performClick()
+            compose.onNodeWithTag("repo_grid_columns_2").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("EmptyRepo").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_card_11").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, true))
+            compose.onNodeWithTag("repo_card_14").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
+
+            compose.onNodeWithTag("repo_grid_columns_3").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("AbandonedRepo"))
+            compose.onNodeWithText("AbandonedRepo").assertIsDisplayed()
+            val bounds = compose.onNodeWithTag("repo_card_11").getUnclippedBoundsInRoot()
+            assert(bounds.bottom - bounds.top >= 48.dp)
+        }
+    }
+
+    @Test fun exploreModeDoesNotApplyPoorHealthRedBorder() {
+        val abandonedPush = java.time.Instant.now().minusSeconds(86400L * 420).toString()
+        val searchBody = """{"total_count":1,"items":[{"id":99,"name":"ExploreStale","full_name":"other/ExploreStale","owner":{"login":"other"},"private":false,"description":null,"language":"Kotlin","stargazers_count":5,"size":10,"archived":false,"pushed_at":"$abandonedPush"}]}"""
+        RepositoryFixtureApi(searchOverride = searchBody).use { api ->
+            showRepositories(api)
+            awaitRepositories(api)
+            compose.onNodeWithTag("global_search_mode_chip").performClick()
+            compose.onNodeWithTag("global_search_input").performTextInput("ExploreStale")
+            compose.onNodeWithTag("global_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
         }
     }
 
     private fun showRepositories(
         api: RepositoryFixtureApi,
-        accountLogin: MutableState<String> = mutableStateOf("fixture-user")
+        accountLogin: MutableState<String> = mutableStateOf("fixture-user"),
+        themeMode: AppThemeMode = AppThemeMode.LIGHT
     ) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolatedGrid = RepositoryGridPreferences(
+            PreferenceDataStoreFactory.create {
+                File(context.cacheDir, "grid_test_${UUID.randomUUID()}.preferences_pb")
+            }
+        )
         compose.setContent {
             val currentLogin = accountLogin.value
-            ControleTheme(AppThemeMode.LIGHT) {
+            ControleTheme(themeMode) {
                 GitHubRepositoriesScreen(
                     modifier = Modifier,
                     client = GitHubHttpClient(baseUrl = api.baseUrl),
@@ -243,7 +429,8 @@ class GitHubRepositoriesFilterScreenTest {
                     onSessionExpired = {},
                     onLogout = {},
                     onAppearance = {},
-                    favoritesStore = favorites
+                    favoritesStore = favorites,
+                    gridPreferences = isolatedGrid
                 )
             }
         }
@@ -262,18 +449,23 @@ class GitHubRepositoriesFilterScreenTest {
         return true
     }
 
-    private class RepositoryFixtureApi : AutoCloseable {
+    private class RepositoryFixtureApi(
+        private val firstPageOverride: String? = null,
+        private val nextPageOverride: String? = null,
+        private val searchOverride: String? = null,
+        private val emptyCommits409: Boolean = false
+    ) : AutoCloseable {
         private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
         val requestCount = AtomicInteger()
-        private val firstPageBody = """[
+        private val firstPageBody = (firstPageOverride ?: """[
           {"id":1,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},"private":true,"description":null,"language":"Kotlin","stargazers_count":0},
           {"id":2,"name":"docs","full_name":"acme/docs","owner":{"login":"acme"},"private":false,"description":null,"language":"Markdown","stargazers_count":0},
           {"id":3,"name":"tools","full_name":"acme/tools","owner":{"login":"acme"},"private":false,"description":null,"language":null,"stargazers_count":0}
-        ]""".toByteArray(StandardCharsets.UTF_8)
-        private val nextPageBody = """[
+        ]""").toByteArray(StandardCharsets.UTF_8)
+        private val nextPageBody = (nextPageOverride ?: """[
           {"id":4,"name":"KotlinCLI","full_name":"acme/KotlinCLI","owner":{"login":"acme"},"private":false,"description":null,"language":"Java","stargazers_count":0}
-        ]""".toByteArray(StandardCharsets.UTF_8)
+        ]""").toByteArray(StandardCharsets.UTF_8)
 
         private val acceptThread = Thread {
             while (!server.isClosed) {
@@ -283,6 +475,36 @@ class GitHubRepositoriesFilterScreenTest {
                         val requestLine = reader.readLine().orEmpty()
                         var line = reader.readLine()
                         while (!line.isNullOrEmpty()) line = reader.readLine()
+                        if (emptyCommits409 && requestLine.contains("/commits")) {
+                            val body = """{"message":"Git Repository is empty."}""".toByteArray(StandardCharsets.UTF_8)
+                            val headers = (
+                                "HTTP/1.1 409 Conflict\r\n" +
+                                    "Content-Type: application/json\r\n" +
+                                    "Content-Length: ${body.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                ).toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write(headers)
+                                write(body)
+                                flush()
+                            }
+                            return@use
+                        }
+                        if (searchOverride != null && requestLine.contains("/search/repositories")) {
+                            val body = searchOverride.toByteArray(StandardCharsets.UTF_8)
+                            val headers = (
+                                "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: application/json\r\n" +
+                                    "Content-Length: ${body.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                ).toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write(headers)
+                                write(body)
+                                flush()
+                            }
+                            return@use
+                        }
                         requestCount.incrementAndGet()
                         val isNextPage = requestLine.contains("page=2")
                         val body = if (isNextPage) nextPageBody else firstPageBody

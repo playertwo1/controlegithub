@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -763,6 +765,11 @@ internal fun GitHubRepositoriesScreen(
                                 TextButton(onClick = { favoritesRetry++ }) { Text("Tentar novamente") }
                             }
                             favoritesWriteError -> Text("Não foi possível salvar o favorito", color = MaterialTheme.colorScheme.error)
+                            advancedFiltersExpanded && favoriteIds == null -> Text(
+                                "Carregando favoritos…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
                         }
                         if (hasNext && !advancedFiltersExpanded) {
                             Text(
@@ -890,6 +897,9 @@ internal fun GitHubRepositoriesScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Nenhum repositório corresponde aos critérios", fontWeight = FontWeight.SemiBold)
                         Text("Os critérios consideram apenas os repositórios carregados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (activeFilterCount > 0 && !advancedFiltersExpanded) {
+                            TextButton(onClick = ::clearFilters) { Text("Limpar filtros") }
+                        }
                     }
                 }
             }
@@ -940,16 +950,22 @@ private fun RepositorySortMenu(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         TextButton(
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("my_repo_sort"),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                .semantics { stateDescription = if (expanded) "Expandido" else "Recolhido" }
+                .testTag("my_repo_sort"),
             onClick = { expanded = true }
         ) {
             Text("Ordem: ${current.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             RepositorySort.entries.forEach { option ->
+                val isSelected = current == option
                 DropdownMenuItem(
                     text = { Text(option.label) },
-                    modifier = Modifier.semantics { selected = current == option },
+                    trailingIcon = if (isSelected) {
+                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                    } else null,
+                    modifier = Modifier.semantics { selected = isSelected },
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -1003,6 +1019,8 @@ private fun RepositoryGridColumnsRow(
     }
 }
 
+internal val PoorHealthBorderKey = SemanticsPropertyKey<Boolean>("PoorHealthBorder")
+
 @Composable
 private fun GitHubRepositoryCard(
     repository: GitHubRepository,
@@ -1028,13 +1046,16 @@ private fun GitHubRepositoryCard(
     val healthStatus = repository.health.status
     val poorHealth = healthStatus == RepositoryHealthStatus.EMPTY ||
         healthStatus == RepositoryHealthStatus.STALE || healthStatus == RepositoryHealthStatus.ABANDONED
+    val showsPoorHealthBorder = highlightPoorHealth && poorHealth
     Surface(
         shape = RoundedCornerShape(cornerRadius),
-        border = if (highlightPoorHealth && poorHealth) BorderStroke(1.dp, MaterialTheme.colorScheme.error) else null,
+        border = if (showsPoorHealthBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.error) else null,
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
+            .semantics { this[PoorHealthBorderKey] = showsPoorHealthBorder }
+            .testTag("repo_card_${repository.id}")
             .clickable(role = Role.Button, onClick = onClick)
     ) {
         when (columns) {
