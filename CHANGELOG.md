@@ -7,6 +7,14 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [2.8.0] — 2026-12-02
+
+### Alterado
+
+- **Meus Repositórios** passa a abrir com ordenação inicial **Push recente** (`pushed_at` decrescente, sem data por último) em um menu compacto `Ordem`, mantendo o aviso sobre itens carregados enquanto houver páginas pendentes.
+- Os filtros avançados (visibilidade, favoritos, linguagem, saúde e **Por linha** 1/2/3) passam a começar recolhidos no botão **Filtros** (com contagem dos filtros ativos); recolher preserva os filtros e **Limpar filtros** não altera busca, ordem nem quantidade por linha.
+- Repositórios com saúde **Vazio** confirmado, **Parado** ou **Abandonado** exibem contorno vermelho em **Meus Repositórios** complementando o texto de saúde, sem alterar **Explorar GitHub**.
+
 ## [2.7.2] — 2026-12-02
 
 ### Corrigido

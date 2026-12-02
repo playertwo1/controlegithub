@@ -2,6 +2,15 @@
 
 Última atualização: 2 de dezembro de 2026
 
+## Release v2.8.0
+
+- Pacote: `com.playertwo.controlegithub`
+- Versão: `2.8.0` (`versionCode = 113`)
+- Arquivo: `ControleGitHub-v2.8.0.apk` (12.866.779 bytes)
+- SHA-256: `17259C1958D6B1871D21592D9761B76E7108A2CEFD0D067F24EAB419D65CC6F8`
+- Certificado SHA-256: `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec`
+- Notas: [RELEASE_NOTES_v2.8.0.md](RELEASE_NOTES_v2.8.0.md)
+
 ## Release v2.7.2
 
 - Pacote: `com.playertwo.controlegithub`

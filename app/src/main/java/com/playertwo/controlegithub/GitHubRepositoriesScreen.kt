@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -33,6 +35,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,14 +51,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,15 +150,16 @@ internal fun GitHubRepositoriesScreen(
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
     var selectedRepository by remember(pager) { mutableStateOf<GitHubRepository?>(null) }
     var searchQuery by remember(client, accountLogin) { mutableStateOf("") }
-    var visibilityFilter by remember(client, accountLogin) { mutableStateOf(RepositoryVisibilityFilter.ALL) }
-    var languageFilter by remember(client, accountLogin) { mutableStateOf<String?>(null) }
-    var healthFilter by remember(client, accountLogin) { mutableStateOf<RepositoryHealthStatus?>(null) }
-    var sortOrder by remember(client, accountLogin) { mutableStateOf(RepositorySort.NAME) }
+    var visibilityFilter by rememberSaveable(accountLogin) { mutableStateOf(RepositoryVisibilityFilter.ALL) }
+    var languageFilter by rememberSaveable(accountLogin) { mutableStateOf<String?>(null) }
+    var healthFilter by rememberSaveable(accountLogin) { mutableStateOf<RepositoryHealthStatus?>(null) }
+    var sortOrder by rememberSaveable(accountLogin) { mutableStateOf(RepositorySort.RECENT) }
+    var advancedFiltersExpanded by rememberSaveable(accountLogin) { mutableStateOf(false) }
     var favoriteIds by remember(client, accountLogin) { mutableStateOf<Set<Long>?>(null) }
     var favoritesLoadError by remember(client, accountLogin) { mutableStateOf(false) }
     var favoritesWriteError by remember(client, accountLogin) { mutableStateOf(false) }
     var favoritesSaving by remember(client, accountLogin) { mutableStateOf(false) }
-    var favoritesOnly by remember(client, accountLogin) { mutableStateOf(false) }
+    var favoritesOnly by rememberSaveable(accountLogin) { mutableStateOf(false) }
     var favoritesRetry by remember(client, accountLogin) { mutableIntStateOf(0) }
     var globalSearchMode by remember(client, accountLogin) { mutableStateOf(false) }
     var globalQuery by remember(client, accountLogin) { mutableStateOf("") }
@@ -238,17 +247,18 @@ internal fun GitHubRepositoriesScreen(
         )
         sortGitHubRepositories(filterByHealth(filtered, healthFilter), sortOrder)
     }
-    val hasActiveFilters = searchQuery.isNotBlank() ||
-        visibilityFilter != RepositoryVisibilityFilter.ALL || languageFilter != null || favoritesOnly ||
-        healthFilter != null || sortOrder != RepositorySort.NAME
+    val activeFilterCount = listOf(
+        visibilityFilter != RepositoryVisibilityFilter.ALL,
+        languageFilter != null,
+        favoritesOnly,
+        healthFilter != null
+    ).count { it }
 
     fun clearFilters() {
-        searchQuery = ""
         visibilityFilter = RepositoryVisibilityFilter.ALL
         languageFilter = null
         favoritesOnly = false
         healthFilter = null
-        sortOrder = RepositorySort.NAME
     }
 
     fun setFavorite(repository: GitHubRepository, favorite: Boolean) {
@@ -736,102 +746,114 @@ internal fun GitHubRepositoriesScreen(
                                 }
                             }
                         )
-                        Text(
-                            "Busca e filtros aplicados aos ${repositories.size} repositórios carregados.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
-                                selected = visibilityFilter == RepositoryVisibilityFilter.ALL,
-                                onClick = { visibilityFilter = RepositoryVisibilityFilter.ALL },
-                                label = { Text("Todos") }
-                            )
-                            FilterChip(
-                                selected = visibilityFilter == RepositoryVisibilityFilter.PUBLIC,
-                                onClick = { visibilityFilter = RepositoryVisibilityFilter.PUBLIC },
-                                label = { Text("Públicos") }
-                            )
-                            FilterChip(
-                                selected = visibilityFilter == RepositoryVisibilityFilter.PRIVATE,
-                                onClick = { visibilityFilter = RepositoryVisibilityFilter.PRIVATE },
-                                label = { Text("Privados") }
-                            )
-                            FilterChip(
-                                selected = favoritesOnly,
-                                onClick = { favoritesOnly = !favoritesOnly },
-                                enabled = favoriteIds != null && !favoritesSaving,
-                                label = { Text("Favoritos") }
-                            )
+                            RepositorySortMenu(sortOrder, { sortOrder = it }, Modifier.weight(1f))
+                            val filtersLabel = if (activeFilterCount > 0) "Filtros ($activeFilterCount)" else "Filtros"
+                            TextButton(
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                    .semantics { stateDescription = if (advancedFiltersExpanded) "Expandido" else "Recolhido" }
+                                    .testTag("my_repo_filters"),
+                                onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }
+                            ) { Text(filtersLabel) }
                         }
                         when {
                             favoritesLoadError -> Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Não foi possível carregar favoritos", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { favoritesRetry++ }) { Text("Tentar novamente") }
                             }
-                            favoriteIds == null -> Text("Carregando favoritos…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             favoritesWriteError -> Text("Não foi possível salvar o favorito", color = MaterialTheme.colorScheme.error)
-                        }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = languageFilter == null,
-                                onClick = { languageFilter = null },
-                                label = { Text("Todas as linguagens") }
+                            advancedFiltersExpanded && favoriteIds == null -> Text(
+                                "Carregando favoritos…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
                             )
-                            availableLanguages.forEach { language ->
-                                FilterChip(
-                                    selected = languageFilter.equals(language, ignoreCase = true),
-                                    onClick = {
-                                        languageFilter = if (languageFilter.equals(language, ignoreCase = true)) null else language
-                                    },
-                                    label = { Text(language) }
-                                )
-                            }
                         }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = healthFilter == null,
-                                onClick = { healthFilter = null },
-                                label = { Text("Qualquer saúde") }
+                        if (hasNext && !advancedFiltersExpanded) {
+                            Text(
+                                "Ordem dos ${repositories.size} repositórios carregados.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
                             )
-                            RepositoryHealthStatus.entries.forEach { status ->
+                        }
+                        if (advancedFiltersExpanded) {
+                            Text(
+                                "Filtros aplicados aos ${repositories.size} repositórios carregados.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 FilterChip(
-                                    selected = healthFilter == status,
-                                    onClick = { healthFilter = if (healthFilter == status) null else status },
-                                    label = { Text(status.label) }
+                                    selected = visibilityFilter == RepositoryVisibilityFilter.ALL,
+                                    onClick = { visibilityFilter = RepositoryVisibilityFilter.ALL },
+                                    label = { Text("Todos") }
+                                )
+                                FilterChip(
+                                    selected = visibilityFilter == RepositoryVisibilityFilter.PUBLIC,
+                                    onClick = { visibilityFilter = RepositoryVisibilityFilter.PUBLIC },
+                                    label = { Text("Públicos") }
+                                )
+                                FilterChip(
+                                    selected = visibilityFilter == RepositoryVisibilityFilter.PRIVATE,
+                                    onClick = { visibilityFilter = RepositoryVisibilityFilter.PRIVATE },
+                                    label = { Text("Privados") }
+                                )
+                                FilterChip(
+                                    selected = favoritesOnly,
+                                    onClick = { favoritesOnly = !favoritesOnly },
+                                    enabled = favoriteIds != null && !favoritesSaving,
+                                    label = { Text("Favoritos") }
                                 )
                             }
-                        }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Ordenar:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            RepositorySort.entries.forEach { sort ->
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 FilterChip(
-                                    selected = sortOrder == sort,
-                                    onClick = { sortOrder = sort },
-                                    label = { Text(sort.label) }
+                                    selected = languageFilter == null,
+                                    onClick = { languageFilter = null },
+                                    label = { Text("Todas as linguagens") }
                                 )
+                                availableLanguages.forEach { language ->
+                                    FilterChip(
+                                        selected = languageFilter.equals(language, ignoreCase = true),
+                                        onClick = {
+                                            languageFilter = if (languageFilter.equals(language, ignoreCase = true)) null else language
+                                        },
+                                        label = { Text(language) }
+                                    )
+                                }
                             }
-                        }
-                        RepositoryGridColumnsRow(
-                            selectedColumns = gridColumns,
-                            saveError = gridColumnsSaveError,
-                            onSelectColumns = ::setGridColumns
-                        )
-                        if (hasActiveFilters) {
-                            TextButton(onClick = ::clearFilters) { Text("Limpar filtros") }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = healthFilter == null,
+                                    onClick = { healthFilter = null },
+                                    label = { Text("Qualquer saúde") }
+                                )
+                                RepositoryHealthStatus.entries.forEach { status ->
+                                    FilterChip(
+                                        selected = healthFilter == status,
+                                        onClick = { healthFilter = if (healthFilter == status) null else status },
+                                        label = { Text(status.label) }
+                                    )
+                                }
+                            }
+                            RepositoryGridColumnsRow(
+                                selectedColumns = gridColumns,
+                                saveError = gridColumnsSaveError,
+                                onSelectColumns = ::setGridColumns
+                            )
+                            if (activeFilterCount > 0) {
+                                TextButton(onClick = ::clearFilters) { Text("Limpar filtros") }
+                            }
                         }
                     }
                 }
@@ -875,6 +897,9 @@ internal fun GitHubRepositoriesScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Nenhum repositório corresponde aos critérios", fontWeight = FontWeight.SemiBold)
                         Text("Os critérios consideram apenas os repositórios carregados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (activeFilterCount > 0 && !advancedFiltersExpanded) {
+                            TextButton(onClick = ::clearFilters) { Text("Limpar filtros") }
+                        }
                     }
                 }
             }
@@ -886,7 +911,8 @@ internal fun GitHubRepositoriesScreen(
                     favoriteEnabled = favoriteIds != null && !favoritesSaving,
                     onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
                     onClick = { selectedRepository = repository },
-                    columns = gridColumns
+                    columns = gridColumns,
+                    highlightPoorHealth = true
                 )
             }
 
@@ -911,6 +937,41 @@ internal fun GitHubRepositoriesScreen(
             }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun RepositorySortMenu(
+    current: RepositorySort,
+    onSelect: (RepositorySort) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        TextButton(
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                .semantics { stateDescription = if (expanded) "Expandido" else "Recolhido" }
+                .testTag("my_repo_sort"),
+            onClick = { expanded = true }
+        ) {
+            Text("Ordem: ${current.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            RepositorySort.entries.forEach { option ->
+                val isSelected = current == option
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    trailingIcon = if (isSelected) {
+                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                    } else null,
+                    modifier = Modifier.semantics { selected = isSelected },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    }
+                )
+            }
         }
     }
 }
@@ -958,6 +1019,8 @@ private fun RepositoryGridColumnsRow(
     }
 }
 
+internal val PoorHealthBorderKey = SemanticsPropertyKey<Boolean>("PoorHealthBorder")
+
 @Composable
 private fun GitHubRepositoryCard(
     repository: GitHubRepository,
@@ -966,7 +1029,8 @@ private fun GitHubRepositoryCard(
     onFavoriteClick: () -> Unit,
     onClick: () -> Unit,
     columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS,
-    showOwnerInCompact: Boolean = false
+    showOwnerInCompact: Boolean = false,
+    highlightPoorHealth: Boolean = false
 ) {
     val favoriteDescription = if (isFavorite) {
         "Remover ${repository.fullName} dos favoritos"
@@ -979,12 +1043,19 @@ private fun GitHubRepositoryCard(
         2 -> 16.dp
         else -> 20.dp
     }
+    val healthStatus = repository.health.status
+    val poorHealth = healthStatus == RepositoryHealthStatus.EMPTY ||
+        healthStatus == RepositoryHealthStatus.STALE || healthStatus == RepositoryHealthStatus.ABANDONED
+    val showsPoorHealthBorder = highlightPoorHealth && poorHealth
     Surface(
         shape = RoundedCornerShape(cornerRadius),
+        border = if (showsPoorHealthBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.error) else null,
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
+            .semantics { this[PoorHealthBorderKey] = showsPoorHealthBorder }
+            .testTag("repo_card_${repository.id}")
             .clickable(role = Role.Button, onClick = onClick)
     ) {
         when (columns) {

@@ -1,6 +1,15 @@
 # Estado do projeto
 
-## Release v2.7.2 — PR #5 (2026-12-02)
+## Release v2.8.0 — PR #6 (2026-12-02)
+
+- **Meus Repositórios** prioriza **Push recente** (`RepositorySort.RECENT`) na abertura via menu compacto `Ordem` (`my_repo_sort`) e inicia o painel **Filtros** (`my_repo_filters`) recolhido, preservando filtros ao recolher e limpando critérios sem alterar ordem, busca ou grade de 1/2/3 colunas.
+- Contorno vermelho aplicado apenas em **Meus Repositórios** para saúde **Vazio confirmado**, **Parado** e **Abandonado**; **Explorar GitHub** preservado sem contorno vermelho.
+- APK de produção `ControleGitHub-v2.8.0.apk`, versão `2.8.0`, código `113`, pacote `com.playertwo.controlegithub`, `12.866.779` bytes, SHA-256 `17259C1958D6B1871D21592D9761B76E7108A2CEFD0D067F24EAB419D65CC6F8`, certificado `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec` (v2).
+- `clean assembleRelease`, `apksigner` v2 e `aapt`: **PASS**. `GitHubRepositoriesFilterScreenTest`, `GitHubRepositoriesEmptyStateTest`, `OfflineCacheUiTest` e `RefreshUiTest` no emulador `golfinho_api36` (API 36): **PASS** (20/20). Aparelho físico e TalkBack manual: **NOT_RUN**.
+
+## Release v2.7.2 — PUBLICADA (PR #5, 2026-12-02)
+
+- Release: https://github.com/playertwo1/controlegithub/releases/tag/v2.7.2 (assets `ControleGitHub-v2.7.2.apk` e `SHA256SUMS.txt`).
 
 - Aviso de **Release** (`subject.type == "Release"`) agora resolve destino tipado `GitHubNotificationDestination.Release` quando a URL da API pertence ao repositório da notificação, encaminhando até `GitHubReleasesScreen` para buscar (inclusive em páginas seguintes ou endpoint direto `/releases/{id}`) e focalizar o item exato.
 - Fallback explícito sem substituir pela release mais nova para ID ausente, URL não confiável/repositório divergente, erro de rede ou ausência de cache offline; leitura offline via cache funciona quando o thread e a release estão em cache.
