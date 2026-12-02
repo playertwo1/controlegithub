@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,9 @@ internal fun GitHubRepositoryDetailScreen(
     isOffline: Boolean = session.isOffline,
     cacheStore: GitHubCacheStore? = null,
     isActive: Boolean = true,
-    initialReleasesOpen: Boolean = false
+    initialReleasesOpen: Boolean = false,
+    initialReleaseId: Long? = null,
+    initialReleaseFallbackMessage: String? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val recentStore = LocalRecentRepositoriesStore.current ?: remember(context) {
@@ -121,8 +124,28 @@ internal fun GitHubRepositoryDetailScreen(
         return
     }
 
-    var releasesOpen by remember(repository.id, session.accessToken, initialReleasesOpen) {
+    var releasesOpen by remember(
+        repository.id,
+        session.accessToken,
+        initialReleasesOpen,
+        initialReleaseId,
+        initialReleaseFallbackMessage
+    ) {
         mutableStateOf(initialReleasesOpen)
+    }
+    var pendingInitialReleaseId by rememberSaveable(
+        repository.id,
+        session.accessToken,
+        initialReleaseId
+    ) {
+        mutableStateOf(initialReleaseId)
+    }
+    var pendingInitialReleaseFallback by rememberSaveable(
+        repository.id,
+        session.accessToken,
+        initialReleaseFallbackMessage
+    ) {
+        mutableStateOf(initialReleaseFallbackMessage)
     }
     var workOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
     var codeOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
@@ -168,7 +191,13 @@ internal fun GitHubRepositoryDetailScreen(
             repository = repository,
             cacheStore = cacheStore,
             accountLogin = session.user.login,
-            onBack = { releasesOpen = false },
+            initialReleaseId = pendingInitialReleaseId,
+            initialReleaseFallbackMessage = pendingInitialReleaseFallback,
+            onBack = {
+                releasesOpen = false
+                pendingInitialReleaseId = null
+                pendingInitialReleaseFallback = null
+            },
             onSessionExpired = { onSessionExpired(session) }
         )
         return

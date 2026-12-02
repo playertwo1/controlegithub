@@ -391,6 +391,9 @@ class GitHubNotificationsScreenTest {
             ).use { api ->
                 showNotifications(api)
                 openReleaseOrigin()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("Releases e APKs", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.onNodeWithText("Releases e APKs", useUnmergedTree = true).performScrollTo().performClick()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("1 APK disponível").fetchSemanticsNodes().isNotEmpty()
@@ -474,6 +477,240 @@ class GitHubNotificationsScreenTest {
         }
     }
 
+    @Test
+    fun alertOpensExactOlderReleaseOnColdStartAndWhenAppIsAlreadyOpen() {
+        val oldThread = """{"id":"thread-rel-old","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val newThread = """{"id":"thread-rel-new","unread":true,"reason":"subscribed","updated_at":"2026-10-18T12:00:00Z","subject":{"title":"Release v1","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/9"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val responses = otherRepoResponses() + mapOf(
+            "/notifications/threads/thread-rel-old" to oldThread,
+            "/notifications/threads/thread-rel-new" to newThread
+        )
+        NotificationsScreenApi(
+            notificationsJson = "[$oldThread,$newThread]",
+            originResponses = responses
+        ).use { api ->
+            var alert by mutableStateOf<Intent?>(Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-old")
+            })
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        favoritesStore = DataStoreRepositoryFavoritesStore(
+                            InstrumentationRegistry.getInstrumentation().targetContext
+                        ),
+                        favoriteOperations = kotlinx.coroutines.sync.Mutex(),
+                        favoriteCleanupError = false,
+                        apiClient = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
+                        session = androidx.compose.runtime.remember { notificationFixtureSession() },
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onThemeModeChange = {},
+                        alertIntent = alert,
+                        onAlertConsumed = { alert = null }
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("notes.txt", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Sem pacote").assertIsDisplayed()
+            compose.onNodeWithText("app-release.apk").assertDoesNotExist()
+            assertTrue(api.requests.none { it.startsWith("PATCH ") })
+
+            compose.runOnIdle {
+                alert = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-new")
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("app-release.apk", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Com APK").assertIsDisplayed()
+            compose.onNodeWithText("notes.txt").assertDoesNotExist()
+            assertTrue(api.requests.none { it.startsWith("PATCH ") })
+
+            compose.onNodeWithContentDescription("Voltar").performClick()
+            compose.onNodeWithText("Sem pacote").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Voltar").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Releases e APKs", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Releases e APKs", useUnmergedTree = true).performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("app-release.apk").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun alertFindsExactReleaseOnSecondReleasesPage() {
+        val thread = """{"id":"thread-rel-p2","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val page1 = """[{"id":9,"tag_name":"v1","name":"Com APK","draft":false,"prerelease":false,"published_at":"2026-10-18T00:00:00Z","assets":[{"id":250251,"name":"app-release.apk","size":128,"download_count":1,"content_type":"application/vnd.android.package-archive","browser_download_url":"https://github.com/other-owner/other-repo/releases/download/v1/app-release.apk"}]}]"""
+        val page2 = """[{"id":8,"tag_name":"v0","name":"Sem pacote","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"id":3,"name":"notes.txt","size":12,"download_count":0,"content_type":"text/plain"}]}]"""
+        val responses = otherRepoResponses() + mapOf(
+            "/notifications/threads/thread-rel-p2" to thread,
+            "/repos/other-owner/other-repo/releases?per_page=30" to page1,
+            "/repos/other-owner/other-repo/releases?per_page=30&page=2" to page2
+        )
+        NotificationsScreenApi(
+            notificationsJson = "[$thread]",
+            originResponses = responses,
+            nextReleasePagePath = "/repos/other-owner/other-repo/releases?per_page=30&page=2"
+        ).use { api ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier,
+                        client = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
+                        session = androidx.compose.runtime.remember { notificationFixtureSession() },
+                        sessionRestoring = false,
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-p2")
+                        },
+                        onAlertConsumed = {}
+                    )
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("notes.txt", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Sem pacote").assertIsDisplayed()
+            assertTrue(api.requests.any { it.contains("/repos/other-owner/other-repo/releases?per_page=30&page=2") })
+        }
+    }
+
+    @Test
+    fun releaseAlertMissingIdAndDivergentRepoFallBackExplicitlyWithoutLatest() {
+        val missingIdThread = """{"id":"thread-missing-rel","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release sem id","type":"Release","url":null},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val divergentThread = """{"id":"thread-div-rel","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release divergente","type":"Release","url":"https://api.github.com/repos/captured/name/releases/9"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val responses = otherRepoResponses() + mapOf(
+            "/notifications/threads/thread-missing-rel" to missingIdThread,
+            "/notifications/threads/thread-div-rel" to divergentThread
+        )
+        NotificationsScreenApi(
+            notificationsJson = "[$missingIdThread,$divergentThread]",
+            originResponses = responses
+        ).use { api ->
+            var alert by mutableStateOf<Intent?>(Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing-rel")
+            })
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier,
+                        client = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
+                        session = androidx.compose.runtime.remember { notificationFixtureSession() },
+                        sessionRestoring = false,
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        alertIntent = alert,
+                        onAlertConsumed = { alert = null }
+                    )
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("release-target-fallback").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Com APK").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("app-release.apk").assertDoesNotExist()
+
+            compose.runOnIdle {
+                alert = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-div-rel")
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("outro repositório", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("app-release.apk").assertDoesNotExist()
+            assertTrue(api.requests.none { it.contains("captured/name") })
+        }
+    }
+
+    @Test
+    fun releaseAlertOfflineUsesCacheWhenPresent() {
+        val threadJson = """{"id":"thread-rel-cache","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val repo = GitHubRepository(42L, "other-repo", "other-owner/other-repo", "other-owner", false, null, null, 0)
+        val populatedCache = MemoryCacheStoreForNotificationsTest().apply {
+            put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
+            put("fixture-user", GitHubReleasePager.firstPagePath(repo), otherRepoResponses()["/repos/other-owner/other-repo/releases?per_page=30"]!!)
+        }
+        NotificationsScreenApi(
+            notificationsJson = "[]",
+            dropRepository = true,
+            dropAllRequests = true
+        ).use { api ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier,
+                        client = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
+                        session = androidx.compose.runtime.remember { notificationFixtureSession() },
+                        sessionRestoring = false,
+                        cacheStore = populatedCache,
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+                        },
+                        onAlertConsumed = {}
+                    )
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("notes.txt", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Sem pacote").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun releaseAlertOfflineFallsBackExplicitlyWhenAbsent() {
+        val threadJson = """{"id":"thread-rel-cache","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
+        val noReleaseCache = MemoryCacheStoreForNotificationsTest().apply {
+            put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
+        }
+        NotificationsScreenApi(
+            notificationsJson = "[]",
+            dropAllRequests = true
+        ).use { api ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier,
+                        client = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
+                        session = androidx.compose.runtime.remember { notificationFixtureSession() },
+                        sessionRestoring = false,
+                        cacheStore = noReleaseCache,
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+                        },
+                        onAlertConsumed = {}
+                    )
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("release-target-fallback").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("offline", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("app-release.apk").assertDoesNotExist()
+        }
+    }
+
     private fun openReleaseOrigin() {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Fixture release notice").fetchSemanticsNodes().isNotEmpty()
@@ -542,6 +779,33 @@ private fun notificationPage(start: Int, end: Int) = (start..end).joinToString(p
     """{"id":"aviso-$label","unread":true,"reason":"ci_activity","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Aviso $label","type":"Release","url":null},"repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}}"""
 }
 
+private class MemoryCacheStoreForNotificationsTest : GitHubCacheStore {
+    private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
+    override fun get(accountLogin: String, resourceKey: String): CachedResponse? = entries[accountLogin to resourceKey]
+    override fun put(
+        accountLogin: String,
+        resourceKey: String,
+        payload: String,
+        statusCode: Int,
+        ttlMillis: Long,
+        etag: String?
+    ): Boolean {
+        entries[accountLogin to resourceKey] = CachedResponse(
+            accountLogin, resourceKey, payload, statusCode, 1000L, Long.MAX_VALUE, etag
+        )
+        return true
+    }
+    override fun updateTimestamp(
+        accountLogin: String,
+        resourceKey: String,
+        revalidatedAtMillis: Long,
+        ttlMillis: Long,
+        etag: String?
+    ): Boolean = true
+    override fun clear(accountLogin: String): Boolean = true
+    override fun clearAll(): Boolean = true
+}
+
 private class NotificationsScreenApi(
     private val initialStatus: Int = 200,
     private val notificationsJson: String,
@@ -549,7 +813,9 @@ private class NotificationsScreenApi(
     private val patchStatus: Int = 205,
     private val repositoryStatus: Int = 200,
     private val dropRepository: Boolean = false,
-    private val secondPageJson: String? = null
+    private val dropAllRequests: Boolean = false,
+    private val secondPageJson: String? = null,
+    private val nextReleasePagePath: String? = null
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI.create("http://127.0.0.1:${server.localPort}/")
@@ -588,6 +854,10 @@ private class NotificationsScreenApi(
                     return@use
                 }
                 val path = request.substringAfter("GET ").substringBefore(" HTTP")
+                if (dropAllRequests) {
+                    socket.close()
+                    return@use
+                }
                 val exactRepository = path.matches(Regex("/repos/[^/]+/[^/]+"))
                 if (dropRepository && exactRepository) {
                     socket.close()
@@ -616,9 +886,13 @@ private class NotificationsScreenApi(
                     else -> "Server Error"
                 }
                 val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                val link = if (secondPageJson != null && path.startsWith("/notifications") && !path.contains("&page=") && !path.contains("?page=")) {
-                    "Link: <http://127.0.0.1:${server.localPort}/notifications?all=true&per_page=50&page=2>; rel=next\r\n"
-                } else ""
+                val link = when {
+                    secondPageJson != null && path.startsWith("/notifications") && !path.contains("&page=") && !path.contains("?page=") ->
+                        "Link: <http://127.0.0.1:${server.localPort}/notifications?all=true&per_page=50&page=2>; rel=next\r\n"
+                    nextReleasePagePath != null && path.endsWith("/releases?per_page=30") ->
+                        "Link: <http://127.0.0.1:${server.localPort}$nextReleasePagePath>; rel=next\r\n"
+                    else -> ""
+                }
                 socket.getOutputStream().apply {
                     write("HTTP/1.1 $status $statusText\r\n${link}Content-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
                     write(bytes)

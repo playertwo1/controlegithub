@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +70,8 @@ private enum class NotificationOriginMode {
     NONE,
     ORIGIN,
     REPOSITORY,
-    RELEASES
+    RELEASES,
+    RELEASE_FALLBACK
 }
 
 @Composable
@@ -179,14 +181,21 @@ internal fun GitHubNotificationsScreen(
         if (threadId != null) {
             var notification = notifications.firstOrNull { it.id == threadId }
             if (notification == null) {
-                notification = withContext(Dispatchers.IO) { fetchNotificationThread(client, token, threadId) }
+                notification = withContext(Dispatchers.IO) {
+                    fetchNotificationThread(client, token, threadId, cacheStore, login)
+                }
             }
             if (notification != null) {
                 alertOpenError = null
                 selectedNotification = notification
+                val destination = notificationDestination(notification)
                 originMode = when {
-                    notification.subjectType == "Release" -> NotificationOriginMode.RELEASES
-                    notificationDestination(notification) == GitHubNotificationDestination.Unavailable -> NotificationOriginMode.NONE
+                    destination is GitHubNotificationDestination.Release -> NotificationOriginMode.ORIGIN
+                    notification.subjectType == "Release" -> {
+                        if (notificationRepository(notification) != null) NotificationOriginMode.RELEASE_FALLBACK
+                        else NotificationOriginMode.NONE
+                    }
+                    destination == GitHubNotificationDestination.Unavailable -> NotificationOriginMode.NONE
                     else -> NotificationOriginMode.ORIGIN
                 }
                 openedDirectlyFromCard = originMode != NotificationOriginMode.NONE
@@ -214,80 +223,110 @@ internal fun GitHubNotificationsScreen(
         }
     }
     if (selected != null && originMode != NotificationOriginMode.NONE && session != null) {
-        if (originMode == NotificationOriginMode.REPOSITORY || originMode == NotificationOriginMode.RELEASES) {
-            val repo = notificationRepository(selected)
-            if (repo != null) {
-                GitHubRepositoryDetailScreen(
-                    modifier = modifier,
-                    client = client,
-                    session = session,
-                    repository = repo,
-                    onBack = closeOrigin,
-                    backContentDescription = "Voltar à notificação",
-                    onSessionExpired = onSessionExpired,
-                    onAppearance = onAppearance,
-                    cacheStore = cacheStore,
-                    isOffline = isOfflineCache || session.isOffline,
-                    initialReleasesOpen = originMode == NotificationOriginMode.RELEASES
-                )
-            } else {
-                NotificationOriginUnavailable(modifier, onBack = closeOrigin)
-            }
-            return
-        }
-        when (val destination = notificationDestination(selected)) {
-            is GitHubNotificationDestination.Issue -> GitHubIssueDetailScreen(
-                modifier = modifier,
-                client = client,
-                session = session,
-                issue = GitHubIssue(
-                    destination.number,
-                    selected.title ?: "Título indisponível",
-                    GitHubIssueState.OPEN,
-                    destination.repository,
-                    null,
-                    emptyList(),
-                    emptyList(),
-                    selected.updatedAt
-                ),
-                onBack = closeOrigin,
-                onSessionExpired = onSessionExpired,
-                onAppearance = onAppearance,
-                isOffline = isOfflineCache || session.isOffline
-            )
-            is GitHubNotificationDestination.PullRequest -> GitHubPullRequestDetailScreen(
-                modifier = modifier,
-                client = client,
-                session = session,
-                pullRequest = GitHubPullRequest(
-                    destination.number,
-                    selected.title ?: "Título indisponível",
-                    GitHubPullRequestState.OPEN,
-                    destination.repository,
-                    null,
-                    emptyList(),
-                    selected.updatedAt
-                ),
-                onBack = closeOrigin,
-                onSessionExpired = onSessionExpired,
-                onAppearance = onAppearance
-            )
-            is GitHubNotificationDestination.Repository -> {
+        key(selected.id, originMode) {
+            if (originMode == NotificationOriginMode.REPOSITORY ||
+                originMode == NotificationOriginMode.RELEASES ||
+                originMode == NotificationOriginMode.RELEASE_FALLBACK
+            ) {
                 val repo = notificationRepository(selected)
-                if (repo != null) GitHubRepositoryDetailScreen(
-                    modifier = modifier,
-                    client = client,
-                    session = session,
-                    repository = repo,
-                    onBack = closeOrigin,
-                    backContentDescription = "Voltar à notificação",
-                    onSessionExpired = onSessionExpired,
-                    onAppearance = onAppearance,
-                    cacheStore = cacheStore,
-                    isOffline = isOfflineCache || session.isOffline
-                ) else NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                if (repo != null) {
+                    val opensReleases = originMode == NotificationOriginMode.RELEASES ||
+                        originMode == NotificationOriginMode.RELEASE_FALLBACK
+                    val fallbackMessage = if (originMode == NotificationOriginMode.RELEASE_FALLBACK) {
+                        releaseDestinationFallbackReason(selected)?.let { reason ->
+                            "$reason Exibindo as releases de ${repo.fullName}."
+                        }
+                    } else null
+                    GitHubRepositoryDetailScreen(
+                        modifier = modifier,
+                        client = client,
+                        session = session,
+                        repository = repo,
+                        onBack = closeOrigin,
+                        backContentDescription = "Voltar à notificação",
+                        onSessionExpired = onSessionExpired,
+                        onAppearance = onAppearance,
+                        cacheStore = cacheStore,
+                        isOffline = isOfflineCache || session.isOffline,
+                        initialReleasesOpen = opensReleases,
+                        initialReleaseFallbackMessage = fallbackMessage
+                    )
+                } else {
+                    NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                }
+            } else {
+                when (val destination = notificationDestination(selected)) {
+                    is GitHubNotificationDestination.Issue -> GitHubIssueDetailScreen(
+                        modifier = modifier,
+                        client = client,
+                        session = session,
+                        issue = GitHubIssue(
+                            destination.number,
+                            selected.title ?: "Título indisponível",
+                            GitHubIssueState.OPEN,
+                            destination.repository,
+                            null,
+                            emptyList(),
+                            emptyList(),
+                            selected.updatedAt
+                        ),
+                        onBack = closeOrigin,
+                        onSessionExpired = onSessionExpired,
+                        onAppearance = onAppearance,
+                        isOffline = isOfflineCache || session.isOffline
+                    )
+                    is GitHubNotificationDestination.PullRequest -> GitHubPullRequestDetailScreen(
+                        modifier = modifier,
+                        client = client,
+                        session = session,
+                        pullRequest = GitHubPullRequest(
+                            destination.number,
+                            selected.title ?: "Título indisponível",
+                            GitHubPullRequestState.OPEN,
+                            destination.repository,
+                            null,
+                            emptyList(),
+                            selected.updatedAt
+                        ),
+                        onBack = closeOrigin,
+                        onSessionExpired = onSessionExpired,
+                        onAppearance = onAppearance
+                    )
+                    is GitHubNotificationDestination.Release -> {
+                        val repo = notificationRepository(selected)
+                        if (repo != null) GitHubRepositoryDetailScreen(
+                            modifier = modifier,
+                            client = client,
+                            session = session,
+                            repository = repo,
+                            onBack = closeOrigin,
+                            backContentDescription = "Voltar à notificação",
+                            onSessionExpired = onSessionExpired,
+                            onAppearance = onAppearance,
+                            cacheStore = cacheStore,
+                            isOffline = isOfflineCache || session.isOffline,
+                            initialReleasesOpen = true,
+                            initialReleaseId = destination.releaseId
+                        ) else NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                    }
+                    is GitHubNotificationDestination.Repository -> {
+                        val repo = notificationRepository(selected)
+                        if (repo != null) GitHubRepositoryDetailScreen(
+                            modifier = modifier,
+                            client = client,
+                            session = session,
+                            repository = repo,
+                            onBack = closeOrigin,
+                            backContentDescription = "Voltar à notificação",
+                            onSessionExpired = onSessionExpired,
+                            onAppearance = onAppearance,
+                            cacheStore = cacheStore,
+                            isOffline = isOfflineCache || session.isOffline
+                        ) else NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                    }
+                    GitHubNotificationDestination.Unavailable -> NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                }
             }
-            GitHubNotificationDestination.Unavailable -> NotificationOriginUnavailable(modifier, onBack = closeOrigin)
         }
         return
     }
@@ -575,6 +614,14 @@ private fun NotificationDetail(
         }
         if (destination == GitHubNotificationDestination.Unavailable) {
             Text("A origem desta notificação não está disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            releaseDestinationFallbackReason(notification)?.let { reason ->
+                Text(
+                    reason,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("notification-release-fallback-reason")
+                )
+            }
         }
         if (notification.unread && onMarkAsRead != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
