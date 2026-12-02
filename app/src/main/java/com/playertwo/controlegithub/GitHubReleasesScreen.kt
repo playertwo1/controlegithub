@@ -45,10 +45,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,23 +74,156 @@ internal fun GitHubReleasesScreen(
     repository: GitHubRepository,
     cacheStore: GitHubCacheStore? = null,
     accountLogin: String? = null,
+    initialReleaseId: Long? = null,
+    initialReleaseFallbackMessage: String? = null,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
-    val pager = remember(client, accessToken, repository.id, refreshVersion) {
+    val pager = remember(client, accessToken, repository.id, cacheStore, accountLogin, refreshVersion) {
         GitHubReleasePager(client, accessToken, repository, cacheStore, accountLogin)
     }
+    DisposableEffect(pager) { onDispose { pager.cancel() } }
     var result by remember(pager) { mutableStateOf<GitHubPageResult<GitHubRelease>?>(null) }
     var loading by remember(pager) { mutableStateOf(false) }
+    var resolvingTarget by remember(pager, initialReleaseId) { mutableStateOf(false) }
     var loadMoreVersion by remember(pager) { mutableIntStateOf(0) }
-    var selected by remember(repository.id, accessToken) { mutableStateOf<GitHubRelease?>(null) }
+    var selected by remember(repository.id, accessToken, initialReleaseId) { mutableStateOf<GitHubRelease?>(null) }
+    var selectedReleaseId by rememberSaveable(repository.id, accessToken, initialReleaseId) {
+        mutableStateOf<Long?>(null)
+    }
+    var targetConsumed by rememberSaveable(repository.id, accessToken, initialReleaseId) {
+        mutableStateOf(false)
+    }
+    var targetFallbackMessage by rememberSaveable(
+        repository.id,
+        accessToken,
+        initialReleaseId,
+        initialReleaseFallbackMessage
+    ) {
+        mutableStateOf(initialReleaseFallbackMessage)
+    }
 
-    BackHandler { if (selected != null) selected = null else onBack() }
-    LaunchedEffect(pager, loadMoreVersion) {
+    val closeSelectedOrBack: () -> Unit = {
+        if (selected != null) {
+            selected = null
+            selectedReleaseId = null
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(onBack = closeSelectedOrBack)
+    LaunchedEffect(pager, loadMoreVersion, initialReleaseId) {
         loading = true
-        val page = withContext(Dispatchers.IO) { pager.loadNext() }
+        var page = withContext(Dispatchers.IO) { pager.loadNext() }
         result = page
+        val activeTargetId = if (!targetConsumed) initialReleaseId else selectedReleaseId
+        if (activeTargetId != null && selected == null) {
+            var match = page.items.firstOrNull { it.id == activeTargetId }
+            var remainingPages = 19
+            while (match == null && selected == null && page is GitHubPageResult.Loaded && page.hasNext && remainingPages > 0) {
+                resolvingTarget = true
+                remainingPages--
+                page = withContext(Dispatchers.IO) { pager.loadNext() }
+                result = page
+                match = page.items.firstOrNull { it.id == activeTargetId }
+            }
+            if (selected != null) {
+                targetConsumed = true
+            } else if (match != null) {
+                selected = match
+                selectedReleaseId = match.id
+                targetConsumed = true
+                targetFallbackMessage = null
+            } else {
+                when (val finalPage = page) {
+                    is GitHubPageResult.Loaded -> {
+                        if (!finalPage.isOfflineCache) {
+                            resolvingTarget = true
+                            when (
+                                val lookup = withContext(Dispatchers.IO) {
+                                    fetchSingleRelease(
+                                        client = client,
+                                        accessToken = accessToken,
+                                        repository = repository,
+                                        releaseId = activeTargetId,
+                                        cacheStore = cacheStore,
+                                        accountLogin = accountLogin
+                                    )
+                                }
+                            ) {
+                                is SingleReleaseLookupResult.Found -> {
+                                    if (selected == null) {
+                                        selected = lookup.release
+                                        selectedReleaseId = lookup.release.id
+                                    }
+                                    targetConsumed = true
+                                    targetFallbackMessage = null
+                                }
+                                SingleReleaseLookupResult.Unauthorized -> {
+                                    targetConsumed = true
+                                    onSessionExpired()
+                                }
+                                SingleReleaseLookupResult.NotFound -> {
+                                    targetConsumed = true
+                                    targetFallbackMessage = "A release desta notificação não foi encontrada no repositório. Exibindo as releases disponíveis."
+                                }
+                                is SingleReleaseLookupResult.Failed -> {
+                                    targetConsumed = true
+                                    targetFallbackMessage = when (lookup.error) {
+                                        GitHubHttpError.FORBIDDEN -> "Sem permissão para acessar esta release. Exibindo as releases do repositório."
+                                        GitHubHttpError.NETWORK -> "Sem conexão para abrir a release exata. Exibindo as releases disponíveis."
+                                        GitHubHttpError.RATE_LIMITED -> "Limite de requisições do GitHub atingido ao buscar a release."
+                                        else -> "Não foi possível carregar a release exata. Exibindo as releases do repositório."
+                                    }
+                                }
+                            }
+                        } else {
+                            val cached = withContext(Dispatchers.IO) {
+                                findCachedSingleRelease(cacheStore, accountLogin, repository, activeTargetId)
+                            }
+                            if (cached != null) {
+                                if (selected == null) {
+                                    selected = cached
+                                    selectedReleaseId = cached.id
+                                }
+                                targetConsumed = true
+                                targetFallbackMessage = null
+                            } else {
+                                targetConsumed = true
+                                targetFallbackMessage = "Esta release não está disponível offline no cache local. Exibindo as releases em cache do repositório."
+                            }
+                        }
+                    }
+                    is GitHubPageResult.Failed -> {
+                        if (finalPage.error == GitHubHttpError.NETWORK) {
+                            val cached = withContext(Dispatchers.IO) {
+                                findCachedSingleRelease(cacheStore, accountLogin, repository, activeTargetId)
+                            }
+                            if (cached != null) {
+                                if (selected == null) {
+                                    selected = cached
+                                    selectedReleaseId = cached.id
+                                }
+                                targetConsumed = true
+                                targetFallbackMessage = null
+                            } else {
+                                targetConsumed = true
+                                targetFallbackMessage = "Esta release não está disponível offline no cache local."
+                            }
+                        } else {
+                            targetConsumed = true
+                            targetFallbackMessage = "Não foi possível acessar a release da notificação: ${finalPage.error?.userMessage ?: finalPage.message}"
+                        }
+                    }
+                    is GitHubPageResult.RateLimited -> {
+                        targetConsumed = true
+                        targetFallbackMessage = "Limite de requisições do GitHub atingido ao buscar a release da notificação."
+                    }
+                }
+            }
+            resolvingTarget = false
+        }
         loading = false
         if ((page as? GitHubPageResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) onSessionExpired()
     }
@@ -101,7 +236,7 @@ internal fun GitHubReleasesScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { if (selected != null) selected = null else onBack() }) {
+            IconButton(onClick = closeSelectedOrBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
             }
             Text(
@@ -128,10 +263,33 @@ internal fun GitHubReleasesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { Text(repository.fullName, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            targetFallbackMessage?.let { fallback ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth().testTag("release-target-fallback")
+                    ) {
+                        Text(
+                            fallback,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
             (result as? GitHubPageResult.Loaded)?.takeIf { it.isOfflineCache }?.let { page ->
                 item { OfflineCacheBadge(page.cachedAtMillis) }
             }
-            when (val page = result) {
+            if (resolvingTarget) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator()
+                        Text("Localizando a release da notificação…")
+                    }
+                }
+            } else when (val page = result) {
                 null -> item {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator()
@@ -152,7 +310,10 @@ internal fun GitHubReleasesScreen(
                 }
             }
             items(releases, key = GitHubRelease::id) { release ->
-                ReleaseCard(release, isLatest = release.id == latestId) { selected = release }
+                ReleaseCard(release, isLatest = release.id == latestId) {
+                    selected = release
+                    selectedReleaseId = release.id
+                }
             }
             if ((result as? GitHubPageResult.Loaded)?.hasNext == true) item {
                 OutlinedButton(onClick = { loadMoreVersion++ }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {

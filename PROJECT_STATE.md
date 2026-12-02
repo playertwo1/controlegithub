@@ -1,5 +1,12 @@
 # Estado do projeto
 
+## Release v2.7.2 — PR #5 (2026-12-02)
+
+- Aviso de **Release** (`subject.type == "Release"`) agora resolve destino tipado `GitHubNotificationDestination.Release` quando a URL da API pertence ao repositório da notificação, encaminhando até `GitHubReleasesScreen` para buscar (inclusive em páginas seguintes ou endpoint direto `/releases/{id}`) e focalizar o item exato.
+- Fallback explícito sem substituir pela release mais nova para ID ausente, URL não confiável/repositório divergente, erro de rede ou ausência de cache offline; leitura offline via cache funciona quando o thread e a release estão em cache.
+- APK de produção `ControleGitHub-v2.7.2.apk`, versão `2.7.2`, código `112`, pacote `com.playertwo.controlegithub`, `12.866.779` bytes, SHA-256 `3413A4AED4C6A00D547128457484E107ADBE6AFCFBE5B0EE2FEE553F4833D381`, certificado `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec` (v2).
+- `clean assembleRelease`, `apksigner` v2 e `aapt`: **PASS**. `GitHubNotificationsScreenTest`, `GitHubNotificationsTest` e `NavigationTest` no emulador `golfinho_api36` (API 36): **PASS** (31/31). `GitHubRepositoryDetailScreenTest` teve 1 falha pré-existente de rolagem em `internalMarkdownRepositoryLinkLoadsTheNewRepositoryAndBackRestoresReadme` (36/37 na rodada). Aparelho físico: **NOT_RUN**.
+
 ## Release v2.7.1 — PUBLICADA (2026-11-28)
 
 - Um aviso individual abre issue, pull request, repositório ou releases. Vários avisos são publicados separados e o resumo abre a caixa Avisos. Destino indisponível avisa na caixa e não marca como lido.

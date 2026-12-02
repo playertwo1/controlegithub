@@ -58,5 +58,64 @@ class GitHubReleasesTest {
     fun encodesRepositoryPath() {
         val repo = GitHubRepository(1, "my app", "me/my app", "me", false, null, null, 0)
         assertEquals("/repos/me/my%20app/releases?per_page=30", GitHubReleasePager.firstPagePath(repo))
+        assertEquals("/repos/me/my%20app/releases/42", GitHubReleasePager.singleReleasePath(repo, 42L))
+    }
+
+    @Test
+    fun findCachedSingleReleaseReadsSingleOrFirstPageCacheWithoutNetwork() {
+        val repo = GitHubRepository(1, "app", "me/app", "me", false, null, null, 0)
+        val cache = InMemoryReleaseCacheStore()
+        cache.put(
+            "me",
+            GitHubReleasePager.firstPagePath(repo),
+            json
+        )
+
+        val foundFromList = findCachedSingleRelease(cache, "me", repo, 9L)
+        assertEquals("Versão 1.0", foundFromList?.title)
+        assertNull(findCachedSingleRelease(cache, "me", repo, 999L))
+
+        val singleJson = """{"id":999,"tag_name":"v0.9.0","name":"Antiga em cache","draft":false,"prerelease":false,"assets":[]}"""
+        cache.put("me", GitHubReleasePager.singleReleasePath(repo, 999L), singleJson)
+        assertEquals("Antiga em cache", findCachedSingleRelease(cache, "me", repo, 999L)?.title)
+    }
+
+    private class InMemoryReleaseCacheStore : GitHubCacheStore {
+        private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
+
+        override fun get(accountLogin: String, resourceKey: String): CachedResponse? =
+            entries[accountLogin to resourceKey]
+
+        override fun put(
+            accountLogin: String,
+            resourceKey: String,
+            payload: String,
+            statusCode: Int,
+            ttlMillis: Long,
+            etag: String?
+        ): Boolean {
+            entries[accountLogin to resourceKey] = CachedResponse(
+                accountLogin, resourceKey, payload, statusCode, 1000L, Long.MAX_VALUE, etag
+            )
+            return true
+        }
+
+        override fun updateTimestamp(
+            accountLogin: String,
+            resourceKey: String,
+            revalidatedAtMillis: Long,
+            ttlMillis: Long,
+            etag: String?
+        ): Boolean = true
+
+        override fun clear(accountLogin: String): Boolean {
+            entries.keys.removeAll { it.first == accountLogin }
+            return true
+        }
+
+        override fun clearAll(): Boolean {
+            entries.clear()
+            return true
+        }
     }
 }

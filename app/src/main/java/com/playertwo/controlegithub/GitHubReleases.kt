@@ -123,9 +123,89 @@ internal class GitHubReleasePager(
         fun firstPagePath(repository: GitHubRepository) =
             "/repos/${encode(repository.owner)}/${encode(repository.name)}/releases?per_page=30"
 
+        fun singleReleasePath(repository: GitHubRepository, releaseId: Long) =
+            "/repos/${encode(repository.owner)}/${encode(repository.name)}/releases/$releaseId"
+
         private fun encode(value: String) =
             URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
     }
+}
+
+internal sealed interface SingleReleaseLookupResult {
+    data class Found(val release: GitHubRelease, val isOfflineCache: Boolean = false) : SingleReleaseLookupResult
+    data object NotFound : SingleReleaseLookupResult
+    data object Unauthorized : SingleReleaseLookupResult
+    data class Failed(val error: GitHubHttpError?, val message: String) : SingleReleaseLookupResult
+}
+
+internal fun findCachedSingleRelease(
+    cacheStore: GitHubCacheStore?,
+    accountLogin: String?,
+    repository: GitHubRepository,
+    releaseId: Long
+): GitHubRelease? {
+    if (cacheStore == null || accountLogin == null || releaseId <= 0) return null
+    val singleCached = cacheStore.get(accountLogin, GitHubReleasePager.singleReleasePath(repository, releaseId))
+    if (singleCached != null) {
+        parseSingleReleaseBody(singleCached.payload, releaseId)?.let { return it }
+    }
+    val listCached = cacheStore.get(accountLogin, GitHubReleasePager.firstPagePath(repository))
+    if (listCached != null) {
+        try {
+            parseGitHubReleases(listCached.payload).firstOrNull { it.id == releaseId }?.let { return it }
+        } catch (_: Exception) {
+            return null
+        }
+    }
+    return null
+}
+
+internal fun fetchSingleRelease(
+    client: GitHubHttpClient,
+    accessToken: String,
+    repository: GitHubRepository,
+    releaseId: Long,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null
+): SingleReleaseLookupResult {
+    if (releaseId <= 0) return SingleReleaseLookupResult.NotFound
+    val path = GitHubReleasePager.singleReleasePath(repository, releaseId)
+    val cached = if (cacheStore != null && accountLogin != null) cacheStore.get(accountLogin, path) else null
+    return when (val response = client.get(path, accessToken, ifNoneMatch = cached?.etag).execute()) {
+        is GitHubHttpResult.Success -> {
+            if (response.statusCode == 304 && cached != null) {
+                val parsed = parseSingleReleaseBody(cached.payload, releaseId)
+                    ?: return SingleReleaseLookupResult.NotFound
+                SingleReleaseLookupResult.Found(parsed, isOfflineCache = false)
+            } else {
+                val parsed = parseSingleReleaseBody(response.body, releaseId)
+                    ?: return SingleReleaseLookupResult.NotFound
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)
+                }
+                SingleReleaseLookupResult.Found(parsed, isOfflineCache = false)
+            }
+        }
+        is GitHubHttpResult.Failure -> when {
+            response.error == GitHubHttpError.NETWORK -> {
+                val cachedRelease = findCachedSingleRelease(cacheStore, accountLogin, repository, releaseId)
+                if (cachedRelease != null) {
+                    SingleReleaseLookupResult.Found(cachedRelease, isOfflineCache = true)
+                } else {
+                    SingleReleaseLookupResult.Failed(response.error, response.error.userMessage)
+                }
+            }
+            response.error == GitHubHttpError.UNAUTHORIZED -> SingleReleaseLookupResult.Unauthorized
+            response.error == GitHubHttpError.NOT_FOUND -> SingleReleaseLookupResult.NotFound
+            else -> SingleReleaseLookupResult.Failed(response.error, response.error.userMessage)
+        }
+    }
+}
+
+private fun parseSingleReleaseBody(body: String, expectedId: Long): GitHubRelease? = try {
+    parseGitHubRelease(JSONObject(body)).takeIf { it.id == expectedId }
+} catch (_: Exception) {
+    null
 }
 
 private fun JSONObject.requiredString(key: String): String =

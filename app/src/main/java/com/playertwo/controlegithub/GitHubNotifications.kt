@@ -21,6 +21,7 @@ internal data class GitHubNotification(
 internal sealed interface GitHubNotificationDestination {
     data class Issue(val repository: String, val number: Int) : GitHubNotificationDestination
     data class PullRequest(val repository: String, val number: Int) : GitHubNotificationDestination
+    data class Release(val repository: String, val releaseId: Long) : GitHubNotificationDestination
     data class Repository(val repository: String) : GitHubNotificationDestination
     data object Unavailable : GitHubNotificationDestination
 }
@@ -79,16 +80,20 @@ internal fun notificationRepository(item: GitHubNotification): GitHubRepository?
 }
 
 internal fun notificationDestination(item: GitHubNotification): GitHubNotificationDestination {
+    val repo = notificationRepository(item) ?: return GitHubNotificationDestination.Unavailable
+    if (item.subjectType == "Release") {
+        val releaseId = parseTrustedReleaseId(item)
+        return if (releaseId != null) {
+            GitHubNotificationDestination.Release(repo.fullName, releaseId)
+        } else {
+            GitHubNotificationDestination.Repository(repo.fullName)
+        }
+    }
     if (item.subjectType != "Issue" && item.subjectType != "PullRequest") {
-        val repo = notificationRepository(item) ?: return GitHubNotificationDestination.Unavailable
         return GitHubNotificationDestination.Repository(repo.fullName)
     }
 
-    val uri = item.subjectApiUrl?.let { runCatching { URI(it) }.getOrNull() }
-        ?: return GitHubNotificationDestination.Unavailable
-    if (uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null
-    ) return GitHubNotificationDestination.Unavailable
+    val uri = trustedGitHubApiUri(item.subjectApiUrl) ?: return GitHubNotificationDestination.Unavailable
 
     val match = SUBJECT_PATH.matchEntire(uri.path ?: "")
         ?: return GitHubNotificationDestination.Unavailable
@@ -105,6 +110,42 @@ internal fun notificationDestination(item: GitHubNotification): GitHubNotificati
         } else GitHubNotificationDestination.Unavailable
         else -> GitHubNotificationDestination.PullRequest(item.repositoryFullName, number)
     }
+}
+
+internal fun releaseDestinationFallbackReason(item: GitHubNotification): String? {
+    if (item.subjectType != "Release") return null
+    if (notificationDestination(item) is GitHubNotificationDestination.Release) return null
+    if (notificationRepository(item) == null) {
+        return "A origem desta notificação não está disponível."
+    }
+    val rawUrl = item.subjectApiUrl
+        ?: return "Esta notificação não informou o identificador da release."
+    val uri = trustedGitHubApiUri(rawUrl)
+        ?: return "O endereço da release nesta notificação não é confiável."
+    val match = RELEASE_SUBJECT_PATH.matchEntire(uri.path ?: "")
+        ?: return "Esta notificação não informou um identificador de release válido."
+    val urlRepository = "${match.groupValues[1]}/${match.groupValues[2]}"
+    if (!urlRepository.equals(item.repositoryFullName, ignoreCase = true)) {
+        return "O endereço da release aponta para outro repositório."
+    }
+    return "Não foi possível validar o identificador da release."
+}
+
+private fun parseTrustedReleaseId(item: GitHubNotification): Long? {
+    val uri = trustedGitHubApiUri(item.subjectApiUrl) ?: return null
+    val match = RELEASE_SUBJECT_PATH.matchEntire(uri.path ?: "") ?: return null
+    val repository = "${match.groupValues[1]}/${match.groupValues[2]}"
+    val releaseId = match.groupValues[3].toLongOrNull() ?: return null
+    if (!repository.equals(item.repositoryFullName, ignoreCase = true) || releaseId <= 0) return null
+    return releaseId
+}
+
+private fun trustedGitHubApiUri(rawUrl: String?): URI? {
+    val uri = rawUrl?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+    if (uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) ||
+        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null
+    ) return null
+    return uri
 }
 
 internal class GitHubNotificationPager(
@@ -135,16 +176,55 @@ internal class GitHubNotificationPager(
 internal fun fetchNotificationThread(
     client: GitHubHttpClient,
     accessToken: String,
-    threadId: String
+    threadId: String,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null
 ): GitHubNotification? {
     if (!NOTIFICATION_ID.matches(threadId)) return null
-    val response = client.get("/notifications/threads/$threadId", accessToken).execute()
-    if (response !is GitHubHttpResult.Success) return null
-    return try {
-        parseGitHubNotifications("[${response.body}]").singleOrNull()?.takeIf { it.id == threadId }
-    } catch (_: IOException) {
-        null
+    val path = "/notifications/threads/$threadId"
+    val cached = if (cacheStore != null && accountLogin != null) cacheStore.get(accountLogin, path) else null
+    val response = client.get(path, accessToken, ifNoneMatch = cached?.etag).execute()
+    if (response is GitHubHttpResult.Success) {
+        if (response.statusCode == 304 && cached != null) {
+            return parseSingleNotificationThread(cached.payload, threadId)
+        }
+        val parsed = parseSingleNotificationThread(response.body, threadId) ?: return null
+        if (cacheStore != null && accountLogin != null) {
+            cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)
+        }
+        return parsed
     }
+    if ((response as? GitHubHttpResult.Failure)?.error == GitHubHttpError.NETWORK) {
+        return findCachedNotificationThread(cacheStore, accountLogin, threadId)
+    }
+    return null
+}
+
+internal fun findCachedNotificationThread(
+    cacheStore: GitHubCacheStore?,
+    accountLogin: String?,
+    threadId: String
+): GitHubNotification? {
+    if (cacheStore == null || accountLogin == null || !NOTIFICATION_ID.matches(threadId)) return null
+    val threadCached = cacheStore.get(accountLogin, "/notifications/threads/$threadId")
+    if (threadCached != null) {
+        parseSingleNotificationThread(threadCached.payload, threadId)?.let { return it }
+    }
+    val listCached = cacheStore.get(accountLogin, GitHubNotificationPager.FIRST_PAGE_PATH)
+    if (listCached != null) {
+        try {
+            parseGitHubNotifications(listCached.payload).firstOrNull { it.id == threadId }?.let { return it }
+        } catch (_: IOException) {
+            return null
+        }
+    }
+    return null
+}
+
+private fun parseSingleNotificationThread(body: String, threadId: String): GitHubNotification? = try {
+    parseGitHubNotifications("[$body]").singleOrNull()?.takeIf { it.id == threadId }
+} catch (_: IOException) {
+    null
 }
 
 internal sealed interface MarkNotificationReadResult {
@@ -205,3 +285,4 @@ private val NOTIFICATION_ID = Regex("[A-Za-z0-9_-]{1,80}")
 private val NOTIFICATION_CODE = Regex("[A-Za-z0-9_-]{1,80}")
 private val REPOSITORY_NAME = Regex("[^/\\s]{1,100}/[^/\\s]{1,100}")
 private val SUBJECT_PATH = Regex("/repos/([^/]+)/([^/]+)/(issues|pulls)/([1-9][0-9]*)", RegexOption.IGNORE_CASE)
+private val RELEASE_SUBJECT_PATH = Regex("/repos/([^/]+)/([^/]+)/releases/([1-9][0-9]*)", RegexOption.IGNORE_CASE)

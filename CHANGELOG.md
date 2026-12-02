@@ -7,6 +7,13 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [2.7.2] — 2026-12-02
+
+### Corrigido
+
+- Tocar em um aviso de **Release** (na abertura fria, com o app já aberto ou pelo detalhe da notificação) agora abre e focaliza a release exata correspondente ao repositório da notificação, buscando inclusive além da primeira página e usando cache offline quando disponível.
+- Quando o identificador da release estiver ausente, o endereço for inválido/divergente ou a release não estiver disponível offline ou no servidor, o app informa o motivo explícito e exibe a lista de releases do repositório sem substituir pela release mais nova.
+
 ## [2.7.1] — 2026-11-26
 
 ### Corrigido
