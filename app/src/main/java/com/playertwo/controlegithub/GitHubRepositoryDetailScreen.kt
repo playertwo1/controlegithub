@@ -1,5 +1,9 @@
 package com.playertwo.controlegithub
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -302,7 +306,26 @@ internal fun GitHubRepositoryDetailScreen(
             }
         }
         Text(repository.fullName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Detalhe do repositório", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val webRepositoryName =
+            (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.fullName ?: repository.fullName
+        githubRepositoryBrowserUrl(webRepositoryName)?.let { url ->
+            TextButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        // Resolve browsers, rather than an app claiming github.com deep links.
+                        selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+                    }
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "Nenhum navegador disponível", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.testTag("repository_browser_button")
+            ) {
+                Text("Abrir no navegador")
+            }
+        }
 
         when (val current = result) {
             null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

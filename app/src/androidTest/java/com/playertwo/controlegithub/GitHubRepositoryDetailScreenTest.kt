@@ -72,6 +72,7 @@ class GitHubRepositoryDetailScreenTest {
                 compose.onAllNodesWithText("Intro").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
+            compose.onNodeWithTag("repository_browser_button").assertIsDisplayed().assertHasClickAction()
             compose.onNodeWithText("Interno").assertIsDisplayed()
             compose.onNodeWithText("feature/mobile").assertIsDisplayed()
             compose.onNodeWithText("Estrelas").assertIsDisplayed()
