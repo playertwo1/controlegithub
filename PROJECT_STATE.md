@@ -1,9 +1,10 @@
 # Estado do projeto
 
-## Atalho de navegador no detalhe do repositório
+## Release v2.9.0 — PR #7 (2026-12-05)
 
 - **Abrir no navegador** leva à página do repositório visitado no GitHub, sem repassar o token do app. O botão independe do carregamento de detalhes.
-- Validação do toque em emulador e no aparelho físico: **NOT_RUN**.
+- APK de produção `ControleGitHub-v2.9.0.apk`, versão `2.9.0`, código `114`, pacote `com.playertwo.controlegithub`, `12.866.779` bytes, SHA-256 `265CCE6CD14AF561ACB9770542A0B866E7E613CAD7C42B2B7895C353400CB6DD`, certificado `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec` (v2).
+- `assembleRelease`, `apksigner` v2, `aapt`, `testDebugUnitTest` e `lintDebug`: **PASS**. Toque no botão em emulador e no aparelho físico: **NOT_RUN**.
 
 ## Release v2.8.0 — PR #6 (2026-12-02)
 

@@ -7,6 +7,12 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [2.9.0] — 2026-12-05
+
+### Adicionado
+
+- Botão **Abrir no navegador** no detalhe do repositório: abre a página no GitHub pelo navegador do aparelho, sem repassar o token do app.
+
 ## [2.8.0] — 2026-12-02
 
 ### Alterado
