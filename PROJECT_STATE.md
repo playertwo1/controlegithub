@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Atalho de navegador no detalhe do repositório
+
+- **Abrir no navegador** leva à página do repositório visitado no GitHub, sem repassar o token do app. O botão independe do carregamento de detalhes.
+- Validação do toque em emulador e no aparelho físico: **NOT_RUN**.
+
 ## Release v2.8.0 — PR #6 (2026-12-02)
 
 - **Meus Repositórios** prioriza **Push recente** (`RepositorySort.RECENT`) na abertura via menu compacto `Ordem` (`my_repo_sort`) e inicia o painel **Filtros** (`my_repo_filters`) recolhido, preservando filtros ao recolher e limpando critérios sem alterar ordem, busca ou grade de 1/2/3 colunas.
