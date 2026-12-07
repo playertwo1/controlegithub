@@ -58,7 +58,7 @@ class ReleaseEndToEndAcceptanceTest {
         val hashBytes = digest.digest(releaseApk.readBytes())
         val hex = hashBytes.joinToString("") { "%02x".format(it) }
 
-        val expectedHash = "17259c1958d6b1871d21592d9761b76e7108a2cefd0d067f24eab419d65cc6f8"
+        val expectedHash = "265cce6cd14af561acb9770542a0b866e7e613cad7c42b2b7895c353400cb6dd"
         assertEquals("O hash SHA-256 do APK de release deve corresponder ao auditado", expectedHash, hex.lowercase())
     }
 
@@ -69,13 +69,13 @@ class ReleaseEndToEndAcceptanceTest {
         assertTrue("docs/RELEASE.md deve existir", releaseDoc.exists())
         val docText = releaseDoc.readText(Charsets.UTF_8)
 
-        val expectedHash = "17259C1958D6B1871D21592D9761B76E7108A2CEFD0D067F24EAB419D65CC6F8"
+        val expectedHash = "265CCE6CD14AF561ACB9770542A0B866E7E613CAD7C42B2B7895C353400CB6DD"
         assertTrue("docs/RELEASE.md deve documentar o hash SHA-256 oficial", docText.contains(expectedHash))
 
         val buildGradle = File(root, "app/build.gradle.kts")
         val gradleText = buildGradle.readText(Charsets.UTF_8)
-        assertTrue("versionCode deve ser 113", gradleText.contains("versionCode = 113"))
-        assertTrue("versionName deve ser 2.8.0", gradleText.contains("versionName = \"2.8.0\""))
+        assertTrue("versionCode deve ser 114", gradleText.contains("versionCode = 114"))
+        assertTrue("versionName deve ser 2.9.0", gradleText.contains("versionName = \"2.9.0\""))
 
         val manifest = File(root, "app/src/main/AndroidManifest.xml")
         val manifestText = manifest.readText(Charsets.UTF_8)
