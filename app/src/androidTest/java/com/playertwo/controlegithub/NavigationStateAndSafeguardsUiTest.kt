@@ -1,0 +1,268 @@
+package com.playertwo.controlegithub
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class NavigationStateAndSafeguardsUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun fixtureSession(login: String = "fixture-user") = GitHubSession(
+        GitHubUser(login, "https://github.com/$login"),
+        SessionCredentials("fixture-token")
+    )
+
+    @Test
+    fun cancelCloseIssueDialogDoesNotSendPatch() {
+        SimpleMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        issue = GitHubIssue(
+                            number = 42,
+                            title = "Issue de teste",
+                            state = GitHubIssueState.OPEN,
+                            repository = "owner/repo",
+                            author = "fixture-user",
+                            assignees = emptyList(),
+                            labels = emptyList(),
+                            updatedAt = null
+                        ),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_close_button").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("issue_close_button").performClick()
+            compose.onNodeWithText("Fechar issue?").assertIsDisplayed()
+            compose.onNodeWithTag("issue_state_dismiss_button").performClick()
+            compose.onAllNodesWithText("Fechar issue?").fetchSemanticsNodes().isEmpty()
+            assertEquals(0, server.requests.count { it.startsWith("PATCH") })
+        }
+    }
+
+    @Test
+    fun clearRecentHistoryOnHomeRequiresConfirmation() {
+        SimpleMockServer().use { server ->
+            val recentStore = InMemoryRecentRepositoriesStore(
+                mutableListOf(
+                    RecentRepositoryEntry(
+                        id = 1L,
+                        owner = "owner",
+                        name = "repo",
+                        fullName = "owner/repo"
+                    )
+                )
+            )
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    CompositionLocalProvider(LocalRecentRepositoriesStore provides recentStore) {
+                        GitHubHomeScreen(
+                            modifier = Modifier,
+                            client = server.client(),
+                            session = fixtureSession(),
+                            sessionRestoring = false,
+                            onOpenRepositories = {},
+                            onSessionExpired = {},
+                            onLogout = {},
+                            onAppearance = {}
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("clear_recent_repositories_button").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Cancel preserves recent history
+            compose.onNodeWithTag("clear_recent_repositories_button").performScrollTo().performClick()
+            compose.onNodeWithText("Limpar histórico?").assertIsDisplayed()
+            compose.onNodeWithTag("dismiss_clear_recent_repositories_button").performClick()
+            assertEquals(0, recentStore.clearCount)
+            compose.onNodeWithTag("home_recent_repositories_section").assertIsDisplayed()
+
+            // Confirm clears recent history
+            compose.onNodeWithTag("clear_recent_repositories_button").performScrollTo().performClick()
+            compose.onNodeWithTag("confirm_clear_recent_repositories_button").performClick()
+            compose.waitUntil(10_000) { recentStore.clearCount == 1 }
+            assertEquals(1, recentStore.clearCount)
+        }
+    }
+
+    @Test
+    fun pullRequestsScreenShowsQuadroChipAndInvokesCallback() {
+        SimpleMockServer().use { server ->
+            var kanbanTapped = false
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestsScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        onShowIssues = {},
+                        onShowKanban = { kanbanTapped = true }
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("filter_chip_kanban").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithText("Issues").assertIsDisplayed()
+            compose.onNodeWithText("Pull requests").assertIsDisplayed()
+            compose.onNodeWithTag("filter_chip_kanban").assertIsDisplayed().performClick()
+            assertTrue(kanbanTapped)
+        }
+    }
+
+    @Test
+    fun codeBrowserPreservesPathAcrossStateRestoration() {
+        SimpleMockServer().use { server ->
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubCodeBrowserScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        accessToken = "fixture-token",
+                        owner = "owner",
+                        name = "repo",
+                        defaultBranch = "main",
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("src").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("src").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Main.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Main.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Main.kt").assertIsDisplayed()
+        }
+    }
+
+    private class InMemoryRecentRepositoriesStore(
+        private val entries: MutableList<RecentRepositoryEntry>
+    ) : RecentRepositoriesStore {
+        var clearCount: Int = 0
+        override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> = entries.toList()
+        override suspend fun recordVisit(accountLogin: String, entry: RecentRepositoryEntry): List<RecentRepositoryEntry> {
+            entries.removeAll { it.fullName.equals(entry.fullName, ignoreCase = true) }
+            entries.add(0, entry)
+            return entries.toList()
+        }
+        override suspend fun clear(accountLogin: String) {
+            clearCount++
+            entries.clear()
+        }
+    }
+
+    private class SimpleMockServer : AutoCloseable {
+        private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val requests = CopyOnWriteArrayList<String>()
+
+        private val worker = Thread {
+            while (!server.isClosed) runCatching {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    val firstLine = readLine(input)
+                    if (firstLine.isEmpty()) return@use
+                    while (readLine(input).isNotEmpty()) {}
+                    requests += firstLine
+                    val body = when {
+                        firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> "[]"
+                        firstLine.startsWith("GET /repos/owner/repo/issues/42") ->
+                            """{"number":42,"title":"Issue de teste","state":"open","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
+                        firstLine.startsWith("GET /user") ->
+                            """{"login":"fixture-user","name":"Fixture","html_url":"https://github.com/fixture-user","public_repos":1,"owned_private_repos":0,"followers":0}"""
+                        firstLine.startsWith("GET /search/issues") ->
+                            """{"total_count":0,"incomplete_results":false,"items":[]}"""
+                        firstLine.startsWith("GET /repos/owner/repo/branches") -> """[{"name":"main"}]"""
+                        firstLine.startsWith("GET /repos/owner/repo/tags") -> "[]"
+                        firstLine.startsWith("GET /repos/owner/repo/contents/src") ->
+                            """[{"name":"Main.kt","path":"src/Main.kt","type":"file","size":10}]"""
+                        firstLine.startsWith("GET /repos/owner/repo/contents") ->
+                            """[{"name":"src","path":"src","type":"dir","size":0}]"""
+                        else -> "[]"
+                    }
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    val response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                    socket.getOutputStream().write(response.toByteArray(StandardCharsets.US_ASCII))
+                    socket.getOutputStream().write(bytes)
+                    socket.getOutputStream().flush()
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        fun client() = GitHubHttpClient(
+            baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
+            connectTimeoutMillis = 5_000,
+            readTimeoutMillis = 5_000
+        )
+
+        override fun close() {
+            runCatching { server.close() }
+            worker.interrupt()
+        }
+
+        private fun readLine(input: InputStream): String {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b == -1 || b == '\n'.code) break
+                if (b != '\r'.code) out.write(b)
+            }
+            return out.toString(StandardCharsets.US_ASCII.name())
+        }
+    }
+}

@@ -96,7 +96,7 @@ internal fun GitHubRepositoryDetailScreen(
     var socialBusy by remember(repository.id, session.accessToken) { mutableStateOf(false) }
     var socialError by remember(repository.id, session.accessToken) { mutableStateOf<String?>(null) }
 
-    var actionsOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
+    var actionsOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
     if (actionsOpen) {
         GitHubActionsScreen(
             modifier = modifier,
@@ -109,7 +109,7 @@ internal fun GitHubRepositoryDetailScreen(
         return
     }
 
-    var createIssueOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
+    var createIssueOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
     if (createIssueOpen) {
         GitHubCreateIssueScreen(
             modifier = modifier,
@@ -128,9 +128,10 @@ internal fun GitHubRepositoryDetailScreen(
         return
     }
 
-    var releasesOpen by remember(
+    var releasesOpen by rememberSaveable(
         repository.id,
-        session.accessToken,
+        repository.fullName,
+        session.user.login,
         initialReleasesOpen,
         initialReleaseId,
         initialReleaseFallbackMessage
@@ -151,9 +152,9 @@ internal fun GitHubRepositoryDetailScreen(
     ) {
         mutableStateOf(initialReleaseFallbackMessage)
     }
-    var workOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
-    var codeOpen by remember(repository.id, session.accessToken) { mutableStateOf(false) }
-    var codeBranch by remember(repository.id, session.accessToken) { mutableStateOf<String?>(null) }
+    var workOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
+    var codeOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
+    var codeBranch by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf<String?>(null) }
     if (workOpen) {
         GitHubRepositoryWorkScreen(
             modifier = modifier,

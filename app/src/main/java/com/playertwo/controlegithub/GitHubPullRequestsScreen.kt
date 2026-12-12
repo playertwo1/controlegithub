@@ -70,6 +70,7 @@ internal fun GitHubPullRequestsScreen(
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
     onShowIssues: () -> Unit,
+    onShowKanban: () -> Unit = {},
     cacheStore: GitHubCacheStore? = null
 ) {
     var selectedFilter by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubPullRequestFilter.OPEN) }
@@ -95,7 +96,19 @@ internal fun GitHubPullRequestsScreen(
     var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
     var incomplete by remember(pager) { mutableStateOf(false) }
-    var selectedPullRequest by remember { mutableStateOf<GitHubPullRequest?>(null) }
+    var selectedPullRequest by rememberSaveable(stateSaver = GitHubPullRequestSaver) {
+        mutableStateOf<GitHubPullRequest?>(null)
+    }
+    var selectedPullRequestAccountLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
+    LaunchedEffect(session?.user?.login, sessionRestoring) {
+        if (!sessionRestoring) {
+            val currentLogin = session?.user?.login
+            if (selectedPullRequestAccountLogin != currentLogin) {
+                selectedPullRequest = null
+                selectedPullRequestAccountLogin = currentLogin
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     suspend fun loadNextPage() {
@@ -186,6 +199,14 @@ internal fun GitHubPullRequestsScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = false, onClick = onShowIssues, label = { Text("Issues") })
                 FilterChip(selected = true, onClick = {}, label = { Text("Pull requests") })
+                if (session != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = onShowKanban,
+                        label = { Text("Quadro") },
+                        modifier = Modifier.testTag("filter_chip_kanban")
+                    )
+                }
             }
         }
         when {
@@ -346,7 +367,10 @@ internal fun GitHubPullRequestDetailScreen(
     var hasMoreReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var reviewsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var reviewEvent by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(PullRequestReviewEvent.APPROVE) }
+    val initialIsAuthor = session.user.login.equals(pullRequest.author, ignoreCase = true)
+    var reviewEvent by rememberSaveable(pullRequest.identity, session.user.login, refreshVersion) {
+        mutableStateOf(if (initialIsAuthor) PullRequestReviewEvent.COMMENT else PullRequestReviewEvent.APPROVE)
+    }
     var reviewBodyText by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
     var reviewSubmitting by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
@@ -714,6 +738,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
 
                 val isAuthor = session.user.login.equals(value.author, ignoreCase = true)
+                LaunchedEffect(isAuthor) {
+                    if (isAuthor && reviewEvent != PullRequestReviewEvent.COMMENT) {
+                        reviewEvent = PullRequestReviewEvent.COMMENT
+                    }
+                }
                 if (isOffline) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -738,17 +767,18 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("pr_review_event_selector")) {
                         PullRequestReviewEvent.entries.forEach { eventChoice ->
+                            val forbiddenForAuthor = isAuthor && eventChoice != PullRequestReviewEvent.COMMENT
                             FilterChip(
                                 selected = reviewEvent == eventChoice,
                                 onClick = {
-                                    if (!reviewSubmitting) {
+                                    if (!reviewSubmitting && !forbiddenForAuthor) {
                                         reviewEvent = eventChoice
                                         reviewFieldError = null
                                         reviewError = null
                                     }
                                 },
                                 label = { Text(eventChoice.label) },
-                                enabled = !reviewSubmitting,
+                                enabled = !reviewSubmitting && !forbiddenForAuthor,
                                 modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}")
                             )
                         }

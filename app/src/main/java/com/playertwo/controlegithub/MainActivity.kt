@@ -297,11 +297,15 @@ internal fun ControleApp(
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(0) }
     var workAreaPullRequests by rememberSaveable { mutableStateOf(false) }
+    var workAreaKanban by rememberSaveable { mutableStateOf(false) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var markdownRouteStack by remember { mutableStateOf(emptyList<GitHubMarkdownDestination>()) }
+    var markdownRouteStack by rememberSaveable(stateSaver = MarkdownRouteStackSaver) {
+        mutableStateOf(emptyList<GitHubMarkdownDestination>())
+    }
     var markdownRouteDepthExceeded by remember { mutableStateOf(false) }
     var logoutConfirm by rememberSaveable { mutableStateOf(false) }
     var repositorySessionExpired by remember { mutableStateOf(false) }
+    var markdownRouteSessionLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
     var markdownRouteSessionToken by remember { mutableStateOf(session?.accessToken) }
     LaunchedEffect(initialShortcutPage, alertIntent, session, sessionRestoring) {
         val requestedPage = if (alertIntent != null) 3 else initialShortcutPage
@@ -309,6 +313,7 @@ internal fun ControleApp(
             started = true
             page = requestedPage
             workAreaPullRequests = false
+            workAreaKanban = false
             selectedName = null
             appearanceOpen = false
             markdownRouteStack = emptyList()
@@ -316,13 +321,19 @@ internal fun ControleApp(
             onShortcutConsumed()
         }
     }
-    LaunchedEffect(session?.accessToken) {
-        if (markdownRouteSessionToken != session?.accessToken) {
+    LaunchedEffect(session?.accessToken, session?.user?.login, sessionRestoring) {
+        if (sessionRestoring) return@LaunchedEffect
+        val currentLogin = session?.user?.login
+        val currentToken = session?.accessToken
+        val loginChanged = markdownRouteSessionLogin != currentLogin
+        val tokenChanged = markdownRouteSessionToken != null && markdownRouteSessionToken != currentToken
+        if (loginChanged || tokenChanged) {
             markdownRouteStack = emptyList()
             markdownRouteDepthExceeded = false
             appearanceOpen = false
-            markdownRouteSessionToken = session?.accessToken
         }
+        markdownRouteSessionLogin = currentLogin
+        markdownRouteSessionToken = currentToken
     }
     val connectAndPersist: suspend (GitHubSession) -> Boolean = { connected ->
         val saved = onConnected(connected)
@@ -355,7 +366,7 @@ internal fun ControleApp(
                     val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
                     val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
                     labels.forEachIndexed { index, label ->
-                        NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false },
+                        NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false; workAreaKanban = false },
                             icon = { Icon(icons[index], contentDescription = label) }, label = { Text(label) })
                     }
                 }
@@ -431,7 +442,14 @@ internal fun ControleApp(
             onConnected = connectAndPersist,
             onSessionExpired = onSessionExpired,
             onAppearance = { appearanceOpen = true },
-            onShowIssues = { workAreaPullRequests = false }
+            onShowIssues = {
+                workAreaPullRequests = false
+                workAreaKanban = false
+            },
+            onShowKanban = {
+                workAreaPullRequests = false
+                workAreaKanban = true
+            }
         )
         else if (page == 2 && selected == null) GitHubIssuesScreen(
             modifier = Modifier.padding(padding),
@@ -443,8 +461,12 @@ internal fun ControleApp(
             onConnected = connectAndPersist,
             onSessionExpired = onSessionExpired,
             onAppearance = { appearanceOpen = true },
-            onShowPullRequests = { workAreaPullRequests = true },
-            kanbanStore = kanbanStore
+            onShowPullRequests = {
+                workAreaPullRequests = true
+                workAreaKanban = false
+            },
+            kanbanStore = kanbanStore,
+            initialKanban = workAreaKanban
         )
         else if (page == 3 && session != null) GitHubNotificationsScreen(
             modifier = Modifier.padding(padding),

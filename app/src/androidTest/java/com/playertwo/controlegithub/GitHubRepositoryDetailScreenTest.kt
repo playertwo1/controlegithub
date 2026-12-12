@@ -856,6 +856,8 @@ class GitHubRepositoryDetailScreenTest {
                 compose.onAllNodesWithTag("clear_recent_repositories_button").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("clear_recent_repositories_button").performClick()
+            compose.onNodeWithText("Limpar histórico?").assertIsDisplayed()
+            compose.onNodeWithTag("confirm_clear_recent_repositories_button").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("recent_repositories_section").fetchSemanticsNodes().isEmpty()
             }

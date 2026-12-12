@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +61,16 @@ internal fun GitHubActionsScreen(
     onSessionExpired: () -> Unit
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
-    var selectedWorkflow by remember(repository.id, accessToken) { mutableStateOf<GitHubWorkflow?>(null) }
-    var selectedRun by remember(repository.id, accessToken) { mutableStateOf<GitHubWorkflowRun?>(null) }
-    var selectedJob by remember(repository.id, accessToken) { mutableStateOf<GitHubActionJob?>(null) }
-    var allRuns by remember(repository.id, accessToken) { mutableStateOf(false) }
+    var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
+        mutableStateOf<GitHubWorkflow?>(null)
+    }
+    var selectedRun by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowRunSaver) {
+        mutableStateOf<GitHubWorkflowRun?>(null)
+    }
+    var selectedJob by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubActionJobSaver) {
+        mutableStateOf<GitHubActionJob?>(null)
+    }
+    var allRuns by rememberSaveable(repository.id, repository.fullName) { mutableStateOf(false) }
     var sessionExpiryReported by remember(repository.id, accessToken) { mutableStateOf(false) }
     val actions = remember(client, accessToken, repository) {
         GitHubActionsRepository(client, accessToken, repository)

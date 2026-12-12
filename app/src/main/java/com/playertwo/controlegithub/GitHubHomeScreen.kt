@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -279,18 +280,26 @@ internal fun GitHubHomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        var confirmClearHistory by rememberSaveable(session.user.login) { mutableStateOf(false) }
                         Text("Visitados recentemente", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         TextButton(
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
-                                    recentRepositories = emptyList()
-                                }
-                            },
+                            onClick = { confirmClearHistory = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier.height(28.dp).testTag("clear_recent_repositories_button")
                         ) {
                             Text("Limpar histórico", fontSize = 12.sp)
+                        }
+                        if (confirmClearHistory) {
+                            ClearRecentRepositoriesConfirmationDialog(
+                                onDismiss = { confirmClearHistory = false },
+                                onConfirm = {
+                                    confirmClearHistory = false
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
+                                        recentRepositories = emptyList()
+                                    }
+                                }
+                            )
                         }
                     }
                     Row(
