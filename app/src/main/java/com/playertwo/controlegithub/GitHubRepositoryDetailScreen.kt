@@ -7,15 +7,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -43,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.ZoneId
@@ -54,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GitHubRepositoryDetailScreen(
     modifier: Modifier,
@@ -277,11 +278,8 @@ internal fun GitHubRepositoryDetailScreen(
         }
     }
 
-    Column(
-        modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(PaddingValues(horizontal = 24.dp, vertical = 20.dp)),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ResponsiveScreenColumn(
+        modifier = modifier
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -353,10 +351,10 @@ internal fun GitHubRepositoryDetailScreen(
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(current.detail.description?.takeIf(String::isNotBlank) ?: "Sem descrição", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterChip(
                                     selected = socialState?.starred == true,
@@ -396,10 +394,11 @@ internal fun GitHubRepositoryDetailScreen(
                                         Text(
                                             if (socialState?.starred == true) "Com estrela no GitHub" else "Estrela no GitHub",
                                             fontSize = 12.sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    modifier = Modifier.height(32.dp).testTag("repo_star_button")
+                                    modifier = Modifier.heightIn(min = 32.dp).testTag("repo_star_button")
                                 )
                                 FilterChip(
                                     selected = socialState?.watching == true,
@@ -439,10 +438,11 @@ internal fun GitHubRepositoryDetailScreen(
                                         Text(
                                             if (socialState?.watching == true) "Acompanhando (Watch)" else "Acompanhar (Watch)",
                                             fontSize = 12.sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    modifier = Modifier.height(32.dp).testTag("repo_watch_button")
+                                    modifier = Modifier.heightIn(min = 32.dp).testTag("repo_watch_button")
                                 )
                             }
                             socialError?.let { errorMessage ->
@@ -453,13 +453,13 @@ internal fun GitHubRepositoryDetailScreen(
                                     modifier = Modifier.testTag("repo_social_error")
                                 )
                             }
-                            DetailValue("Visibilidade", current.detail.visibility?.visibilityLabel())
-                            DetailValue("Branch padrão", current.detail.defaultBranch)
-                            DetailValue("Estrelas", displayedStars?.toString())
-                            DetailValue("Forks", current.detail.forks?.toString())
-                            DetailValue("Issues + PRs abertas", current.detail.openIssuesAndPullRequests?.toString())
-                            DetailValue("Último push", current.detail.pushedAt?.let(::formatPushTime))
-                            DetailValue(
+                            ResponsiveKeyValueRow("Visibilidade", current.detail.visibility?.visibilityLabel())
+                            ResponsiveKeyValueRow("Branch padrão", current.detail.defaultBranch)
+                            ResponsiveKeyValueRow("Estrelas", displayedStars?.toString())
+                            ResponsiveKeyValueRow("Forks", current.detail.forks?.toString())
+                            ResponsiveKeyValueRow("Issues + PRs abertas", current.detail.openIssuesAndPullRequests?.toString())
+                            ResponsiveKeyValueRow("Último push", current.detail.pushedAt?.let(::formatPushTime))
+                            ResponsiveKeyValueRow(
                                 "Saúde",
                                 repositoryHealth(
                                     current.detail.pushedAt,
@@ -538,14 +538,6 @@ internal fun GitHubRepositoryDetailScreen(
         if (loading && result != null) {
             Text("Atualizando dados…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-}
-
-@Composable
-private fun DetailValue(label: String, value: String?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value ?: "Indisponível", fontWeight = FontWeight.Medium)
     }
 }
 

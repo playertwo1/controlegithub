@@ -57,11 +57,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Excelente PR! LGTM")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Excelente PR! LGTM")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
@@ -101,11 +102,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Comentário lento PR")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Comentário lento PR")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isNotEmpty() ||
@@ -142,11 +144,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Rascunho que nao pode sumir")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Rascunho que nao pode sumir")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Você não tem permissão para comentar neste pull request.").fetchSemanticsNodes().isNotEmpty()
@@ -178,11 +181,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_submit_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
             // Click comment with blank text
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
             compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
             assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
         }
@@ -209,10 +213,11 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_offline_banner").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_comment_offline_banner").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
+            compose.onNodeWithTag("pr_comment_offline_banner").assertIsDisplayed()
             compose.onNodeWithText("Modo offline: Conexão necessária para comentar em pull requests.").assertIsDisplayed()
             compose.onAllNodesWithTag("pr_comment_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_comment_submit_button").assertCountEquals(0)
