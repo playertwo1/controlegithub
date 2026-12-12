@@ -111,9 +111,22 @@ internal fun GitHubNotificationsScreen(
     var typeFilter by rememberSaveable(login) { mutableStateOf(NotificationTypeFilter.ALL) }
     var openedAlertId by rememberSaveable(login) { mutableStateOf<String?>(null) }
     var alertOpenError by rememberSaveable(login) { mutableStateOf<String?>(null) }
-    var selectedNotification by remember(token) { mutableStateOf<GitHubNotification?>(null) }
-    var originMode by remember(token) { mutableStateOf(NotificationOriginMode.NONE) }
-    var openedDirectlyFromCard by remember(token) { mutableStateOf(false) }
+    var selectedNotification by rememberSaveable(stateSaver = GitHubNotificationSaver) {
+        mutableStateOf<GitHubNotification?>(null)
+    }
+    var originMode by rememberSaveable { mutableStateOf(NotificationOriginMode.NONE) }
+    var openedDirectlyFromCard by rememberSaveable { mutableStateOf(false) }
+    var notificationSelectionLogin by rememberSaveable { mutableStateOf(login) }
+    LaunchedEffect(login, sessionRestoring) {
+        if (!sessionRestoring) {
+            if (notificationSelectionLogin != login) {
+                selectedNotification = null
+                originMode = NotificationOriginMode.NONE
+                openedDirectlyFromCard = false
+                notificationSelectionLogin = login
+            }
+        }
+    }
     var sessionExpiryReported by remember(token) { mutableStateOf(false) }
     var markingReadId by remember(token) { mutableStateOf<String?>(null) }
     var markReadError by remember(token) { mutableStateOf<String?>(null) }

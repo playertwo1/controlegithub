@@ -148,7 +148,19 @@ internal fun GitHubRepositoriesScreen(
     var cachedAtMillis by remember(client, accountLogin) { mutableStateOf<Long?>(null) }
     var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var selectedRepository by remember(pager) { mutableStateOf<GitHubRepository?>(null) }
+    var selectedRepository by rememberSaveable(stateSaver = GitHubRepositorySaver) {
+        mutableStateOf<GitHubRepository?>(null)
+    }
+    var selectedRepositoryAccountLogin by rememberSaveable { mutableStateOf(accountLogin) }
+    LaunchedEffect(accountLogin, sessionRestoring) {
+        if (!sessionRestoring) {
+            if (selectedRepositoryAccountLogin != accountLogin) {
+                selectedRepository = null
+                selectedRepositoryAccountLogin = accountLogin
+            }
+        }
+    }
+    var confirmClearRecentHistory by rememberSaveable { mutableStateOf(false) }
     var searchQuery by remember(client, accountLogin) { mutableStateOf("") }
     var visibilityFilter by rememberSaveable(accountLogin) { mutableStateOf(RepositoryVisibilityFilter.ALL) }
     var languageFilter by rememberSaveable(accountLogin) { mutableStateOf<String?>(null) }
@@ -679,16 +691,25 @@ internal fun GitHubRepositoriesScreen(
                             Text("Visitados recentemente", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             TextButton(
                                 onClick = {
-                                    val login = accountLogin ?: return@TextButton
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
-                                        recentRepositories = emptyList()
-                                    }
+                                    if (accountLogin != null) confirmClearRecentHistory = true
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 modifier = Modifier.height(28.dp).testTag("clear_recent_repositories_button")
                             ) {
                                 Text("Limpar histórico", fontSize = 12.sp)
+                            }
+                            if (confirmClearRecentHistory) {
+                                ClearRecentRepositoriesConfirmationDialog(
+                                    onDismiss = { confirmClearRecentHistory = false },
+                                    onConfirm = {
+                                        confirmClearRecentHistory = false
+                                        val login = accountLogin ?: return@ClearRecentRepositoriesConfirmationDialog
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
+                                            recentRepositories = emptyList()
+                                        }
+                                    }
+                                )
                             }
                         }
                         Row(

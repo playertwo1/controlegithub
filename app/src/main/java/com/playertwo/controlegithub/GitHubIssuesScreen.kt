@@ -112,7 +112,17 @@ internal fun GitHubIssuesScreen(
     var cachedAtMillis by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf<Long?>(null) }
     var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var openedIssue by remember { mutableStateOf<GitHubIssue?>(null) }
+    var openedIssue by rememberSaveable(stateSaver = GitHubIssueSaver) { mutableStateOf<GitHubIssue?>(null) }
+    var openedIssueAccountLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
+    LaunchedEffect(session?.user?.login, sessionRestoring) {
+        if (!sessionRestoring) {
+            val currentLogin = session?.user?.login
+            if (openedIssueAccountLogin != currentLogin) {
+                openedIssue = null
+                openedIssueAccountLogin = currentLogin
+            }
+        }
+    }
     var movingIssue by remember { mutableStateOf<GitHubIssue?>(null) }
     var kanbanMapping by remember(session?.user?.login) { mutableStateOf(emptyMap<String, KanbanColumn>()) }
     val listState = rememberLazyListState()
