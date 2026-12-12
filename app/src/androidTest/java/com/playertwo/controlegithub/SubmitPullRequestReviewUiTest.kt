@@ -57,12 +57,15 @@ class SubmitPullRequestReviewUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_review_event_approve").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_review_event_approve").performScrollTo().performClick()
-            compose.onNodeWithTag("pr_review_input").performScrollTo().performTextInput("Código aprovado com louvor!")
-            compose.onNodeWithTag("pr_review_submit_button").performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_event_approve"))
+            compose.onNodeWithTag("pr_review_event_approve").performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").performTextInput("Código aprovado com louvor!")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
@@ -104,19 +107,23 @@ class SubmitPullRequestReviewUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_review_event_request_changes").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_review_event_request_changes").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_event_request_changes"))
+            compose.onNodeWithTag("pr_review_event_request_changes").performClick()
 
             // Try submit with empty body
-            compose.onNodeWithTag("pr_review_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").performClick()
             compose.onNodeWithText("É obrigatório justificar as alterações solicitadas.").assertIsDisplayed()
             assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
 
             // Fill justification and submit
-            compose.onNodeWithTag("pr_review_input").performScrollTo().performTextInput("Ajustar documentação do método")
-            compose.onNodeWithTag("pr_review_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").performTextInput("Ajustar documentação do método")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
@@ -150,12 +157,15 @@ class SubmitPullRequestReviewUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_review_author_warning").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithTag("pr_review_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_review_input").performScrollTo().performTextInput("Tentando aprovar meu proprio PR")
-            compose.onNodeWithTag("pr_review_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_author_warning"))
+            compose.onNodeWithTag("pr_review_author_warning").assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").performTextInput("Tentando aprovar meu proprio PR")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Você não pode aprovar ou solicitar alterações no seu próprio pull request.").fetchSemanticsNodes().isNotEmpty()
@@ -187,11 +197,13 @@ class SubmitPullRequestReviewUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_review_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_review_input").performScrollTo().performTextInput("Revisão com delay")
-            compose.onNodeWithTag("pr_review_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").performTextInput("Revisão com delay")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_review_progress").fetchSemanticsNodes().isNotEmpty() ||
@@ -228,10 +240,11 @@ class SubmitPullRequestReviewUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_review_offline_banner").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_review_offline_banner").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_offline_banner"))
+            compose.onNodeWithTag("pr_review_offline_banner").assertIsDisplayed()
             compose.onNodeWithText("Modo offline: Conexão necessária para enviar revisões de pull request.").assertIsDisplayed()
             compose.onAllNodesWithTag("pr_review_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_review_submit_button").assertCountEquals(0)

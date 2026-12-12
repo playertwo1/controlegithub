@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -561,8 +563,9 @@ private fun NotificationCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NotificationDetail(
+internal fun NotificationDetail(
     modifier: Modifier,
     notification: GitHubNotification,
     onBack: () -> Unit,
@@ -577,8 +580,10 @@ private fun NotificationDetail(
     val destination = notificationDestination(notification)
     val hasValidRepository = notificationRepository(notification) != null
     BackHandler(onBack = onBack)
-    Column(modifier.fillMaxSize().padding(PaddingValues(horizontal = 24.dp, vertical = 20.dp)),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    ResponsiveScreenColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos avisos")
@@ -596,7 +601,10 @@ private fun NotificationDetail(
         notification.updatedAt?.let { Text(notificationDateFormatter.format(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         TextButton(onClick = onOpenOrigin, enabled = destination != GitHubNotificationDestination.Unavailable,
             modifier = Modifier.testTag("notification-open-origin")) { Text("Abrir item de origem") }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             TextButton(
                 onClick = onOpenRepository,
                 enabled = hasValidRepository,

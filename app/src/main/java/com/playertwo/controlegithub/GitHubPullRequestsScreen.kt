@@ -10,15 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -506,370 +505,463 @@ internal fun GitHubPullRequestDetailScreen(
     DisposableEffect(reviewsPager) { onDispose { reviewsPager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(PaddingValues(horizontal = 24.dp, vertical = 20.dp)), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onAppearance, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
-            IconButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull request")
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
+            .testTag("pr_detail_list"),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item(key = "pr_top_bar") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onAppearance, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
+                IconButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull request")
+                }
             }
         }
         when (val current = detail) {
-            null -> if (loadingDetail) LoadingPullRequests("Carregando pull request…")
-            GitHubPullRequestDetailResult.Unavailable -> Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is GitHubPullRequestDetailResult.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(current.error.userMessage, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail) { Text("Tentar novamente") }
+            null -> if (loadingDetail) {
+                item(key = "pr_loading") { LoadingPullRequests("Carregando pull request…") }
+            }
+            GitHubPullRequestDetailResult.Unavailable -> item(key = "pr_unavailable") {
+                Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            is GitHubPullRequestDetailResult.Failed -> item(key = "pr_failed") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(current.error.userMessage, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail) { Text("Tentar novamente") }
+                }
             }
             is GitHubPullRequestDetailResult.Loaded -> {
                 val value = current.detail
-                Text(value.title, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
-                Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
-                Text("Origem", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Destino", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("${value.baseRepository}:${value.baseBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Descrição", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                GitHubMarkdownContent(value.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
-                Text("Arquivos alterados · ${files.size}", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                if (!filesLoaded && loadingFiles) LoadingPullRequests("Carregando arquivos…")
-                if (filesLoaded && files.isEmpty() && filesError == null) Text("Este pull request não informa arquivos alterados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (files.isNotEmpty()) LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(files, key = GitHubPullRequestFile::filename) { file ->
-                        PullRequestFileCard(file, expandedFiles.contains(file.filename)) {
-                            expandedFiles = if (expandedFiles.contains(file.filename)) expandedFiles - file.filename else expandedFiles + file.filename
+                item(key = "pr_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(value.title, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+                        Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
+                        Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
+                        Text("Origem", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Destino", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${value.baseRepository}:${value.baseBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Descrição", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        GitHubMarkdownContent(value.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
+                    }
+                }
+                item(key = "pr_files_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Arquivos alterados · ${files.size}", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        if (!filesLoaded && loadingFiles) LoadingPullRequests("Carregando arquivos…")
+                        if (filesLoaded && files.isEmpty() && filesError == null) Text("Este pull request não informa arquivos alterados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                itemsIndexed(files, key = { index, file -> "pr_file_${file.filename}_$index" }) { _, file ->
+                    PullRequestFileCard(file, expandedFiles.contains(file.filename)) {
+                        expandedFiles = if (expandedFiles.contains(file.filename)) expandedFiles - file.filename else expandedFiles + file.filename
+                    }
+                }
+                if (filesLimited) {
+                    item(key = "pr_files_limited") {
+                        Text("O GitHub limitou a lista de arquivos exibida a 3.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                filesError?.let { error ->
+                    item(key = "pr_files_error") {
+                        PullRequestLoadError(error, loadingFiles) { scope.launch { loadFiles() } }
+                    }
+                }
+                if (hasMoreFiles && filesError == null) {
+                    item(key = "pr_files_more") {
+                        TextButton(onClick = { scope.launch { loadFiles() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
+                            if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")
                         }
                     }
                 }
-                if (filesLimited) Text("O GitHub limitou a lista de arquivos exibida a 3.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                filesError?.let { PullRequestLoadError(it, loadingFiles) { scope.launch { loadFiles() } } }
-                if (hasMoreFiles && filesError == null) TextButton(onClick = { scope.launch { loadFiles() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
-                    if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")
+                item(key = "pr_checks_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Checks do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando checks…")
+                        if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Text("Checks do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando checks…")
-                if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (checks.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(checks, key = GitHubPullRequestCheck::id) { PullRequestCheckCard(it) }
+                itemsIndexed(checks, key = { index, check -> "pr_check_${check.id}_$index" }) { _, check ->
+                    PullRequestCheckCard(check)
                 }
-                checksError?.let { PullRequestLoadError(it, loadingChecks) { scope.launch { loadChecks() } } }
-                if (hasMoreChecks && checksError == null) TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais checks") }
-                if (checksLimited) Text("A lista de checks foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Statuses do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                combinedStatus?.takeIf { statuses.isNotEmpty() || checks.isNotEmpty() }?.let {
-                    Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                checksError?.let { error ->
+                    item(key = "pr_checks_error") {
+                        PullRequestLoadError(error, loadingChecks) { scope.launch { loadChecks() } }
+                    }
                 }
-                if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando statuses…")
-                if (statusLoaded && statuses.isEmpty() && statusesError == null) Text("Nenhum status informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (statuses.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(statuses, key = GitHubCommitStatus::id) { PullRequestCommitStatusCard(it) }
+                if (hasMoreChecks && checksError == null) {
+                    item(key = "pr_checks_more") {
+                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais checks") }
+                    }
                 }
-                statusesError?.let { PullRequestLoadError(it, loadingStatuses, "pull-request-statuses-retry") { scope.launch { loadStatuses() } } }
-                if (hasMoreStatuses && statusesError == null) TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais statuses") }
-                if (statusesLimited) Text("A lista de statuses foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Comentários", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                if (!commentsLoaded && loadingComments) LoadingPullRequests("Carregando comentários…")
-                if (commentsLoaded && comments.isEmpty() && commentsError == null) Text("Esta pull request ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                comments.forEach { comment -> PullRequestCommentCard(comment) }
-                commentsError?.let { message -> PullRequestLoadError(message, loadingComments) { scope.launch { loadComments() } } }
+                if (checksLimited) {
+                    item(key = "pr_checks_limited") {
+                        Text("A lista de checks foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item(key = "pr_statuses_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Statuses do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        combinedStatus?.takeIf { statuses.isNotEmpty() || checks.isNotEmpty() }?.let {
+                            Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando statuses…")
+                        if (statusLoaded && statuses.isEmpty() && statusesError == null) Text("Nenhum status informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                itemsIndexed(statuses, key = { index, status -> "pr_status_${status.id}_$index" }) { _, status ->
+                    PullRequestCommitStatusCard(status)
+                }
+                statusesError?.let { error ->
+                    item(key = "pr_statuses_error") {
+                        PullRequestLoadError(error, loadingStatuses, "pull-request-statuses-retry") { scope.launch { loadStatuses() } }
+                    }
+                }
+                if (hasMoreStatuses && statusesError == null) {
+                    item(key = "pr_statuses_more") {
+                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais statuses") }
+                    }
+                }
+                if (statusesLimited) {
+                    item(key = "pr_statuses_limited") {
+                        Text("A lista de statuses foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item(key = "pr_comments_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Comentários", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        if (!commentsLoaded && loadingComments) LoadingPullRequests("Carregando comentários…")
+                        if (commentsLoaded && comments.isEmpty() && commentsError == null) Text("Esta pull request ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                itemsIndexed(comments, key = { index, comment -> "pr_comment_${comment.id}_$index" }) { _, comment ->
+                    PullRequestCommentCard(comment)
+                }
+                commentsError?.let { message ->
+                    item(key = "pr_comments_error") {
+                        PullRequestLoadError(message, loadingComments) { scope.launch { loadComments() } }
+                    }
+                }
                 if (hasMoreComments && commentsError == null) {
-                    TextButton(onClick = { scope.launch { loadComments() } }, enabled = !loadingComments, modifier = Modifier.fillMaxWidth()) {
-                        if (loadingComments) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais comentários")
+                    item(key = "pr_comments_more") {
+                        TextButton(onClick = { scope.launch { loadComments() } }, enabled = !loadingComments, modifier = Modifier.fillMaxWidth()) {
+                            if (loadingComments) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais comentários")
+                        }
                     }
                 }
 
-                if (isOffline) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth().testTag("pr_comment_offline_banner")
-                    ) {
-                        Text(
-                            text = "Modo offline: Conexão necessária para comentar em pull requests.",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                } else {
-                    Text("Novo comentário", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    MarkdownEditor(
-                        value = newCommentText,
-                        onValueChange = {
-                            newCommentText = it
-                            if (commentFieldError != null && it.isNotBlank()) commentFieldError = null
-                        },
-                        label = "Escreva um comentário…",
-                        placeholder = "Deixe sua resposta ou atualização",
-                        fieldTag = "pr_comment_input",
-                        isError = commentFieldError != null,
-                        supportingText = commentFieldError,
-                        enabled = !commentSubmitting,
-                        minLines = 3,
-                        draftKey = commentDraftKey,
-                        mentionLogins = mentions.logins,
-                        mentionsLoading = mentions.loading
-                    )
-                    if (commentError != null) {
+                item(key = "pr_comment_editor") {
+                    if (isOffline) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("pr_comment_offline_banner")
                         ) {
                             Text(
-                                text = commentError.orEmpty(),
+                                text = "Modo offline: Conexão necessária para comentar em pull requests.",
                                 color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp).testTag("pr_comment_error")
+                                modifier = Modifier.padding(14.dp)
                             )
                         }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Button(
-                            onClick = {
-                                val trimmed = newCommentText.trim()
-                                if (trimmed.isEmpty()) {
-                                    commentFieldError = "O comentário não pode ficar em branco."
-                                    return@Button
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Novo comentário", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            MarkdownEditor(
+                                value = newCommentText,
+                                onValueChange = {
+                                    newCommentText = it
+                                    if (commentFieldError != null && it.isNotBlank()) commentFieldError = null
+                                },
+                                label = "Escreva um comentário…",
+                                placeholder = "Deixe sua resposta ou atualização",
+                                fieldTag = "pr_comment_input",
+                                isError = commentFieldError != null,
+                                supportingText = commentFieldError,
+                                enabled = !commentSubmitting,
+                                minLines = 3,
+                                draftKey = commentDraftKey,
+                                mentionLogins = mentions.logins,
+                                mentionsLoading = mentions.loading
+                            )
+                            if (commentError != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = commentError.orEmpty(),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(14.dp).testTag("pr_comment_error")
+                                    )
                                 }
-                                if (isOffline) {
-                                    commentError = "Não é possível comentar no modo offline."
-                                    return@Button
-                                }
-                                commentFieldError = null
-                                commentError = null
-                                commentSubmitting = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        createPullRequestComment(
-                                            client = client,
-                                            accessToken = session.accessToken,
-                                            repository = value.repository,
-                                            pullNumber = value.number,
-                                            body = trimmed,
-                                            isOffline = isOffline
-                                        )
-                                    }
-                                    when (result) {
-                                        is CreatePullRequestCommentResult.Success -> {
-                                            drafts?.delete(commentDraftKey)
-                                            comments = comments + result.comment
-                                            newCommentText = ""
-                                            commentSubmitting = false
-                                        }
-                                        CreatePullRequestCommentResult.EmptyBody -> {
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val trimmed = newCommentText.trim()
+                                        if (trimmed.isEmpty()) {
                                             commentFieldError = "O comentário não pode ficar em branco."
-                                            commentSubmitting = false
+                                            return@Button
                                         }
-                                        CreatePullRequestCommentResult.Offline -> {
+                                        if (isOffline) {
                                             commentError = "Não é possível comentar no modo offline."
-                                            commentSubmitting = false
+                                            return@Button
                                         }
-                                        is CreatePullRequestCommentResult.Failure -> {
-                                            commentSubmitting = false
-                                            if (result.statusCode == 403) {
-                                                commentError = "Você não tem permissão para comentar neste pull request."
-                                            } else {
-                                                commentError = result.error.userMessage
+                                        commentFieldError = null
+                                        commentError = null
+                                        commentSubmitting = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                createPullRequestComment(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    repository = value.repository,
+                                                    pullNumber = value.number,
+                                                    body = trimmed,
+                                                    isOffline = isOffline
+                                                )
                                             }
-                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                reportSessionExpiredOnce()
+                                            when (result) {
+                                                is CreatePullRequestCommentResult.Success -> {
+                                                    drafts?.delete(commentDraftKey)
+                                                    comments = comments + result.comment
+                                                    newCommentText = ""
+                                                    commentSubmitting = false
+                                                }
+                                                CreatePullRequestCommentResult.EmptyBody -> {
+                                                    commentFieldError = "O comentário não pode ficar em branco."
+                                                    commentSubmitting = false
+                                                }
+                                                CreatePullRequestCommentResult.Offline -> {
+                                                    commentError = "Não é possível comentar no modo offline."
+                                                    commentSubmitting = false
+                                                }
+                                                is CreatePullRequestCommentResult.Failure -> {
+                                                    commentSubmitting = false
+                                                    if (result.statusCode == 403) {
+                                                        commentError = "Você não tem permissão para comentar neste pull request."
+                                                    } else {
+                                                        commentError = result.error.userMessage
+                                                    }
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
+                                                }
                                             }
                                         }
+                                    },
+                                    enabled = !commentSubmitting,
+                                    modifier = Modifier.testTag("pr_comment_submit_button")
+                                ) {
+                                    if (commentSubmitting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp).testTag("pr_comment_progress"),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Text("Comentar")
                                     }
                                 }
-                            },
-                            enabled = !commentSubmitting,
-                            modifier = Modifier.testTag("pr_comment_submit_button")
-                        ) {
-                            if (commentSubmitting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp).testTag("pr_comment_progress"),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Text("Comentar")
                             }
                         }
                     }
                 }
-                Text("Reviews", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando reviews…")
-                if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                reviews.forEach { review -> PullRequestReviewCard(review) }
-                reviewsError?.let { message -> PullRequestLoadError(message, loadingReviews) { scope.launch { loadReviews() } } }
+                item(key = "pr_reviews_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Reviews", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando reviews…")
+                        if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                itemsIndexed(reviews, key = { index, review -> "pr_review_${review.id}_$index" }) { _, review ->
+                    PullRequestReviewCard(review)
+                }
+                reviewsError?.let { message ->
+                    item(key = "pr_reviews_error") {
+                        PullRequestLoadError(message, loadingReviews) { scope.launch { loadReviews() } }
+                    }
+                }
                 if (hasMoreReviews && reviewsError == null) {
-                    TextButton(onClick = { scope.launch { loadReviews() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
-                        if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais reviews")
+                    item(key = "pr_reviews_more") {
+                        TextButton(onClick = { scope.launch { loadReviews() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
+                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais reviews")
+                        }
                     }
                 }
 
-                val isAuthor = session.user.login.equals(value.author, ignoreCase = true)
-                if (isOffline) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth().testTag("pr_review_offline_banner")
-                    ) {
-                        Text(
-                            text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                } else {
-                    Text("Nova revisão", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    if (isAuthor) {
-                        Text(
-                            text = "Você é o autor deste pull request. O GitHub permite apenas pareceres de comentário para o próprio autor.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            modifier = Modifier.testTag("pr_review_author_warning")
-                        )
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("pr_review_event_selector")) {
-                        PullRequestReviewEvent.entries.forEach { eventChoice ->
-                            FilterChip(
-                                selected = reviewEvent == eventChoice,
-                                onClick = {
-                                    if (!reviewSubmitting) {
-                                        reviewEvent = eventChoice
-                                        reviewFieldError = null
-                                        reviewError = null
-                                    }
-                                },
-                                label = { Text(eventChoice.label) },
-                                enabled = !reviewSubmitting,
-                                modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}")
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = reviewBodyText,
-                        onValueChange = {
-                            reviewBodyText = it
-                            if (reviewFieldError != null && it.isNotBlank()) reviewFieldError = null
-                        },
-                        label = {
-                            Text(
-                                if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Justificativa das alterações (obrigatório)…"
-                                else "Parecer da revisão (opcional)…"
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Explique as mudanças necessárias para aprovação"
-                                else "Deixe considerações sobre o código revisado"
-                            )
-                        },
-                        isError = reviewFieldError != null,
-                        supportingText = reviewFieldError?.let { error -> { Text(error, color = MaterialTheme.colorScheme.error) } },
-                        enabled = !reviewSubmitting,
-                        minLines = 3,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
-                    )
-                    if (reviewError != null) {
+                item(key = "pr_review_editor") {
+                    val isAuthor = session.user.login.equals(value.author, ignoreCase = true)
+                    if (isOffline) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("pr_review_offline_banner")
                         ) {
                             Text(
-                                text = reviewError.orEmpty(),
+                                text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
                                 color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp).testTag("pr_review_error")
+                                modifier = Modifier.padding(14.dp)
                             )
                         }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Button(
-                            onClick = {
-                                if (reviewSubmitting) return@Button
-                                val trimmed = reviewBodyText.trim()
-                                if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES && trimmed.isEmpty()) {
-                                    reviewFieldError = "É obrigatório justificar as alterações solicitadas."
-                                    return@Button
-                                }
-                                if (isOffline) {
-                                    reviewError = "Não é possível enviar revisão no modo offline."
-                                    return@Button
-                                }
-                                if (isAuthor && reviewEvent != PullRequestReviewEvent.COMMENT) {
-                                    reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."
-                                    return@Button
-                                }
-                                reviewFieldError = null
-                                reviewError = null
-                                reviewSubmitting = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        submitPullRequestReview(
-                                            client = client,
-                                            accessToken = session.accessToken,
-                                            repository = value.repository,
-                                            pullNumber = value.number,
-                                            event = reviewEvent,
-                                            body = trimmed.takeIf(String::isNotBlank),
-                                            commitId = value.headSha,
-                                            isOffline = isOffline
-                                        )
-                                    }
-                                    when (result) {
-                                        is SubmitPullRequestReviewResult.Success -> {
-                                            reviews = reviews + result.review
-                                            reviewBodyText = ""
-                                            reviewSubmitting = false
-                                        }
-                                        SubmitPullRequestReviewResult.EmptyChangesBody -> {
-                                            reviewFieldError = "É obrigatório justificar as alterações solicitadas."
-                                            reviewSubmitting = false
-                                        }
-                                        SubmitPullRequestReviewResult.SelfReviewForbidden -> {
-                                            reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."
-                                            reviewSubmitting = false
-                                        }
-                                        SubmitPullRequestReviewResult.Offline -> {
-                                            reviewError = "Não é possível enviar revisão no modo offline."
-                                            reviewSubmitting = false
-                                        }
-                                        is SubmitPullRequestReviewResult.Failure -> {
-                                            reviewSubmitting = false
-                                            if (result.statusCode == 403) {
-                                                reviewError = "Você não tem permissão para enviar revisões neste pull request."
-                                            } else {
-                                                reviewError = result.error.userMessage
-                                            }
-                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                reportSessionExpiredOnce()
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            enabled = !reviewSubmitting,
-                            modifier = Modifier.testTag("pr_review_submit_button")
-                        ) {
-                            if (reviewSubmitting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp).testTag("pr_review_progress"),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Nova revisão", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            if (isAuthor) {
+                                Text(
+                                    text = "Você é o autor deste pull request. O GitHub permite apenas pareceres de comentário para o próprio autor.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.testTag("pr_review_author_warning")
                                 )
-                            } else {
-                                Text("Enviar revisão")
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("pr_review_event_selector")) {
+                                PullRequestReviewEvent.entries.forEach { eventChoice ->
+                                    FilterChip(
+                                        selected = reviewEvent == eventChoice,
+                                        onClick = {
+                                            if (!reviewSubmitting) {
+                                                reviewEvent = eventChoice
+                                                reviewFieldError = null
+                                                reviewError = null
+                                            }
+                                        },
+                                        label = { Text(eventChoice.label) },
+                                        enabled = !reviewSubmitting,
+                                        modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}")
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = reviewBodyText,
+                                onValueChange = {
+                                    reviewBodyText = it
+                                    if (reviewFieldError != null && it.isNotBlank()) reviewFieldError = null
+                                },
+                                label = {
+                                    Text(
+                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Justificativa das alterações (obrigatório)…"
+                                        else "Parecer da revisão (opcional)…"
+                                    )
+                                },
+                                placeholder = {
+                                    Text(
+                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Explique as mudanças necessárias para aprovação"
+                                        else "Deixe considerações sobre o código revisado"
+                                    )
+                                },
+                                isError = reviewFieldError != null,
+                                supportingText = reviewFieldError?.let { error -> { Text(error, color = MaterialTheme.colorScheme.error) } },
+                                enabled = !reviewSubmitting,
+                                minLines = 3,
+                                maxLines = 8,
+                                modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
+                            )
+                            if (reviewError != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = reviewError.orEmpty(),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(14.dp).testTag("pr_review_error")
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (reviewSubmitting) return@Button
+                                        val trimmed = reviewBodyText.trim()
+                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES && trimmed.isEmpty()) {
+                                            reviewFieldError = "É obrigatório justificar as alterações solicitadas."
+                                            return@Button
+                                        }
+                                        if (isOffline) {
+                                            reviewError = "Não é possível enviar revisão no modo offline."
+                                            return@Button
+                                        }
+                                        if (isAuthor && reviewEvent != PullRequestReviewEvent.COMMENT) {
+                                            reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."
+                                            return@Button
+                                        }
+                                        reviewFieldError = null
+                                        reviewError = null
+                                        reviewSubmitting = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                submitPullRequestReview(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    repository = value.repository,
+                                                    pullNumber = value.number,
+                                                    event = reviewEvent,
+                                                    body = trimmed.takeIf(String::isNotBlank),
+                                                    commitId = value.headSha,
+                                                    isOffline = isOffline
+                                                )
+                                            }
+                                            when (result) {
+                                                is SubmitPullRequestReviewResult.Success -> {
+                                                    reviews = reviews + result.review
+                                                    reviewBodyText = ""
+                                                    reviewSubmitting = false
+                                                }
+                                                SubmitPullRequestReviewResult.EmptyChangesBody -> {
+                                                    reviewFieldError = "É obrigatório justificar as alterações solicitadas."
+                                                    reviewSubmitting = false
+                                                }
+                                                SubmitPullRequestReviewResult.SelfReviewForbidden -> {
+                                                    reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."
+                                                    reviewSubmitting = false
+                                                }
+                                                SubmitPullRequestReviewResult.Offline -> {
+                                                    reviewError = "Não é possível enviar revisão no modo offline."
+                                                    reviewSubmitting = false
+                                                }
+                                                is SubmitPullRequestReviewResult.Failure -> {
+                                                    reviewSubmitting = false
+                                                    if (result.statusCode == 403) {
+                                                        reviewError = "Você não tem permissão para enviar revisões neste pull request."
+                                                    } else {
+                                                        reviewError = result.error.userMessage
+                                                    }
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !reviewSubmitting,
+                                    modifier = Modifier.testTag("pr_review_submit_button")
+                                ) {
+                                    if (reviewSubmitting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp).testTag("pr_review_progress"),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Text("Enviar revisão")
+                                    }
+                                }
                             }
                         }
                     }

@@ -603,7 +603,7 @@ internal fun ControleApp(
                         color = MaterialTheme.colorScheme.background
                     ) {
                         AppearanceScreen(
-                            Modifier.padding(padding), themeMode, preferenceError,
+                            Modifier, themeMode, preferenceError,
                             onBack = { appearanceOpen = false }, onThemeModeChange = onThemeModeChange
                         )
                     }
@@ -628,7 +628,7 @@ internal fun ControleApp(
 }
 
 @Composable
-private fun Welcome(
+internal fun Welcome(
     modifier: Modifier,
     session: GitHubSession?,
     sessionRestoring: Boolean,
@@ -641,7 +641,12 @@ private fun Welcome(
     onAppearance: () -> Unit,
     onStart: () -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    ResponsiveScreenColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        fillViewport = true
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
             IconButton(onClick = onAppearance) {
@@ -656,6 +661,7 @@ private fun Welcome(
             Text("Repositórios, issues e pull requests.\nTudo encontra seu lugar, no seu Android.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 26.sp)
         }
         Column {
+            Spacer(Modifier.height(16.dp))
             if (sessionRestoring) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

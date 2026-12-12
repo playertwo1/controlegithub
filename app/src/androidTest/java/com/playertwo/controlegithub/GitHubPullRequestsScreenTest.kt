@@ -90,13 +90,18 @@ class GitHubPullRequestsScreenTest {
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") } &&
                     api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/status") } &&
-                    compose.onAllNodesWithText("lint-fixture").fetchSemanticsNodes().isNotEmpty()
+                    api.requests.any { it.startsWith("GET /repos/owner/project/issues/27/comments") } &&
+                    api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/reviews") }
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("build-fixture"))
             compose.onNodeWithText("build-fixture").assertIsDisplayed()
             compose.onNodeWithText("Sucesso").assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("lint-fixture"))
             compose.onNodeWithText("lint-fixture").assertExists()
             compose.onNodeWithText("Resultado combinado: Falha").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Fixture PR comment"))
             compose.onNodeWithText("Fixture PR comment").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Aprovou · @reviewer"))
             compose.onNodeWithText("Aprovou · @reviewer").assertExists()
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27 ") })
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/issues/27/comments") })
@@ -276,14 +281,23 @@ class GitHubPullRequestsScreenTest {
             compose.onNodeWithText("Fixture pull request").performClick()
             compose.waitUntil(10_000) {
                 api.statusRequests.get() == 1 &&
-                    compose.onAllNodesWithText("build-fixture").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("src/Foo.kt").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("Fixture PR comment").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("Aprovou · @reviewer").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("O GitHub está com instabilidade. Tente novamente mais tarde.").fetchSemanticsNodes().isNotEmpty()
+                    api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/files") } &&
+                    api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") } &&
+                    api.requests.any { it.startsWith("GET /repos/owner/project/issues/27/comments") } &&
+                    api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/reviews") }
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("src/Foo.kt"))
+            compose.onNodeWithText("src/Foo.kt").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("build-fixture"))
+            compose.onNodeWithText("build-fixture").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Fixture PR comment"))
+            compose.onNodeWithText("Fixture PR comment").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Aprovou · @reviewer"))
+            compose.onNodeWithText("Aprovou · @reviewer").assertExists()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pull-request-statuses-retry"))
+            compose.onNodeWithText("O GitHub está com instabilidade. Tente novamente mais tarde.").assertExists()
             val requestsBeforeRetry = api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") }
-            compose.onNodeWithTag("pull-request-statuses-retry").performScrollTo().performClick()
+            compose.onNodeWithTag("pull-request-statuses-retry").performClick()
             compose.waitUntil(10_000) { api.statusRequests.get() == 2 }
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Resultado combinado: Falha").fetchSemanticsNodes().isNotEmpty()
@@ -292,6 +306,7 @@ class GitHubPullRequestsScreenTest {
                 requestsBeforeRetry,
                 api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") }
             )
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("build-fixture"))
             compose.onNodeWithText("build-fixture").assertExists()
         }
     }
