@@ -416,17 +416,10 @@ internal fun GitHubIssueDetailScreen(
                         }
                     }
                     if (stateChangeError != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stateChangeError.orEmpty(),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = stateChangeError.orEmpty(),
+                            isError = true
+                        )
                     }
                     Text("Por ${current.detail.issue.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val assigneesText = if (current.detail.issue.assignees.isNotEmpty()) {

@@ -407,6 +407,7 @@ private fun MarkdownBlocks(
                     3 -> MaterialTheme.typography.titleMedium
                     else -> MaterialTheme.typography.titleSmall
                 }.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.accessibleHeading(),
                 resolveImage = resolveImage
             )
             is BlockQuote -> Surface(

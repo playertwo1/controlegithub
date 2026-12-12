@@ -331,11 +331,11 @@ internal fun MarkdownEditor(
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(
                 onClick = { writing = true },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("${fieldTag}_write")
+                modifier = Modifier.accessibleModeToggle(selected = writing).testTag("${fieldTag}_write")
             ) { Text("Escrever") }
             TextButton(
                 onClick = { writing = false },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("${fieldTag}_preview")
+                modifier = Modifier.accessibleModeToggle(selected = !writing).testTag("${fieldTag}_preview")
             ) { Text("Prévia") }
             MarkdownShortcut.entries.forEach { shortcut ->
                 TextButton(

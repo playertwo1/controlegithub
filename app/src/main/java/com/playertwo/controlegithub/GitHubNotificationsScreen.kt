@@ -417,7 +417,7 @@ internal fun GitHubNotificationsScreen(
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar avisos")
                 }
             }
-            Text("Avisos", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Avisos", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
         alertOpenError?.let { message ->
             item {

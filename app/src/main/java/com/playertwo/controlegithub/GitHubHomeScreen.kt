@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -190,7 +191,7 @@ internal fun GitHubHomeScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Seu centro de comando", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Seu centro de comando", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
                 Text("Perfil da conta no GitHub", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
             IconButton(onClick = { refreshVersion++ }, enabled = !loading && !sessionRestoring) {
@@ -212,7 +213,7 @@ internal fun GitHubHomeScreen(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = "Perfil da conta, carregado de GET /user"
+                    contentDescription = "Perfil da conta no GitHub"
                 }
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -267,50 +268,20 @@ internal fun GitHubHomeScreen(
                 Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
-        if (recentRepositories.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().testTag("home_recent_repositories_section")
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Visitados recentemente", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
-                                    recentRepositories = emptyList()
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp).testTag("clear_recent_repositories_button")
-                        ) {
-                            Text("Limpar histórico", fontSize = 12.sp)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        recentRepositories.forEach { entry ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
-                                },
-                                label = { Text("↺ ${entry.fullName}", fontSize = 12.sp) },
-                                modifier = Modifier.testTag("recent_repo_chip_${entry.fullName}")
-                            )
-                        }
-                    }
+        RecentRepositoriesSection(
+            entries = recentRepositories,
+            onClearHistory = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
+                    recentRepositories = emptyList()
                 }
-            }
-        }
+            },
+            onSelectEntry = { entry ->
+                markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
+            },
+            modifier = Modifier.testTag("home_recent_repositories_section"),
+            useCardContainer = true
+        )
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -444,11 +415,9 @@ internal fun DailySummaryCard(
             }
 
             if (copied) {
-                Text(
-                    "Resumo copiado em formato Markdown!",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                AccessibleStatusBanner(
+                    text = "Resumo copiado em formato Markdown!",
+                    leadingIcon = Icons.Outlined.CheckCircle,
                     modifier = Modifier.testTag("daily_summary_export_feedback")
                 )
             }
