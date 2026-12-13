@@ -112,9 +112,15 @@ class NavigationTest {
 class AuthenticatedNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun tabMatcher(label: String): SemanticsMatcher =
+        hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
     @Test fun signedInSessionOpensDashboardDirectlyAndScopesBackToTabs() {
         NavigationFixtureApi().use { api ->
             val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
             val session = GitHubSession(
                 GitHubUser("fixture-user", "https://github.com/fixture-user"),
                 SessionCredentials("fixture-token")
@@ -124,9 +130,9 @@ class AuthenticatedNavigationTest {
                     ControleApp(
                         themeMode = AppThemeMode.LIGHT,
                         preferenceError = false,
-                        apiClient = GitHubHttpClient(api.baseUri),
-                        favoritesStore = DataStoreRepositoryFavoritesStore(context),
-                        favoriteOperations = kotlinx.coroutines.sync.Mutex(),
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
                         session = session,
                         sessionRestoring = false,
                         sessionRetry = false,
@@ -144,7 +150,7 @@ class AuthenticatedNavigationTest {
 
             compose.waitForIdle()
             compose.onNodeWithText("Abrir painel").assertDoesNotExist()
-            compose.onNodeWithText("Início").assertIsSelected()
+            compose.onNode(tabMatcher("Início")).assertIsSelected()
             compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
             compose.runOnUiThread {
                 assertFalse(
@@ -154,9 +160,9 @@ class AuthenticatedNavigationTest {
             }
 
             listOf("Repos", "Trabalho", "Avisos").forEach { tab ->
-                compose.onNodeWithText(tab).performClick()
+                compose.onNode(tabMatcher(tab)).performClick()
                 compose.waitForIdle()
-                compose.onNodeWithText(tab).assertIsSelected()
+                compose.onNode(tabMatcher(tab)).assertIsSelected()
                 compose.runOnUiThread {
                     assertTrue(
                         "Root BackHandler should be enabled on $tab",
@@ -165,7 +171,7 @@ class AuthenticatedNavigationTest {
                     compose.activity.onBackPressedDispatcher.onBackPressed()
                 }
                 compose.waitForIdle()
-                compose.onNodeWithText("Início").assertIsSelected()
+                compose.onNode(tabMatcher("Início")).assertIsSelected()
                 compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
                 compose.runOnUiThread {
                     assertFalse(
@@ -180,6 +186,9 @@ class AuthenticatedNavigationTest {
     @Test fun clearingSessionReturnsToWelcomeAndReconnectAutoEntersHome() {
         NavigationFixtureApi().use { api ->
             val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
             val session = GitHubSession(
                 GitHubUser("fixture-user", "https://github.com/fixture-user"),
                 SessionCredentials("fixture-token")
@@ -190,9 +199,9 @@ class AuthenticatedNavigationTest {
                     ControleApp(
                         themeMode = AppThemeMode.LIGHT,
                         preferenceError = false,
-                        apiClient = GitHubHttpClient(api.baseUri),
-                        favoritesStore = DataStoreRepositoryFavoritesStore(context),
-                        favoriteOperations = kotlinx.coroutines.sync.Mutex(),
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
                         session = sessionState.value,
                         sessionRestoring = false,
                         sessionRetry = false,
@@ -212,17 +221,17 @@ class AuthenticatedNavigationTest {
             }
 
             compose.waitForIdle()
-            compose.onNodeWithText("Repos").performClick()
-            compose.onNodeWithText("Repos").assertIsSelected()
+            compose.onNode(tabMatcher("Repos")).performClick()
+            compose.onNode(tabMatcher("Repos")).assertIsSelected()
 
             compose.runOnIdle { sessionState.value = null }
             compose.waitForIdle()
             compose.onNodeWithText("Explorar demonstração").assertIsDisplayed()
-            compose.onNodeWithText("Início").assertDoesNotExist()
+            compose.onNode(tabMatcher("Início")).assertDoesNotExist()
 
             compose.runOnIdle { sessionState.value = session }
             compose.waitForIdle()
-            compose.onNodeWithText("Início").assertIsSelected()
+            compose.onNode(tabMatcher("Início")).assertIsSelected()
             compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
         }
     }
