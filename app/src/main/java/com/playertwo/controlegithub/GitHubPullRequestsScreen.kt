@@ -681,8 +681,8 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                 }
 
-                item(key = "pr_comment_editor") {
-                    if (isOffline) {
+                if (isOffline) {
+                    item(key = "pr_comment_editor") {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
@@ -694,7 +694,9 @@ internal fun GitHubPullRequestDetailScreen(
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
-                    } else {
+                    }
+                } else {
+                    item(key = "pr_comment_editor") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Novo comentário", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             MarkdownEditor(
@@ -714,89 +716,93 @@ internal fun GitHubPullRequestDetailScreen(
                                 mentionLogins = mentions.logins,
                                 mentionsLoading = mentions.loading
                             )
-                            if (commentError != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = commentError.orEmpty(),
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(14.dp).testTag("pr_comment_error")
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                        }
+                    }
+                    if (commentError != null) {
+                        item(key = "pr_comment_error") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Button(
-                                    onClick = {
-                                        val trimmed = newCommentText.trim()
-                                        if (trimmed.isEmpty()) {
-                                            commentFieldError = "O comentário não pode ficar em branco."
-                                            return@Button
-                                        }
-                                        if (isOffline) {
-                                            commentError = "Não é possível comentar no modo offline."
-                                            return@Button
-                                        }
-                                        commentFieldError = null
-                                        commentError = null
-                                        commentSubmitting = true
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                createPullRequestComment(
-                                                    client = client,
-                                                    accessToken = session.accessToken,
-                                                    repository = value.repository,
-                                                    pullNumber = value.number,
-                                                    body = trimmed,
-                                                    isOffline = isOffline
-                                                )
-                                            }
-                                            when (result) {
-                                                is CreatePullRequestCommentResult.Success -> {
-                                                    drafts?.delete(commentDraftKey)
-                                                    comments = comments + result.comment
-                                                    newCommentText = ""
-                                                    commentSubmitting = false
-                                                }
-                                                CreatePullRequestCommentResult.EmptyBody -> {
-                                                    commentFieldError = "O comentário não pode ficar em branco."
-                                                    commentSubmitting = false
-                                                }
-                                                CreatePullRequestCommentResult.Offline -> {
-                                                    commentError = "Não é possível comentar no modo offline."
-                                                    commentSubmitting = false
-                                                }
-                                                is CreatePullRequestCommentResult.Failure -> {
-                                                    commentSubmitting = false
-                                                    if (result.statusCode == 403) {
-                                                        commentError = "Você não tem permissão para comentar neste pull request."
-                                                    } else {
-                                                        commentError = result.error.userMessage
-                                                    }
-                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        reportSessionExpiredOnce()
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    enabled = !commentSubmitting,
-                                    modifier = Modifier.testTag("pr_comment_submit_button")
-                                ) {
-                                    if (commentSubmitting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp).testTag("pr_comment_progress"),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    } else {
-                                        Text("Comentar")
+                                Text(
+                                    text = commentError.orEmpty(),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(14.dp).testTag("pr_comment_error")
+                                )
+                            }
+                        }
+                    }
+                    item(key = "pr_comment_submit") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = {
+                                    val trimmed = newCommentText.trim()
+                                    if (trimmed.isEmpty()) {
+                                        commentFieldError = "O comentário não pode ficar em branco."
+                                        return@Button
                                     }
+                                    if (isOffline) {
+                                        commentError = "Não é possível comentar no modo offline."
+                                        return@Button
+                                    }
+                                    commentFieldError = null
+                                    commentError = null
+                                    commentSubmitting = true
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            createPullRequestComment(
+                                                client = client,
+                                                accessToken = session.accessToken,
+                                                repository = value.repository,
+                                                pullNumber = value.number,
+                                                body = trimmed,
+                                                isOffline = isOffline
+                                            )
+                                        }
+                                        when (result) {
+                                            is CreatePullRequestCommentResult.Success -> {
+                                                drafts?.delete(commentDraftKey)
+                                                comments = comments + result.comment
+                                                newCommentText = ""
+                                                commentSubmitting = false
+                                            }
+                                            CreatePullRequestCommentResult.EmptyBody -> {
+                                                commentFieldError = "O comentário não pode ficar em branco."
+                                                commentSubmitting = false
+                                            }
+                                            CreatePullRequestCommentResult.Offline -> {
+                                                commentError = "Não é possível comentar no modo offline."
+                                                commentSubmitting = false
+                                            }
+                                            is CreatePullRequestCommentResult.Failure -> {
+                                                commentSubmitting = false
+                                                if (result.statusCode == 403) {
+                                                    commentError = "Você não tem permissão para comentar neste pull request."
+                                                } else {
+                                                    commentError = result.error.userMessage
+                                                }
+                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                    reportSessionExpiredOnce()
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !commentSubmitting,
+                                modifier = Modifier.testTag("pr_comment_submit_button")
+                            ) {
+                                if (commentSubmitting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp).testTag("pr_comment_progress"),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Text("Comentar")
                                 }
                             }
                         }
