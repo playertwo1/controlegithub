@@ -148,7 +148,19 @@ internal fun GitHubRepositoriesScreen(
     var cachedAtMillis by remember(client, accountLogin) { mutableStateOf<Long?>(null) }
     var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var selectedRepository by remember(pager) { mutableStateOf<GitHubRepository?>(null) }
+    var selectedRepository by rememberSaveable(stateSaver = GitHubRepositorySaver) {
+        mutableStateOf<GitHubRepository?>(null)
+    }
+    var selectedRepositoryAccountLogin by rememberSaveable { mutableStateOf(accountLogin) }
+    LaunchedEffect(accountLogin, sessionRestoring) {
+        if (!sessionRestoring) {
+            if (selectedRepositoryAccountLogin != accountLogin) {
+                selectedRepository = null
+                selectedRepositoryAccountLogin = accountLogin
+            }
+        }
+    }
+    var confirmClearRecentHistory by rememberSaveable { mutableStateOf(false) }
     var searchQuery by remember(client, accountLogin) { mutableStateOf("") }
     var visibilityFilter by rememberSaveable(accountLogin) { mutableStateOf(RepositoryVisibilityFilter.ALL) }
     var languageFilter by rememberSaveable(accountLogin) { mutableStateOf<String?>(null) }
@@ -406,12 +418,14 @@ internal fun GitHubRepositoriesScreen(
         onDispose { globalPager?.cancel() }
     }
 
-    if (selectedRepository != null && session != null) {
+    // O efeito acima só limpa depois da composição; isto impede um quadro com a seleção de outra conta.
+    val openRepository = selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    if (openRepository != null && session != null) {
         GitHubRepositoryDetailScreen(
             modifier = modifier,
             client = client,
             session = session,
-            repository = selectedRepository!!,
+            repository = openRepository,
             onBack = { selectedRepository = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
@@ -670,11 +684,7 @@ internal fun GitHubRepositoriesScreen(
                     RecentRepositoriesSection(
                         entries = recentRepositories,
                         onClearHistory = {
-                            val login = accountLogin ?: return@RecentRepositoriesSection
-                            scope.launch {
-                                withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
-                                recentRepositories = emptyList()
-                            }
+                            if (accountLogin != null) confirmClearRecentHistory = true
                         },
                         onSelectEntry = { entry ->
                             selectedRepository = repositories.firstOrNull {
@@ -683,6 +693,19 @@ internal fun GitHubRepositoriesScreen(
                         },
                         modifier = Modifier.testTag("recent_repositories_section")
                     )
+                    if (confirmClearRecentHistory) {
+                        ClearRecentRepositoriesConfirmationDialog(
+                            onDismiss = { confirmClearRecentHistory = false },
+                            onConfirm = {
+                                confirmClearRecentHistory = false
+                                val login = accountLogin ?: return@ClearRecentRepositoriesConfirmationDialog
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
+                                    recentRepositories = emptyList()
+                                }
+                            }
+                        )
+                    }
                 }
             }
 
