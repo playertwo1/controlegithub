@@ -155,7 +155,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty() &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/pulls/27/files") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/status") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/issues/27/comments") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/pulls/27/reviews") }
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input").performTextInput("Rascunho que nao pode sumir")
@@ -163,9 +168,14 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Você não tem permissão para comentar neste pull request.").fetchSemanticsNodes().isNotEmpty()
+                server.requests.any { it.firstLine.startsWith("POST") } &&
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty()
             }
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_error"))
+            compose.onNodeWithText("Você não tem permissão para comentar neste pull request.").assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input")
                 .assertTextContains("Rascunho que nao pode sumir")
         }

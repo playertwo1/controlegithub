@@ -586,8 +586,8 @@ class ResponsiveLayoutUiTest {
                             }""".trimIndent()
                         requestLine.startsWith("GET /repos/playertwo1/controle-github-android/pulls/42/files") ->
                             200 to """[
-                                {"filename":"MainActivity.kt","status":"modified","additions":24,"deletions":12,"patch":"@@ -1 +1 @@\n+line"},
-                                {"filename":"ResponsiveLayout.kt","status":"added","additions":86,"deletions":0,"patch":"@@ -0,0 +1 @@\n+new"}
+                                {"filename":"MainActivity.kt","status":"modified","additions":24,"deletions":12,"changes":36,"patch":"@@ -1 +1 @@\n+line"},
+                                {"filename":"ResponsiveLayout.kt","status":"added","additions":86,"deletions":0,"changes":86,"patch":"@@ -0,0 +1 @@\n+new"}
                             ]""".trimIndent()
                         requestLine.startsWith("GET /repos/playertwo1/controle-github-android/commits/${"b".repeat(40)}/check-runs") ->
                             200 to """{"total_count":1,"check_runs":[{"id":1,"name":"Android CI","status":"completed","conclusion":"success"}]}"""

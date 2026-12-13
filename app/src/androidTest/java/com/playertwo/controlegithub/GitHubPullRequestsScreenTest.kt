@@ -271,11 +271,12 @@ class GitHubPullRequestsScreenTest {
 
     @Test fun statusFailureKeepsChecksAndRetryLoadsOnlyFailedSection() {
         PullRequestApi(failFirstStatus = true).use { api ->
+            val client = GitHubHttpClient(api.baseUri)
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubPullRequestsScreen(
                         modifier = Modifier,
-                        client = GitHubHttpClient(api.baseUri),
+                        client = client,
                         session = fixtureSession(),
                         sessionRestoring = false,
                         sessionStorageError = false,
@@ -306,10 +307,12 @@ class GitHubPullRequestsScreenTest {
             compose.onNodeWithText("O GitHub está com instabilidade. Tente novamente mais tarde.").assertExists()
             val requestsBeforeRetry = api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") }
             compose.onNodeWithTag("pull-request-statuses-retry").performClick()
-            compose.waitUntil(10_000) { api.statusRequests.get() == 2 }
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Resultado combinado: Falha").fetchSemanticsNodes().isNotEmpty()
+                api.statusRequests.get() == 2 &&
+                    compose.onAllNodesWithTag("pull-request-statuses-retry").fetchSemanticsNodes().isEmpty()
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Resultado combinado: Falha"))
+            compose.onNodeWithText("Resultado combinado: Falha").assertExists()
             assertEquals(
                 requestsBeforeRetry,
                 api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") }
