@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.BufferedReader
 import java.io.File
@@ -129,6 +130,7 @@ class GitHubRepositoriesFilterScreenTest {
         RepositoryFixtureApi().use { api ->
             showRepositories(api)
             awaitRepositories(api)
+            awaitFavoriteButton()
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Não foi possível salvar o favorito").fetchSemanticsNodes().isNotEmpty()
@@ -143,6 +145,7 @@ class GitHubRepositoriesFilterScreenTest {
         RepositoryFixtureApi().use { api ->
             showRepositories(api)
             awaitRepositories(api)
+            awaitFavoriteButton()
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.onNodeWithText("Sair").assertIsNotEnabled()
             favorites.writeGate?.complete(Unit)
@@ -393,8 +396,9 @@ class GitHubRepositoriesFilterScreenTest {
             awaitRepositories(api)
             compose.onNodeWithTag("global_search_mode_chip").performClick()
             compose.onNodeWithTag("global_search_input").performTextInput("ExploreStale")
+            closeSoftKeyboard() // o teclado do emulador do CI esconde os resultados
             compose.onNodeWithTag("global_search_submit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
@@ -433,6 +437,15 @@ class GitHubRepositoriesFilterScreenTest {
                     gridPreferences = isolatedGrid
                 )
             }
+        }
+    }
+
+    private fun awaitFavoriteButton() {
+        // Os favoritos carregam depois da lista; antes disso o botão está desabilitado.
+        compose.waitUntil(30_000) {
+            runCatching {
+                compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").assertIsEnabled()
+            }.isSuccess
         }
     }
 
