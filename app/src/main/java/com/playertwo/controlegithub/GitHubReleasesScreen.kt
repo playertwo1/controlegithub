@@ -297,13 +297,19 @@ internal fun GitHubReleasesScreen(
                     }
                 }
                 is GitHubPageResult.Failed -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(page.error?.userMessage ?: page.message, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { refreshVersion++ }, enabled = !loading) { Text("Tentar novamente") }
-                    }
+                    GitHubErrorBanner(
+                        message = page.error?.userMessage ?: page.message,
+                        retryEnabled = !loading,
+                        onRetry = { refreshVersion++ }
+                    )
                 }
                 is GitHubPageResult.RateLimited -> item {
-                    Text("Limite de requisições do GitHub atingido. Tente mais tarde.", color = MaterialTheme.colorScheme.error)
+                    GitHubErrorBanner(
+                        message = GitHubHttpError.RATE_LIMITED.userMessage,
+                        retryAtEpochMillis = page.retryAtEpochMillis,
+                        retryEnabled = !loading,
+                        onRetry = { refreshVersion++ }
+                    )
                 }
                 is GitHubPageResult.Loaded -> if (page.items.isEmpty()) item {
                     Text("Nenhuma release publicada neste repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -313,6 +319,7 @@ internal fun GitHubReleasesScreen(
                 ReleaseCard(release, isLatest = release.id == latestId) {
                     selected = release
                     selectedReleaseId = release.id
+                    targetConsumed = true
                 }
             }
             if ((result as? GitHubPageResult.Loaded)?.hasNext == true) item {

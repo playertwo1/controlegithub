@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -140,10 +139,10 @@ internal fun GitHubRepositoryWorkScreen(
     var pullsError by remember(pullsPager) { mutableStateOf<String?>(null) }
     var pullsRetryAt by remember(pullsPager) { mutableStateOf<Long?>(null) }
 
-    var selectedIssue by remember(repository.id, session.accessToken) {
+    var selectedIssue by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
         mutableStateOf<GitHubIssue?>(null)
     }
-    var selectedPullRequest by remember(repository.id, session.accessToken) {
+    var selectedPullRequest by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubPullRequestSaver) {
         mutableStateOf<GitHubPullRequest?>(null)
     }
 
@@ -373,28 +372,19 @@ internal fun GitHubRepositoryWorkScreen(
 
         if (activeError != null) {
             item(key = "repo-work-error") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(activeError, color = MaterialTheme.colorScheme.error)
-                    if (activeRetryAt != null) {
-                        Text(
-                            "Disponível após ${Instant.ofEpochMilli(activeRetryAt)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                when (selectedTab) {
-                                    RepositoryWorkTab.ISSUES -> loadNextIssuesPage()
-                                    RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
-                                }
+                GitHubErrorBanner(
+                    message = activeError,
+                    retryAtEpochMillis = activeRetryAt,
+                    retryEnabled = !activeLoading,
+                    onRetry = {
+                        scope.launch {
+                            when (selectedTab) {
+                                RepositoryWorkTab.ISSUES -> loadNextIssuesPage()
+                                RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
                             }
-                        },
-                        enabled = !activeLoading
-                    ) {
-                        Text("Tentar novamente")
+                        }
                     }
-                }
+                )
             }
         }
 

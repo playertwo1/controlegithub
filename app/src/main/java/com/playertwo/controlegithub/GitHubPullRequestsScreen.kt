@@ -266,11 +266,12 @@ internal fun GitHubPullRequestsScreen(
                 }
                 item(key = "pull-requests-error") {
                     errorMessage?.let { message ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(message, color = MaterialTheme.colorScheme.error)
-                            retryAt?.let { Text("Disponível após ${java.time.Instant.ofEpochMilli(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading) { Text("Tentar novamente") }
-                        }
+                        GitHubErrorBanner(
+                            message = message,
+                            retryAtEpochMillis = retryAt,
+                            retryEnabled = !loading,
+                            onRetry = { scope.launch { loadNextPage() } }
+                        )
                     }
                 }
                 item(key = "pull-requests-empty") {

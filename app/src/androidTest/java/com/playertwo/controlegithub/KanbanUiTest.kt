@@ -239,12 +239,52 @@ class KanbanUiTest {
             compose.onNodeWithText("#999").assertDoesNotExist()
         }
     }
+
+    @Test
+    fun kanbanRateLimitShowsErrorBannerWithoutEmptyColumnsAndRecoversOnRetry() {
+        MockIssuesServer(initialStatus = 429).use { server ->
+            val store = TestMemoryKanbanStore()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssuesScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = GitHubHttpClient(server.baseUri),
+                        session = fixtureSession("kanban-error-user"),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        kanbanStore = store,
+                        initialKanban = true
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("kanban_error_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(GitHubHttpError.RATE_LIMITED.userMessage).assertIsDisplayed()
+            compose.onNodeWithText("Tente novamente após", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Nenhuma issue").assertDoesNotExist()
+
+            server.responseStatus = 200
+            Thread.sleep(1_100)
+            compose.onNodeWithText("Tentar novamente").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture issue one").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Fixture issue one").assertIsDisplayed()
+        }
+    }
 }
 
-private class MockIssuesServer : AutoCloseable {
+private class MockIssuesServer(initialStatus: Int = 200) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
+    @Volatile var responseStatus: Int = initialStatus
 
     private val issueOne = """{"number":18,"title":"Fixture issue one","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
 
@@ -256,10 +296,13 @@ private class MockIssuesServer : AutoCloseable {
                 requests += request
                 while (reader.readLine()?.isNotEmpty() == true) Unit
 
-                val body = "[$issueOne]"
+                val status = responseStatus
+                val body = if (status == 200) "[$issueOne]" else "{}"
+                val reason = if (status == 200) "OK" else "Too Many Requests"
+                val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
                 val bytes = body.toByteArray(StandardCharsets.UTF_8)
                 socket.getOutputStream().apply {
-                    write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                    write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n${retryHeader}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
                     write(bytes)
                     flush()
                 }
