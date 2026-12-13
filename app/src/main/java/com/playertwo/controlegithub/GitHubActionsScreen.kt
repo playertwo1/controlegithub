@@ -96,17 +96,13 @@ internal fun GitHubActionsScreen(
 
     BackHandler(onBack = ::back)
     Column(modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        AccessibleScreenHeader(
+            title = title,
+            subtitle = repository.fullName,
+            onBack = ::back,
+            titleFontSize = 21.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            IconButton(onClick = ::back) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text(repository.fullName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            }
             IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
@@ -142,7 +138,7 @@ internal fun GitHubActionsScreen(
                     Text("Status: ${workflowRunStatusLabel(run.status)}")
                     Text("Conclusão: ${workflowConclusionLabel(run.conclusion, run.status)}")
                     run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Text("Jobs", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    AccessibleSectionHeading("Jobs", fontSize = 18.sp)
                 }
                 val pager = remember(actions, refreshVersion, run.id) { actions.jobs(run.id) }
                 ActionsPagedList(
@@ -336,14 +332,15 @@ private fun <T> ActionsPagedList(
 
 @Composable
 private fun ActionsCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    AccessibleClickableCard(
+        onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-    }
+        tonalElevation = 1.dp,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content
+    )
 }
 
 @Composable
@@ -394,10 +391,9 @@ private fun JobLogsContent(
             Text(job.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
-            Text(
-                "Os logs podem conter dados sensíveis. Evite compartilhá-los.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
+            AccessibleStatusBanner(
+                text = "Os logs podem conter dados sensíveis. Evite compartilhá-los.",
+                isError = true
             )
         }
         when (val current = result) {
@@ -419,7 +415,10 @@ private fun JobLogsContent(
             }
             is GitHubActionJobLogsResult.Loaded -> {
                 if (current.truncated) item {
-                    Text("Prévia limitada a 1 MiB; o restante dos logs não é exibido.", color = MaterialTheme.colorScheme.error)
+                    AccessibleStatusBanner(
+                        text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
+                        isError = true
+                    )
                 }
                 item {
                     val chunks = remember(current.text) { splitJobLogPreview(current.text) }
