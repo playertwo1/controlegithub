@@ -212,9 +212,7 @@ internal fun GitHubHomeScreen(
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = "Perfil da conta no GitHub"
-                }
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("PERFIL DO GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
@@ -453,7 +451,7 @@ private fun AccountMetric(value: Long?, label: String, modifier: Modifier) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = modifier.semantics { contentDescription = "$label: ${value ?: "Indisponível"}" }
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$label: ${value ?: "Indisponível"}" }
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(value?.toString() ?: "Indisponível", fontSize = 23.sp, fontWeight = FontWeight.Bold)
