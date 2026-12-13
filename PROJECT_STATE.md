@@ -1,5 +1,12 @@
 # Estado do projeto
 
+## Não publicado — Compose BOM 2026.06.01 e R8 (PR #13)
+
+- APK release com chave de teste local: `12.866.779` → `2.095.731` bytes. Sem mudança de `versionName`, `versionCode`, `compileSdk`, AGP, Gradle ou Kotlin. Nenhuma release publicada.
+- `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `assembleRelease` e `lintRelease`: **PASS**. APK com R8 em emulador API 36: atualiza por cima da versão sem R8 mantendo o tema, abre, navega nas abas em demonstração e pede o código de autorização do GitHub sem erro no app.
+- Com conta conectada (listas, `PATCH`, sincronização, download), chave de produção e aparelho físico: **NOT_RUN**.
+- Na próxima release, atualizar o SHA-256 fixado em `ReleaseEndToEndAcceptanceTest`.
+
 ## Release v2.9.0 — PR #7 (2026-12-05)
 
 - **Abrir no navegador** leva à página do repositório visitado no GitHub, sem repassar o token do app. O botão independe do carregamento de detalhes.
