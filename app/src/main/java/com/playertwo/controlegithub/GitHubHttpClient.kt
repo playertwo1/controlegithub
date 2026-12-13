@@ -243,6 +243,11 @@ internal class GitHubHttpCall internal constructor(
             failureUnlessCancelled(GitHubHttpError.TIMEOUT)
         } catch (_: IOException) {
             failureUnlessCancelled(GitHubHttpError.NETWORK)
+        } catch (error: RuntimeException) {
+            // disconnect() chamado por cancel() em outra thread pode estourar dentro da conexão
+            // (ex.: NPE em HttpURLConnection.getResponseCode). Sem cancelamento, é erro de verdade.
+            if (!cancelled.get()) throw error
+            GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
         } finally {
             activeConnection?.disconnect()
             connection = null

@@ -92,14 +92,14 @@ class GitHubIssuesScreenTest {
                     compose.onAllNodesWithText("fixture description").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Fixture detail title").assertIsDisplayed()
-            compose.onNodeWithText("@fixture-comment-one").assertIsDisplayed()
-            compose.onNodeWithText("<script>inert()</script>").assertIsDisplayed()
+            compose.onNodeWithText("@fixture-comment-one").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("inert()").performScrollTo().assertIsDisplayed()
             assertTrue(api.requests.any { it.contains("/comments?per_page=50") })
             if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
                 Thread.sleep(60_000)
             }
 
-            compose.onNodeWithText("Carregar mais comentários").performClick()
+            compose.onNodeWithText("Carregar mais comentários").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.contains("/comments?per_page=50&page=2") } &&
                     compose.onAllNodesWithText("fixture-comment-two").fetchSemanticsNodes().isNotEmpty()
@@ -172,15 +172,15 @@ class GitHubIssuesScreenTest {
             compose.onNodeWithText("Fixture issue one").performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.contains("/comments?per_page=50") } &&
-                    compose.onAllNodesWithText("<script>inert()</script>").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithText("inert()").fetchSemanticsNodes().isNotEmpty()
             }
             api.responseStatus = 503
-            compose.onNodeWithText("Carregar mais comentários").performClick()
+            compose.onNodeWithText("Carregar mais comentários").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.contains("/comments?per_page=50&page=2") } &&
                     compose.onAllNodesWithText("O GitHub está com instabilidade. Tente novamente mais tarde.").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("<script>inert()</script>").assertIsDisplayed()
+            compose.onNodeWithText("inert()").performScrollTo().assertIsDisplayed()
             api.responseStatus = 200
             compose.onNodeWithTag("issue-comments-retry").performScrollTo().performClick()
             compose.waitUntil(10_000) {

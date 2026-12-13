@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -237,7 +238,7 @@ class GitHubRepositoryDetailScreenTest {
             val requestsAfterReturningToDocs = api.requestCount.get()
 
             compose.onAllNodesWithContentDescription("Voltar aos repositórios").onLast().performClick()
-            compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
+            compose.onNodeWithText("acme/Mobile").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("issue").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithContentDescription("Voltar aos repositórios").assertCountEquals(1)
             assertEquals(requestsAfterReturningToDocs, api.requestCount.get())
@@ -588,7 +589,7 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Implementar aba de PRs do repositório").assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Voltar ao repositório").performClick()
-            compose.onNodeWithText("Detalhe do repositório").assertIsDisplayed()
+            compose.onNodeWithTag("code_browser_button").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -909,6 +910,7 @@ class GitHubRepositoryDetailScreenTest {
             }
             compose.onNodeWithTag("global_search_mode_chip").performClick()
             compose.onNodeWithTag("global_search_input").performTextInput("compose")
+            closeSoftKeyboard() // o teclado do emulador do CI esconde os resultados
             compose.onNodeWithTag("global_search_submit_button").performClick()
 
             compose.waitUntil(10_000) {
