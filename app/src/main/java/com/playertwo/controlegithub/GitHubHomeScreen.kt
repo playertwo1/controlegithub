@@ -49,8 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -77,11 +77,20 @@ internal fun GitHubHomeScreen(
     }
     var recentRepositories by remember(session.user.login) { mutableStateOf(emptyList<RecentRepositoryEntry>()) }
     var refreshVersion by remember(session.accessToken) { mutableIntStateOf(0) }
+    var summaryRefreshVersion by remember(session.accessToken) { mutableIntStateOf(0) }
     var profile by remember(session.accessToken) { mutableStateOf<GitHubAccountProfile?>(null) }
     var loading by remember(session.accessToken) { mutableStateOf(false) }
     var error by remember(session.accessToken) { mutableStateOf<String?>(null) }
     var unauthorized by remember(session.accessToken) { mutableStateOf(false) }
+    val sessionExpiryReported = remember(session.accessToken) { AtomicBoolean(false) }
     var summary by remember(session.accessToken, providedSummary) { mutableStateOf(providedSummary) }
+
+    fun notifySessionExpiredOnce() {
+        unauthorized = true
+        if (sessionExpiryReported.compareAndSet(false, true)) {
+            onSessionExpired(session)
+        }
+    }
 
     LaunchedEffect(recentStore, session.user.login, refreshVersion, sessionRestoring) {
         if (!sessionRestoring) {
@@ -105,8 +114,7 @@ internal fun GitHubHomeScreen(
                 }
                 is GitHubHttpResult.Failure -> {
                     if (response.error == GitHubHttpError.UNAUTHORIZED) {
-                        unauthorized = true
-                        onSessionExpired(session)
+                        notifySessionExpiredOnce()
                     } else {
                         error = response.error.userMessage
                     }
@@ -119,60 +127,32 @@ internal fun GitHubHomeScreen(
         }
     }
 
-    LaunchedEffect(session.accessToken, refreshVersion, sessionRestoring, providedSummary) {
+    LaunchedEffect(
+        client,
+        cacheStore,
+        recentStore,
+        session.accessToken,
+        refreshVersion,
+        summaryRefreshVersion,
+        sessionRestoring,
+        providedSummary
+    ) {
         if (providedSummary != null) {
             summary = providedSummary
             return@LaunchedEffect
         }
         if (sessionRestoring || unauthorized) return@LaunchedEffect
-        val now = Instant.now()
-        val windowStart = now.minusSeconds(86400)
-        val windowEnd = now
-        val zone = ZoneId.systemDefault()
-        var notifs = emptyList<GitHubNotification>()
-        var isOffline = session.isOffline
-        var cachedAt: Long? = null
-        var partialFailure = false
-
-        try {
-            when (val res = withContext(Dispatchers.IO) { client.get("/notifications", session.accessToken).await() }) {
-                is GitHubHttpResult.Success -> {
-                    notifs = parseGitHubNotifications(res.body)
-                    cacheStore?.put(session.user.login, "/notifications", res.body)
-                }
-                is GitHubHttpResult.Failure -> {
-                    val cached = cacheStore?.get(session.user.login, "/notifications")
-                        ?: cacheStore?.get(session.user.login, "/notifications?all=true&per_page=50")
-                    if (cached != null) {
-                        notifs = parseGitHubNotifications(cached.payload)
-                        isOffline = true
-                        cachedAt = cached.createdAtMillis
-                    } else {
-                        partialFailure = true
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            val cached = cacheStore?.get(session.user.login, "/notifications")
-                ?: cacheStore?.get(session.user.login, "/notifications?all=true&per_page=50")
-            if (cached != null) {
-                notifs = parseGitHubNotifications(cached.payload)
-                isOffline = true
-                cachedAt = cached.createdAtMillis
-            } else {
-                partialFailure = true
-            }
-        }
-
-        summary = buildDailySummary(
-            notifications = notifs,
-            windowStart = windowStart,
-            windowEnd = windowEnd,
-            zoneId = zone,
-            isOfflineCache = isOffline,
-            cachedAtMillis = cachedAt,
-            hasPartialFailure = partialFailure
+        val loader = DailySummaryLoader(
+            client = client,
+            cacheStore = cacheStore,
+            recentRepositoriesStore = recentStore
         )
+        val result = loader.load(session)
+        if (result.unauthorized) {
+            notifySessionExpiredOnce()
+        } else if (result.summary != null) {
+            summary = result.summary
+        }
     }
 
     Column(
@@ -242,6 +222,11 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
+                onRetry = if (error == null) {
+                    { summaryRefreshVersion++ }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -296,7 +281,8 @@ internal fun GitHubHomeScreen(
 @Composable
 internal fun DailySummaryCard(
     summary: DailySummary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -373,21 +359,29 @@ internal fun DailySummaryCard(
                 }
             }
 
+            val notificationsUnavailable = summary.notificationsStatus == DailySummarySourceStatus.UNAVAILABLE
+            val workflowsUnavailable = summary.workflowsStatus == DailySummarySourceStatus.UNAVAILABLE
+            val issuesUnavailable = summary.issuesStatus == DailySummarySourceStatus.UNAVAILABLE
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 DailyMetricBox(
                     title = "Notificações",
-                    count = "${summary.metrics.totalNotifications}",
-                    detail = "${summary.metrics.unreadNotifications} não lidas",
-                    modifier = Modifier.weight(1f)
+                    count = if (notificationsUnavailable) "—" else "${summary.metrics.totalNotifications}",
+                    detail = if (notificationsUnavailable) "indisponível" else "${summary.metrics.unreadNotifications} não lidas",
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("daily_summary_metric_notifications")
                 )
                 DailyMetricBox(
                     title = "Revisões PR",
-                    count = "${summary.metrics.reviewRequests}",
-                    detail = "solicitações",
-                    modifier = Modifier.weight(1f)
+                    count = if (notificationsUnavailable) "—" else "${summary.metrics.reviewRequests}",
+                    detail = if (notificationsUnavailable) "indisponível" else "solicitações",
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("daily_summary_metric_reviews")
                 )
             }
             Row(
@@ -396,16 +390,55 @@ internal fun DailySummaryCard(
             ) {
                 DailyMetricBox(
                     title = "CI / Workflows",
-                    count = "${summary.metrics.successfulWorkflows} / ${summary.metrics.failedWorkflows}",
-                    detail = "sucesso / falha",
-                    modifier = Modifier.weight(1f)
+                    count = if (workflowsUnavailable) "—" else "${summary.metrics.successfulWorkflows} / ${summary.metrics.failedWorkflows}",
+                    detail = if (workflowsUnavailable) "indisponível" else "sucesso / falha",
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("daily_summary_metric_workflows")
                 )
                 DailyMetricBox(
                     title = "Issues ativas",
-                    count = "${summary.metrics.activeIssues}",
-                    detail = "no período",
-                    modifier = Modifier.weight(1f)
+                    count = if (issuesUnavailable) "—" else "${summary.metrics.activeIssues}",
+                    detail = if (issuesUnavailable) "indisponível" else "no período",
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("daily_summary_metric_issues")
                 )
+            }
+
+            val ciScopeNote = formatDailySummaryCiScope(
+                status = summary.workflowsStatus,
+                monitoredRepositories = summary.monitoredCiRepositories
+            )
+            val showRetry = summary.dataSource == DailySummaryDataSource.PARTIAL && onRetry != null
+            if (ciScopeNote != null || showRetry) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (ciScopeNote != null) {
+                        Text(
+                            ciScopeNote,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("daily_summary_ci_scope")
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (showRetry) {
+                        TextButton(
+                            onClick = onRetry!!,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag("daily_summary_retry_button")
+                        ) {
+                            Text("Tentar novamente")
+                        }
+                    }
+                }
             }
 
             OutlinedButton(
@@ -442,7 +475,7 @@ private fun DailyMetricBox(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        modifier = modifier
+        modifier = modifier.semantics(mergeDescendants = true) {}
     ) {
         Column(
             modifier = Modifier.padding(10.dp),

@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -436,7 +437,11 @@ internal fun GitHubNotificationsScreen(
         }
         alertOpenError?.let { message ->
             item {
-                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("alert-open-error"))
+                AccessibleStatusBanner(
+                    text = message,
+                    isError = true,
+                    modifier = Modifier.testTag("alert-open-error")
+                )
             }
         }
         item {
@@ -456,15 +461,16 @@ internal fun GitHubNotificationsScreen(
         if (loading && notifications.isEmpty()) item { CircularProgressIndicator() }
         errorMessage?.let { message ->
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(message, color = MaterialTheme.colorScheme.error)
-                    retryAt?.let { deadline ->
-                        Text("Tente novamente após ${DateFormat.getTimeFormat(LocalContext.current).format(Date(deadline))}.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading,
-                        modifier = Modifier.testTag("notifications-retry")) { Text("Tentar novamente") }
+                val retryDetail = retryAt?.let { deadline ->
+                    "Tente novamente após ${DateFormat.getTimeFormat(LocalContext.current).format(Date(deadline))}."
                 }
+                AccessibleErrorBanner(
+                    message = message,
+                    detail = retryDetail,
+                    retryEnabled = !loading,
+                    retryTestTag = "notifications-retry",
+                    onRetry = { scope.launch { loadNextPage() } }
+                )
             }
         }
         val filtered = notifications.filter { notification ->
@@ -538,35 +544,56 @@ private fun NotificationCard(
 ) {
     val hasValidRepository = notificationRepository(notification) != null
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(notification.title ?: "Título indisponível", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("${notification.repositoryFullName} · ${notificationTypeLabel(notification.subjectType)}",
-                color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Text("${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            notification.updatedAt?.let { instant -> Text(notificationDateFormatter.format(instant), fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(
+                        start = 18.dp,
+                        end = 18.dp,
+                        top = 18.dp,
+                        bottom = if (hasValidRepository) 8.dp else 18.dp
+                    )
+                    .testTag("notification-card-${notification.id}"),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(notification.title ?: "Título indisponível", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("${notification.repositoryFullName} · ${notificationTypeLabel(notification.subjectType)}",
+                    color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                Text("${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                notification.updatedAt?.let { instant -> Text(notificationDateFormatter.format(instant), fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             if (hasValidRepository) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
                         onClick = onOpenRepository,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("notification-card-open-repo-${notification.id}")
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("notification-card-open-repo-${notification.id}")
                     ) {
                         Text("Abrir repositório", fontSize = 13.sp)
                     }
                     TextButton(
                         onClick = onOpenReleases,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("notification-card-open-releases-${notification.id}")
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("notification-card-open-releases-${notification.id}")
                     ) {
                         Text("Releases e APKs", fontSize = 13.sp)
                     }
@@ -607,7 +634,12 @@ internal fun NotificationDetail(
             }
         }
         Text("Detalhe da notificação", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-        Text(notification.title ?: "Título indisponível", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(
+            notification.title ?: "Título indisponível",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.accessibleHeading()
+        )
         Text(notification.repositoryFullName, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(notificationTypeLabel(notification.subjectType), fontWeight = FontWeight.Medium)
         Text("${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}")
@@ -637,9 +669,9 @@ internal fun NotificationDetail(
             Text("A origem desta notificação não está disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             releaseDestinationFallbackReason(notification)?.let { reason ->
-                Text(
-                    reason,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                AccessibleStatusBanner(
+                    text = reason,
+                    isError = false,
                     modifier = Modifier.testTag("notification-release-fallback-reason")
                 )
             }
@@ -660,7 +692,10 @@ internal fun NotificationDetail(
             }
         }
         markReadError?.let { errorText ->
-            Text(errorText, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            AccessibleStatusBanner(
+                text = errorText,
+                isError = true
+            )
         }
     }
 }

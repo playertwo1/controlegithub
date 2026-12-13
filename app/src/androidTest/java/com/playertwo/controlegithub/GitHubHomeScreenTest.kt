@@ -288,8 +288,13 @@ private class ProfileApi(initialStatus: Int = 200) : AutoCloseable {
                     val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
                     val line = reader.readLine()
                     while (reader.readLine()?.isNotEmpty() == true) Unit
-                    // O resumo diário da Home (C15.1) consulta /notifications em paralelo; fica fora da contagem do perfil
-                    val summary = line == "GET /notifications HTTP/1.1"
+                    // O resumo diário da Home consulta notificações, issues (all/all) e actions/runs em paralelo; fica fora da contagem do perfil
+                    val isHomeNotificationsSummary =
+                        (line == "GET /notifications HTTP/1.1" || line == "GET /notifications?all=true&per_page=50 HTTP/1.1") &&
+                            requests.lastOrNull()?.startsWith("GET /issues?filter=assigned") != true
+                    val isHomeIssuesSummary = line == "GET /issues?filter=all&state=all&pulls=false&per_page=50 HTTP/1.1"
+                    val isHomeActionsSummary = line.contains("/actions/runs?per_page=20")
+                    val summary = isHomeNotificationsSummary || isHomeIssuesSummary || isHomeActionsSummary
                     if (!summary) requests += line
                     if (dropNextResponse && !summary) {
                         dropNextResponse = false

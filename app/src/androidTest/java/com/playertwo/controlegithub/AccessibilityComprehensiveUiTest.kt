@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -34,17 +36,27 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URI
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -367,4 +379,812 @@ class AccessibilityComprehensiveUiTest {
         compose.onNodeWithText("AccessibilityComponents.kt")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expandido"))
     }
+
+    private fun fixtureRepository(owner: String = "octocat", name: String = "controlegithub") = GitHubRepository(
+        id = 101L,
+        name = name,
+        fullName = "$owner/$name",
+        owner = owner,
+        isPrivate = false,
+        description = "Repositório de teste",
+        language = "Kotlin",
+        stars = 42
+    )
+
+    private fun fixtureIssue(number: Int = 18) = GitHubIssue(
+        number = number,
+        title = "Corrigir acessibilidade no fluxo",
+        state = GitHubIssueState.OPEN,
+        repository = "octocat/controlegithub",
+        author = "octocat",
+        assignees = listOf("octocat"),
+        labels = listOf("a11y"),
+        updatedAt = Instant.parse("2026-01-02T12:00:00Z")
+    )
+
+    private fun fixturePullRequest(number: Int = 42) = GitHubPullRequest(
+        number = number,
+        title = "Adicionar primitivas acessíveis",
+        state = GitHubPullRequestState.OPEN,
+        repository = "octocat/controlegithub",
+        author = "reviewer",
+        labels = listOf("a11y"),
+        updatedAt = Instant.parse("2026-01-02T12:00:00Z")
+    )
+
+    private fun isHeading() = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+
+    private fun isPoliteLiveRegion() =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+    private fun isButtonRole() =
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+    @Test
+    fun testSharedAccessiblePrimitivesSemantics() {
+        var clickedCard = false
+        var retried = false
+        var selectedPath = "app/src"
+
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                Column(Modifier.fillMaxSize()) {
+                    AccessibleScreenHeader(
+                        title = "Título da tela",
+                        subtitle = "octocat/controlegithub",
+                        onBack = {}
+                    )
+                    AccessibleSectionHeading("Seção principal")
+                    AccessibleBreadcrumbBar(
+                        segments = listOf(
+                            BreadcrumbSegment("repo", onClick = { selectedPath = "" }, testTag = "bc_root"),
+                            BreadcrumbSegment("app", onClick = { selectedPath = "app" }, testTag = "bc_app"),
+                            BreadcrumbSegment("src", onClick = { selectedPath = "app/src" }, testTag = "bc_src")
+                        )
+                    )
+                    AccessibleClickableCard(
+                        onClick = { clickedCard = true },
+                        modifier = Modifier.testTag("shared_clickable_card")
+                    ) {
+                        Text("Cartão clicável")
+                    }
+                    AccessibleErrorBanner(
+                        message = "Erro ao carregar",
+                        detail = "Tente novamente em instantes.",
+                        retryTestTag = "shared_error_retry",
+                        onRetry = { retried = true }
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Título da tela").assertIsDisplayed().assert(isHeading())
+        compose.onNodeWithText("Seção principal").assertIsDisplayed().assert(isHeading())
+        compose.onNodeWithTag("bc_root").assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsNotSelected()
+        compose.onNodeWithTag("bc_app").assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsNotSelected()
+        compose.onNodeWithTag("bc_src").assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsSelected()
+        assertEquals(2, compose.onAllNodesWithText("/").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("shared_clickable_card")
+            .assertIsDisplayed()
+            .assertHasClickAction()
+            .assert(isButtonRole())
+            .performClick()
+        assertTrue(clickedCard)
+        compose.onNodeWithText("Erro ao carregar").assertIsDisplayed().assert(isPoliteLiveRegion())
+        compose.onNodeWithTag("shared_error_retry")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun testGitHubActionsScreenHeadingsCardsAndLiveRegions() {
+        val truncatedLog = "x".repeat(1_048_600)
+        A11yMockServer { path ->
+            when {
+                path.contains("/actions/workflows?") -> 200 to """{"workflows":[{"id":1,"name":"Android CI","path":".github/workflows/android.yml","state":"active"}]}"""
+                path.contains("/actions/workflows/1/runs") -> 200 to """{"workflow_runs":[{"id":10,"run_number":7,"name":"Android CI","status":"completed","conclusion":"failure","head_branch":"main","event":"pull_request"}]}"""
+                path.contains("/actions/runs/10/jobs") -> 200 to """{"jobs":[{"id":100,"name":"build-and-test","status":"completed","conclusion":"failure"}]}"""
+                path.contains("/actions/jobs/100/logs") -> 200 to truncatedLog
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubActionsScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        accessToken = "token",
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.onNodeWithText("GitHub Actions").assertIsDisplayed().assert(isHeading())
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Android CI").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Android CI")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+                .performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("#7").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("#7")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+                .performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("build-and-test").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Execução #7").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Jobs").assertIsDisplayed().assert(isHeading())
+
+            compose.onNodeWithText("Ver logs").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Prévia limitada a 1 MiB; o restante dos logs não é exibido.")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Logs do job").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Os logs podem conter dados sensíveis. Evite compartilhá-los.")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+            compose.onNodeWithText("Prévia limitada a 1 MiB; o restante dos logs não é exibido.")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubActionsScreenErrorLiveRegion() {
+        A11yMockServer { 500 to "{}" }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubActionsScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        accessToken = "token",
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(GitHubHttpError.SERVER.userMessage)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(GitHubHttpError.SERVER.userMessage)
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubReleasesScreenHeadingsFallbackAndCardRole() {
+        val releasesJson = """
+            [
+              {
+                "id": 55,
+                "tag_name": "v2.9.0",
+                "name": "ControleGitHub v2.9.0",
+                "body": "Notas de acessibilidade",
+                "draft": false,
+                "prerelease": false,
+                "author": {"login": "octocat"},
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/releases") -> 200 to releasesJson
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubReleasesScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        accessToken = "token",
+                        repository = fixtureRepository(),
+                        initialReleaseFallbackMessage = "Release não localizada; exibindo lista.",
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.onNodeWithText("Releases").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithTag("release-target-fallback")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("ControleGitHub v2.9.0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("ControleGitHub v2.9.0")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+                .performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Arquivos").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("ControleGitHub v2.9.0").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Arquivos").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Notas").assertIsDisplayed().assert(isHeading())
+        }
+    }
+
+    @Test
+    fun testGitHubRepositoryWorkScreenHeadingsCardsAndErrorLiveRegion() {
+        val issuesJson = """
+            [
+              {
+                "number": 18,
+                "title": "Ajustar TalkBack",
+                "state": "open",
+                "user": {"login": "octocat"},
+                "assignees": [],
+                "labels": []
+              }
+            ]
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/issues") -> 200 to issuesJson
+                else -> 500 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubRepositoryWorkScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onCreateIssue = {},
+                        onSessionExpired = {},
+                        onAppearance = {}
+                    )
+                }
+            }
+
+            compose.onNodeWithText("octocat/controlegithub").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Estado").assertIsDisplayed().assert(isHeading())
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Ajustar TalkBack").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Ajustar TalkBack")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+
+            compose.onNodeWithTag("repo_work_tab_pulls").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(GitHubHttpError.SERVER.userMessage)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(GitHubHttpError.SERVER.userMessage)
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubCodeBrowserScreenHeadingsBreadcrumbsAndOfflineLiveRegion() {
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                GitHubCodeBrowserScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    client = GitHubHttpClient(baseUrl = URI.create("http://127.0.0.1:9/")),
+                    accessToken = "token",
+                    owner = "octocat",
+                    name = "controlegithub",
+                    defaultBranch = "main",
+                    isOffline = true,
+                    onBack = {},
+                    onSessionExpired = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText("Código").assertIsDisplayed().assert(isHeading())
+        compose.onNodeWithTag("code_breadcrumb_root")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .assertIsSelected()
+        compose.onNodeWithText("Modo offline: conexão necessária para ler o código.")
+            .assertIsDisplayed()
+            .assert(isPoliteLiveRegion())
+    }
+
+    @Test
+    fun testGitHubCodeBrowserBreadcrumbSelectionAndSeparator() {
+        A11yMockServer { path ->
+            when {
+                path.contains("/branches") || path.contains("/tags") -> 200 to """[{"name":"main"}]"""
+                path.contains("/contents/src") -> 200 to """[{"name":"Main.kt","path":"src/Main.kt","type":"file","size":10}]"""
+                path.contains("/contents") -> 200 to """[{"name":"src","path":"src","type":"dir","size":0}]"""
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubCodeBrowserScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        accessToken = "token",
+                        owner = "octocat",
+                        name = "controlegithub",
+                        defaultBranch = "main",
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_src").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_breadcrumb_root").assertIsSelected()
+            compose.onNodeWithTag("code_entry_src").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_breadcrumb_0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("/").assertIsDisplayed()
+            compose.onNodeWithTag("code_breadcrumb_root").assertIsNotSelected()
+            compose.onNodeWithTag("code_breadcrumb_0")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+                .assertIsSelected()
+        }
+    }
+
+    @Test
+    fun testGitHubIssueDetailScreenHeadingsAndOfflineLiveRegion() {
+        val issueJson = """
+            {
+              "number": 18,
+              "title": "Corrigir acessibilidade no fluxo",
+              "state": "open",
+              "body": "Detalhes da issue",
+              "user": {"login": "octocat"},
+              "assignees": [{"login": "octocat"}],
+              "labels": [{"name": "a11y"}]
+            }
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/issues/18/comments") -> 200 to "[]"
+                path.contains("/issues/18") -> 200 to issueJson
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        issue = fixtureIssue(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = true
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Corrigir acessibilidade no fluxo").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Corrigir acessibilidade no fluxo").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Descrição").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Comentários").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Modo offline: Conexão necessária para comentar ou editar issues.")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubPullRequestDetailScreenHeadingsAndOfflineLiveRegion() {
+        val prJson = """
+            {
+              "number": 42,
+              "title": "Adicionar primitivas acessíveis",
+              "state": "open",
+              "body": "Resumo do PR",
+              "user": {"login": "reviewer"},
+              "labels": [{"name": "a11y"}],
+              "head": {"ref": "feat/a11y", "sha": "abc123", "repo": {"full_name": "octocat/controlegithub"}},
+              "base": {"ref": "main", "repo": {"full_name": "octocat/controlegithub"}}
+            }
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/pulls/42/files") -> 200 to "[]"
+                path.contains("/pulls/42/reviews") -> 200 to "[]"
+                path.contains("/issues/42/comments") -> 200 to "[]"
+                path.contains("/check-runs") -> 200 to """{"check_runs":[]}"""
+                path.contains("/status") -> 200 to """{"state":"success","statuses":[]}"""
+                path.contains("/pulls/42") -> 200 to prJson
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = true
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Adicionar primitivas acessíveis").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Adicionar primitivas acessíveis").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Origem").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Destino").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("Descrição").assertIsDisplayed().assert(isHeading())
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Checks do commit"))
+            compose.onNodeWithText("Checks do commit").assertIsDisplayed().assert(isHeading())
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
+            compose.onNodeWithTag("pr_comment_offline_banner")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_offline_banner"))
+            compose.onNodeWithTag("pr_review_offline_banner")
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubRepositoryDetailScreenHeadings() {
+        val repoJson = """
+            {
+              "id": 101,
+              "name": "controlegithub",
+              "full_name": "octocat/controlegithub",
+              "owner": {"login": "octocat"},
+              "private": false,
+              "visibility": "public",
+              "default_branch": "main",
+              "stargazers_count": 42,
+              "forks_count": 3,
+              "open_issues_count": 1
+            }
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/readme") -> 404 to "{}"
+                path.contains("/repos/octocat/controlegithub") -> 200 to repoJson
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubRepositoryDetailScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false
+                    )
+                }
+            }
+
+            compose.onNodeWithText("octocat/controlegithub").assertIsDisplayed().assert(isHeading())
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("README").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("README").assertIsDisplayed().assert(isHeading())
+        }
+    }
+
+    @Test
+    fun testGitHubRepositoryDetailScreenErrorLiveRegion() {
+        A11yMockServer { 500 to "{}" }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubRepositoryDetailScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(GitHubHttpError.SERVER.userMessage)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(GitHubHttpError.SERVER.userMessage)
+                .assertIsDisplayed()
+                .assert(isPoliteLiveRegion())
+        }
+    }
+
+    @Test
+    fun testGitHubSignInStatusLiveRegion() {
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                GitHubSignIn(onConnected = { true })
+            }
+        }
+
+        compose.onNodeWithText("Conectar ao GitHub").performClick()
+        compose.onNodeWithTag("github_signin_status")
+            .assertIsDisplayed()
+            .assert(isPoliteLiveRegion())
+    }
+
+    @Test
+    fun testKanbanHeadingsAndNonNestedCardActions() {
+        val issuesJson = """
+            [
+              {
+                "number": 18,
+                "title": "Cartão Kanban acessível",
+                "state": "open",
+                "repository": {"full_name": "octocat/controlegithub"},
+                "user": {"login": "octocat"},
+                "assignees": [],
+                "labels": []
+              }
+            ]
+        """.trimIndent()
+        A11yMockServer { path ->
+            when {
+                path.contains("/issues") -> 200 to issuesJson
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubIssuesScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        initialKanban = true
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("kanban_card_18").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Seu trabalho").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithText("A fazer").assertIsDisplayed().assert(isHeading())
+
+            val cardNode = compose.onNodeWithTag("kanban_card_18")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+                .fetchSemanticsNode()
+            val moveButtonNode = compose.onNodeWithTag("kanban_move_card_18")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode()
+
+            // Verify Mover button is not nested inside the clickable card body
+            assertFalse(cardNode.children.any { it.id == moveButtonNode.id })
+            assertFalse(
+                moveButtonNode.parent?.config?.contains(SemanticsActions.OnClick) == true
+            )
+        }
+    }
+
+    @Test
+    fun testNotificationDetailHeadingAndMarkReadErrorLiveRegion() {
+        val notification = GitHubNotification(
+            id = "thread-1",
+            unread = true,
+            reason = "mention",
+            title = "Nova menção acessível",
+            subjectType = "Issue",
+            repositoryId = 101L,
+            repositoryFullName = "octocat/controlegithub",
+            updatedAt = Instant.parse("2026-01-02T12:00:00Z"),
+            subjectApiUrl = "https://api.github.com/repos/octocat/controlegithub/issues/18"
+        )
+
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                NotificationDetail(
+                    modifier = Modifier.fillMaxSize(),
+                    notification = notification,
+                    onBack = {},
+                    onOpenOrigin = {},
+                    onOpenRepository = {},
+                    onOpenReleases = {},
+                    onAppearance = {},
+                    markReadError = "Falha ao marcar como lida."
+                )
+            }
+        }
+
+        compose.onNodeWithText("Nova menção acessível").assertIsDisplayed().assert(isHeading())
+        compose.onNodeWithText("Falha ao marcar como lida.")
+            .assertIsDisplayed()
+            .assert(isPoliteLiveRegion())
+    }
+
+    @Test
+    fun testNotificationsCardRoleAndNonNestedActions() {
+        val notificationsJson = """
+            [
+              {
+                "id": "thread-1",
+                "unread": true,
+                "reason": "mention",
+                "updated_at": "2026-01-02T12:00:00Z",
+                "subject": {
+                  "title": "Nova menção acessível",
+                  "type": "Issue",
+                  "url": "https://api.github.com/repos/octocat/controlegithub/issues/18"
+                },
+                "repository": {
+                  "id": 101,
+                  "full_name": "octocat/controlegithub"
+                }
+              }
+            ]
+        """.trimIndent()
+        A11yMockServer { 200 to notificationsJson }.use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = server.client(),
+                        session = fixtureSession(),
+                        sessionRestoring = false,
+                        onSessionExpired = {},
+                        onAppearance = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notification-card-thread-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            val cardNode = compose.onNodeWithTag("notification-card-thread-1")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assert(isButtonRole())
+                .fetchSemanticsNode()
+            val repoButtonNode = compose.onNodeWithTag("notification-card-open-repo-thread-1")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode()
+            compose.onNodeWithTag("notification-card-open-releases-thread-1")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+
+            assertFalse(cardNode.children.any { it.id == repoButtonNode.id })
+            assertFalse(
+                repoButtonNode.parent?.config?.contains(SemanticsActions.OnClick) == true
+            )
+        }
+    }
+
+    @Test
+    fun testDailyMetricBoxMergesDescendants() {
+        val summary = DailySummary(
+            windowStart = Instant.parse("2026-01-01T00:00:00Z"),
+            windowEnd = Instant.parse("2026-01-02T00:00:00Z"),
+            zoneId = ZoneOffset.UTC,
+            metrics = DailySummaryMetrics(
+                totalNotifications = 4,
+                unreadNotifications = 2,
+                reviewRequests = 1,
+                mentions = 0,
+                successfulWorkflows = 3,
+                failedWorkflows = 0,
+                activeIssues = 2
+            ),
+            items = emptyList(),
+            dataSource = DailySummaryDataSource.ONLINE
+        )
+
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                DailySummaryCard(summary = summary)
+            }
+        }
+
+        val metricNode = compose.onNodeWithText("Notificações").fetchSemanticsNode()
+        val mergedTexts = metricNode.config[SemanticsProperties.Text].map { it.text }
+        assertTrue("Expected merged title, count, and detail in single node: $mergedTexts", mergedTexts.contains("Notificações"))
+        assertTrue("Expected merged count '4' in single node: $mergedTexts", mergedTexts.contains("4"))
+        assertTrue("Expected merged detail '2 não lidas' in single node: $mergedTexts", mergedTexts.contains("2 não lidas"))
+    }
+}
+
+private class A11yMockServer(
+    private val responder: (String) -> Pair<Int, String>
+) : AutoCloseable {
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    private val worker = Thread {
+        while (!server.isClosed) runCatching {
+            server.accept().use { socket ->
+                val input = socket.getInputStream()
+                val requestLine = readHttpLine(input)
+                while (readHttpLine(input).isNotEmpty()) Unit
+                val path = requestLine.split(' ').getOrNull(1).orEmpty()
+                val (status, body) = responder(path)
+                val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                val statusText = if (status == 200) "OK" else "Error"
+                socket.getOutputStream().apply {
+                    write(
+                        "HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                            .toByteArray(StandardCharsets.US_ASCII)
+                    )
+                    write(bytes)
+                    flush()
+                }
+            }
+        }
+    }.apply { isDaemon = true; start() }
+
+    fun client(): GitHubHttpClient =
+        GitHubHttpClient(baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"))
+
+    override fun close() {
+        server.close()
+        worker.join(1_000)
+    }
+}
+
+private fun readHttpLine(input: InputStream): String {
+    val out = ByteArrayOutputStream()
+    while (true) {
+        val value = input.read()
+        if (value == -1 || value == '\n'.code) break
+        if (value != '\r'.code) out.write(value)
+    }
+    return out.toString(StandardCharsets.US_ASCII.name())
 }

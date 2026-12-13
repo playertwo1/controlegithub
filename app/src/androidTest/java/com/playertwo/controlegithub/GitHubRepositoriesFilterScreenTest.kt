@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -90,14 +91,14 @@ class GitHubRepositoriesFilterScreenTest {
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.onNodeWithContentDescription("Remover acme/Mobile dos favoritos").assertIsDisplayed()
 
-            accountLogin.value = "second-user"
+            compose.runOnIdle { accountLogin.value = "second-user" }
             compose.waitUntil(10_000) {
                 api.requestCount.get() == 2 &&
                     compose.onAllNodesWithContentDescription("Adicionar acme/Mobile aos favoritos").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").assertIsDisplayed()
 
-            accountLogin.value = "fixture-user"
+            compose.runOnIdle { accountLogin.value = "fixture-user" }
             compose.waitUntil(10_000) {
                 api.requestCount.get() == 3 &&
                     compose.onAllNodesWithContentDescription("Remover acme/Mobile dos favoritos").fetchSemanticsNodes().isNotEmpty()
@@ -416,16 +417,20 @@ class GitHubRepositoriesFilterScreenTest {
                 File(context.cacheDir, "grid_test_${UUID.randomUUID()}.preferences_pb")
             }
         )
+        val client = GitHubHttpClient(baseUrl = api.baseUrl)
         compose.setContent {
             val currentLogin = accountLogin.value
+            val session = remember(currentLogin) {
+                GitHubSession(
+                    GitHubUser(currentLogin, "https://github.com/$currentLogin"),
+                    SessionCredentials("instrumentation-fixture-token-$currentLogin") // cada conta tem seu token
+                )
+            }
             ControleTheme(themeMode) {
                 GitHubRepositoriesScreen(
                     modifier = Modifier,
-                    client = GitHubHttpClient(baseUrl = api.baseUrl),
-                    session = GitHubSession(
-                        GitHubUser(currentLogin, "https://github.com/$currentLogin"),
-                        SessionCredentials("instrumentation-fixture-token")
-                    ),
+                    client = client,
+                    session = session,
                     sessionRestoring = false,
                     sessionStorageError = false,
                     sessionExpired = false,

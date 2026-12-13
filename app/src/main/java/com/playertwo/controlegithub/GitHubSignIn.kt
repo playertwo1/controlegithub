@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,7 +115,13 @@ internal fun GitHubSignIn(
             }
         }
         if (connecting) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .padding(vertical = 4.dp)
+                    .politeLiveRegion()
+                    .testTag("github_signin_status")
+            ) {
                 CircularProgressIndicator(strokeWidth = 2.dp)
                 Text(message.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
@@ -129,7 +136,16 @@ internal fun GitHubSignIn(
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Cancelar autorização") }
         } else {
-            message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+            message?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .politeLiveRegion()
+                        .testTag("github_signin_status")
+                )
+            }
         }
         Spacer(Modifier.height(2.dp))
     }

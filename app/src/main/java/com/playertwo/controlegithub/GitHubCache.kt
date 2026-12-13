@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -274,6 +275,7 @@ internal fun OfflineCacheBadge(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .politeLiveRegion()
             .testTag("cache-offline-indicator"),
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
@@ -290,7 +292,7 @@ internal fun OfflineCacheBadge(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val dateText = if (cachedAtMillis != null && cachedAtMillis > 0) {
-                val formatted = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(cachedAtMillis))
+                val formatted = SimpleDateFormat("dd/MM/yyyy HH:mm", LocalConfiguration.current.locales[0]).format(Date(cachedAtMillis))
                 "Exibindo dados em cache offline ($formatted)"
             } else {
                 "Exibindo dados em cache offline"

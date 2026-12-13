@@ -52,7 +52,7 @@ claro usam a mesma estrutura; detalhes e espaçamento seguem este documento.
 
 ## Capturas
 
-`screens/01-welcome.png` até `screens/06-notifications.png` são capturas do
+`screens/01-welcome.webp` até `screens/06-notifications.webp` são capturas do
 baseline visual inicial no emulador Pixel 9, antes da integração com a conta.
 Não são propostas geradas por IA nem evidência do estado autenticado atual.
 Para atualizar: instalar o APK, navegar até cada tela e usar

@@ -5,8 +5,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,6 +28,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,7 +39,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -109,6 +119,188 @@ internal fun AccessibleStatusBanner(
                 fontSize = 13.sp,
                 fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium
             )
+        }
+    }
+}
+
+@Composable
+internal fun AccessibleScreenHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    backContentDescription: String = "Voltar",
+    titleFontSize: TextUnit = 22.sp,
+    titleStyle: TextStyle? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = backContentDescription)
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            if (titleStyle != null) {
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    modifier = Modifier.accessibleHeading()
+                )
+            } else {
+                Text(
+                    text = title,
+                    fontSize = titleFontSize,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.accessibleHeading()
+                )
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        actions()
+    }
+}
+
+@Composable
+internal fun AccessibleSectionHeading(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 20.sp,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    color: Color = Color.Unspecified
+) {
+    Text(
+        text = text,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        color = color,
+        modifier = modifier.accessibleHeading()
+    )
+}
+
+@Composable
+internal fun AccessibleClickableCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(18.dp),
+    color: Color = MaterialTheme.colorScheme.surface,
+    tonalElevation: Dp = 0.dp,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = color,
+        tonalElevation = tonalElevation
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            verticalArrangement = verticalArrangement,
+            content = content
+        )
+    }
+}
+
+internal data class BreadcrumbSegment(
+    val label: String,
+    val onClick: () -> Unit,
+    val testTag: String? = null
+)
+
+@Composable
+internal fun AccessibleBreadcrumbBar(
+    segments: List<BreadcrumbSegment>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        segments.forEachIndexed { index, segment ->
+            if (index > 0) {
+                Text(
+                    text = "/",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+            }
+            val isCurrent = index == segments.lastIndex
+            TextButton(
+                onClick = segment.onClick,
+                modifier = Modifier
+                    .minTouchTargetHeight()
+                    .semantics { selected = isCurrent }
+                    .then(segment.testTag?.let(Modifier::testTag) ?: Modifier)
+            ) {
+                Text(
+                    text = segment.label,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AccessibleErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    retryLabel: String = "Tentar novamente",
+    retryEnabled: Boolean = true,
+    retryTestTag: String? = null,
+    bannerModifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        AccessibleStatusBanner(
+            text = message,
+            isError = true,
+            modifier = bannerModifier
+        )
+        if (!detail.isNullOrBlank()) {
+            Text(
+                text = detail,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                modifier = Modifier.politeLiveRegion()
+            )
+        }
+        if (onRetry != null) {
+            TextButton(
+                onClick = onRetry,
+                enabled = retryEnabled,
+                modifier = Modifier
+                    .minTouchTargetHeight()
+                    .then(retryTestTag?.let(Modifier::testTag) ?: Modifier)
+            ) {
+                Text(retryLabel)
+            }
         }
     }
 }
