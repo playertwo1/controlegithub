@@ -42,11 +42,12 @@ class NavigationStateAndSafeguardsUiTest {
     @Test
     fun cancelCloseIssueDialogDoesNotSendPatch() {
         SimpleMockServer().use { server ->
+            val client = server.client()
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubIssueDetailScreen(
                         modifier = Modifier,
-                        client = server.client(),
+                        client = client,
                         session = fixtureSession(),
                         issue = GitHubIssue(
                             number = 42,
@@ -81,6 +82,7 @@ class NavigationStateAndSafeguardsUiTest {
     @Test
     fun clearRecentHistoryOnHomeRequiresConfirmation() {
         SimpleMockServer().use { server ->
+            val client = server.client()
             val recentStore = InMemoryRecentRepositoriesStore(
                 mutableListOf(
                     RecentRepositoryEntry(
@@ -96,7 +98,7 @@ class NavigationStateAndSafeguardsUiTest {
                     CompositionLocalProvider(LocalRecentRepositoriesStore provides recentStore) {
                         GitHubHomeScreen(
                             modifier = Modifier,
-                            client = server.client(),
+                            client = client,
                             session = fixtureSession(),
                             sessionRestoring = false,
                             onOpenRepositories = {},
@@ -130,12 +132,13 @@ class NavigationStateAndSafeguardsUiTest {
     @Test
     fun pullRequestsScreenShowsQuadroChipAndInvokesCallback() {
         SimpleMockServer().use { server ->
+            val client = server.client()
             var kanbanTapped = false
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubPullRequestsScreen(
                         modifier = Modifier,
-                        client = server.client(),
+                        client = client,
                         session = fixtureSession(),
                         sessionRestoring = false,
                         sessionStorageError = false,
@@ -162,12 +165,13 @@ class NavigationStateAndSafeguardsUiTest {
     @Test
     fun codeBrowserPreservesPathAcrossStateRestoration() {
         SimpleMockServer().use { server ->
+            val client = server.client()
             val restorationTester = StateRestorationTester(compose)
             restorationTester.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubCodeBrowserScreen(
                         modifier = Modifier,
-                        client = server.client(),
+                        client = client,
                         accessToken = "fixture-token",
                         owner = "owner",
                         name = "repo",
