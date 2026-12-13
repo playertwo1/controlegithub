@@ -103,13 +103,6 @@ internal fun GitHubActionsScreen(
             titleFontSize = 21.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            IconButton(onClick = ::back) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text(repository.fullName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            }
             IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
