@@ -57,19 +57,26 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Excelente PR! LGTM")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Excelente PR! LGTM")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Excelente PR! LGTM").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Excelente PR! LGTM").fetchSemanticsNodes()
+                        .none { node -> node.config.contains(SemanticsProperties.EditableText) }
             }
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Excelente PR! LGTM"))
+            compose.onNodeWithText("Excelente PR! LGTM").assertIsDisplayed()
+
             // Input is cleared
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
@@ -101,11 +108,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Comentário lento PR")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Comentário lento PR")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isNotEmpty() ||
@@ -114,8 +122,13 @@ class CreatePullRequestCommentUiTest {
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentário lento PR").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Comentário lento PR").fetchSemanticsNodes()
+                        .none { node -> node.config.contains(SemanticsProperties.EditableText) }
             }
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Comentário lento PR"))
+            compose.onNodeWithText("Comentário lento PR").assertIsDisplayed()
 
             assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
         }
@@ -142,16 +155,27 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty() &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/pulls/27/files") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/status") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/issues/27/comments") } &&
+                    server.requests.any { it.firstLine.startsWith("GET /repos/owner/project/pulls/27/reviews") }
             }
-
-            compose.onNodeWithTag("pr_comment_input").performScrollTo().performTextInput("Rascunho que nao pode sumir")
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").performTextInput("Rascunho que nao pode sumir")
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Você não tem permissão para comentar neste pull request.").fetchSemanticsNodes().isNotEmpty()
+                server.requests.any { it.firstLine.startsWith("POST") } &&
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty()
             }
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_error"))
+            compose.onNodeWithText("Você não tem permissão para comentar neste pull request.").assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input")
                 .assertTextContains("Rascunho que nao pode sumir")
         }
@@ -178,11 +202,12 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_submit_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
             // Click comment with blank text
-            compose.onNodeWithTag("pr_comment_submit_button").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").performClick()
             compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
             assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
         }
@@ -209,10 +234,11 @@ class CreatePullRequestCommentUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_comment_offline_banner").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("pr_comment_offline_banner").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
+            compose.onNodeWithTag("pr_comment_offline_banner").assertIsDisplayed()
             compose.onNodeWithText("Modo offline: Conexão necessária para comentar em pull requests.").assertIsDisplayed()
             compose.onAllNodesWithTag("pr_comment_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_comment_submit_button").assertCountEquals(0)
