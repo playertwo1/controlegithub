@@ -1,5 +1,17 @@
 package com.playertwo.controlegithub
 
+import android.view.View
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.util.concurrent.CopyOnWriteArrayList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -397,10 +409,138 @@ class ResponsiveLayoutUiTest {
         }
     }
 
+    @Test
+    fun keyboardInsetKeepsPullRequestDetailActionsAboveTheKeyboard() {
+        ResponsiveMockServer().use { server ->
+            val client = server.client()
+            lateinit var view: View
+            compose.setContent {
+                view = LocalView.current
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        client = client,
+                        session = fixtureSession("reviewer-user"),
+                        pullRequest = GitHubPullRequest(
+                            number = 42,
+                            title = "Corrigir layout responsivo em telas compactas",
+                            state = GitHubPullRequestState.OPEN,
+                            repository = "playertwo1/controle-github-android",
+                            author = "playertwo1",
+                            labels = emptyList(),
+                            updatedAt = null
+                        ),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {}
+                    )
+                }
+            }
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithText("Corrigir layout responsivo em telas compactas")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val keyboardTop = showFakeKeyboard { view }
+
+            val list = compose.onNodeWithTag("pr_detail_list")
+            assertTrue(list.fetchSemanticsNode().boundsInRoot.bottom <= keyboardTop)
+            listOf("pr_comment_submit_button", "pr_review_submit_button").forEach { tag ->
+                list.performScrollToNode(hasTestTag(tag))
+                val button = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+                assertTrue("$tag coberto pelo teclado", button.boundsInRoot.bottom <= keyboardTop)
+            }
+        }
+    }
+
+    @Test
+    fun keyboardInsetKeepsFormColumnActionAboveTheKeyboard() {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            ControleTheme(AppThemeMode.LIGHT) {
+                ResponsiveScreenColumn {
+                    Spacer(Modifier.height(1200.dp))
+                    Button(onClick = {}, modifier = Modifier.testTag("form_submit")) { Text("Enviar") }
+                }
+            }
+        }
+
+        val keyboardTop = showFakeKeyboard { view }
+
+        val button = compose.onNodeWithTag("form_submit").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(button.boundsInRoot.bottom <= keyboardTop)
+    }
+
+    @Test
+    fun pullRequestFiltersAndListRemainUsableInNarrowWindow() {
+        ResponsiveMockServer().use { server ->
+            val client = server.client()
+            compose.setContent {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                    ControleTheme(AppThemeMode.LIGHT) {
+                        Box(Modifier.size(width = 320.dp, height = 640.dp).testTag("narrow_viewport")) {
+                            GitHubPullRequestsScreen(
+                                modifier = Modifier.fillMaxSize(),
+                                client = client,
+                                session = fixtureSession(),
+                                sessionRestoring = false,
+                                sessionStorageError = false,
+                                onConnected = { true },
+                                onSessionExpired = {},
+                                onAppearance = {},
+                                onShowIssues = {},
+                                onShowKanban = {}
+                            )
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithText("Fixture PR 1").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val viewport = compose.onNodeWithTag("narrow_viewport").getUnclippedBoundsInRoot()
+            listOf("Issues", "Pull requests", "Quadro", "Abertas", "Fechadas", "Mescladas").forEach { label ->
+                val bounds = compose.onNodeWithText(label).assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue("$label fora da janela", bounds.left >= viewport.left && bounds.right <= viewport.right)
+            }
+
+            compose.onNodeWithText("Fechadas").performClick().assertIsSelected()
+            compose.waitUntil(30_000) { server.requests.any { it.contains("state%3Aclosed") } }
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithText("Fixture PR 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Fixture PR 12"))
+            compose.onNodeWithText("Fixture PR 12").assertIsDisplayed()
+        }
+    }
+
+    // Entrega à view do Compose um teclado de 40% da altura e devolve onde ele começa, em px da raiz.
+    private fun showFakeKeyboard(view: () -> View): Float {
+        var keyboardTop = 0f
+        compose.runOnIdle {
+            val host = view()
+            val height = (host.height * 0.4f).toInt()
+            ViewCompat.dispatchApplyWindowInsets(
+                host,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+                    .setVisible(WindowInsetsCompat.Type.ime(), true)
+                    .build()
+            )
+            keyboardTop = (host.height - height).toFloat()
+        }
+        compose.waitForIdle()
+        return keyboardTop
+    }
+
     private class ResponsiveMockServer(
         private val issueRepository: String = "playertwo1/controle-github-android"
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val requests = CopyOnWriteArrayList<String>()
         private val worker = Thread {
             while (!server.isClosed) runCatching {
                 server.accept().use { socket ->
@@ -411,7 +551,9 @@ class ResponsiveLayoutUiTest {
                         if (header.isNullOrEmpty()) break
                     }
 
+                    requests += requestLine
                     val (status, body) = when {
+                        requestLine.startsWith("GET /search/issues") -> 200 to searchBody
                         requestLine.startsWith("GET /repos/playertwo1/controle-github-android/readme") ->
                             200 to """{"content":"IyBSRUFETUUK","encoding":"base64"}"""
                         requestLine.startsWith("GET /user/starred/playertwo1/controle-github-android") ->
@@ -484,6 +626,11 @@ class ResponsiveLayoutUiTest {
                 }
             }
         }.apply { isDaemon = true; start() }
+
+        private val searchBody: String
+            get() = (1..12).joinToString(
+                prefix = """{"total_count":12,"incomplete_results":false,"items":[""", postfix = "]}"
+            ) { """{"number":$it,"title":"Fixture PR $it","state":"${if (requests.last().contains("state%3Aclosed")) "closed" else "open"}","repository_url":"https://api.github.com/repos/owner/project","user":{"login":"autor"},"pull_request":{},"labels":[]}""" }
 
         fun client() = GitHubHttpClient(
             baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
