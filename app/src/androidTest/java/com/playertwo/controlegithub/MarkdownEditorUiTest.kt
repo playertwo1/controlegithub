@@ -1,10 +1,18 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,8 +20,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -57,6 +71,78 @@ class MarkdownEditorUiTest {
             compose.onAllNodesWithText("rascunho local").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("rascunho local").assertIsDisplayed()
+    }
+
+    @Test fun lazyColumnScrollPreservesPreviewCursorAndDelayedDraftWrites() {
+        val backing = MemoryMarkdownDraftStore()
+        val key = markdownDraftKey("conta", "acme/app", "pr-9-comment")
+        val saveStarted = CompletableDeferred<Unit>()
+        val releaseSave = CompletableDeferred<Unit>()
+        val store = object : MarkdownDraftStore {
+            override suspend fun load(key: String): String? = backing.load(key)
+            override suspend fun save(key: String, text: String) {
+                saveStarted.complete(Unit)
+                releaseSave.await()
+                backing.save(key, text)
+            }
+            override suspend fun delete(key: String) = backing.delete(key)
+            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+        }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                var text by remember { mutableStateOf("") }
+                LazyColumn(modifier = Modifier.fillMaxSize().testTag("editor_list")) {
+                    item(key = "editor") {
+                        MarkdownEditor(
+                            value = text,
+                            onValueChange = { text = it },
+                            label = "Corpo",
+                            fieldTag = "editor_body",
+                            draftKey = key
+                        )
+                    }
+                    items(30, key = { index -> "spacer_$index" }) {
+                        Box(Modifier.fillMaxWidth().height(120.dp))
+                    }
+                    item(key = "bottom") {
+                        Box(Modifier.fillMaxWidth().height(120.dp).testTag("list_bottom"))
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("editor_body").performTextInput("abcdef")
+        runBlocking { saveStarted.await() }
+        compose.onNodeWithTag("editor_body").performTextInputSelection(TextRange(3))
+        compose.onNodeWithTag("editor_body_preview").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("editor_body_rendered").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        compose.onNodeWithTag("editor_list").performScrollToKey("bottom")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("editor_body_rendered").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("editor_body_write").fetchSemanticsNodes().isEmpty()
+        }
+
+        releaseSave.complete(Unit)
+        compose.waitUntil(10_000) { runBlocking { backing.load(key) } == "abcdef" }
+
+        compose.onNodeWithTag("editor_list").performScrollToKey("editor")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("editor_body_rendered").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("editor_body_rendered").assertIsDisplayed()
+
+        compose.onNodeWithTag("editor_body_write").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("editor_body").fetchSemanticsNodes().isNotEmpty()
+        }
+        val selection = compose.onNodeWithTag("editor_body")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.TextSelectionRange]
+        assertEquals(TextRange(3), selection)
     }
 }
 

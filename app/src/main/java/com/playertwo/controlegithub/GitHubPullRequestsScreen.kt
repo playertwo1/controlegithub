@@ -683,7 +683,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
 
                 if (isOffline) {
-                    item(key = "pr_comment_editor") {
+                    item(key = "pr_comment_offline") {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
