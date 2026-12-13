@@ -1,5 +1,7 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import android.view.View
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -64,6 +66,7 @@ class ResponsiveLayoutUiTest {
     @Test
     fun repositoryDetailChipsWrapAndKeyValueRowsStaySeparatedAt360dpAndLargeFontScale() {
         ResponsiveMockServer().use { server ->
+            val client = server.client()
             compose.setContent {
                 val baseDensity = LocalDensity.current
                 CompositionLocalProvider(
@@ -77,7 +80,7 @@ class ResponsiveLayoutUiTest {
                         ) {
                             GitHubRepositoryDetailScreen(
                                 modifier = Modifier.fillMaxSize(),
-                                client = server.client(),
+                                client = client,
                                 session = fixtureSession(),
                                 repository = GitHubRepository(
                                     id = 42L,
@@ -138,6 +141,7 @@ class ResponsiveLayoutUiTest {
         val longRepo = "organization-with-very-long-name/repository-app"
         assertTrue(longRepo.length >= 40)
         ResponsiveMockServer(issueRepository = longRepo).use { server ->
+            val client = server.client()
             compose.setContent {
                 val baseDensity = LocalDensity.current
                 CompositionLocalProvider(
@@ -151,7 +155,7 @@ class ResponsiveLayoutUiTest {
                         ) {
                             GitHubIssueDetailScreen(
                                 modifier = Modifier.fillMaxSize(),
-                                client = server.client(),
+                                client = client,
                                 session = fixtureSession(),
                                 issue = GitHubIssue(
                                     number = 104,
@@ -279,15 +283,17 @@ class ResponsiveLayoutUiTest {
         var activeSessionTitleTop = 0.dp
 
         ResponsiveMockServer().use { server ->
+            val client = server.client()
+            val session = mutableStateOf<GitHubSession?>(null)
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     ControleApp(
                         themeMode = AppThemeMode.LIGHT,
                         preferenceError = false,
-                        apiClient = server.client(),
+                        apiClient = client,
                         favoritesStore = fakeFavorites,
-                        favoriteOperations = Mutex(),
-                        session = null,
+                        favoriteOperations = remember { Mutex() },
+                        session = session.value,
                         sessionRestoring = false,
                         sessionRetry = false,
                         sessionStorageError = false,
@@ -306,33 +312,9 @@ class ResponsiveLayoutUiTest {
             compose.onNodeWithContentDescription("Configurações de aparência").performClick()
             signedOutTitleTop = compose.onAllNodesWithText("Aparência").onLast().assertIsDisplayed()
                 .getUnclippedBoundsInRoot().top
-        }
 
-        ResponsiveMockServer().use { server ->
-            compose.setContent {
-                ControleTheme(AppThemeMode.LIGHT) {
-                    ControleApp(
-                        themeMode = AppThemeMode.LIGHT,
-                        preferenceError = false,
-                        apiClient = server.client(),
-                        favoritesStore = fakeFavorites,
-                        favoriteOperations = Mutex(),
-                        session = fixtureSession(),
-                        sessionRestoring = false,
-                        sessionRetry = false,
-                        sessionStorageError = false,
-                        favoriteCleanupError = false,
-                        onRetrySession = {},
-                        onRetrySessionCleanup = {},
-                        onConnected = { true },
-                        onSessionExpired = {},
-                        onLogout = {},
-                        onThemeModeChange = {},
-                        recentRepositoriesStore = fakeRecents
-                    )
-                }
-            }
-
+            // Entrar na conta fecha a aparência; reabrimos já com sessão.
+            compose.runOnIdle { session.value = fixtureSession() }
             compose.onAllNodesWithContentDescription("Configurações de aparência").onLast().performClick()
             activeSessionTitleTop = compose.onAllNodesWithText("Aparência").onLast().assertIsDisplayed()
                 .getUnclippedBoundsInRoot().top
@@ -349,11 +331,12 @@ class ResponsiveLayoutUiTest {
     @Test
     fun pullRequestDetailUsesSingleVerticalScrollContainerAndScrollsContinuously() {
         ResponsiveMockServer().use { server ->
+            val client = server.client()
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubPullRequestDetailScreen(
                         modifier = Modifier.fillMaxSize(),
-                        client = server.client(),
+                        client = client,
                         session = fixtureSession("reviewer-user"),
                         pullRequest = GitHubPullRequest(
                             number = 42,
