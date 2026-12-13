@@ -7,6 +7,13 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [Não publicado]
+
+### Alterado
+
+- Compose BOM `2024.12.01` → `2026.06.01` (o mais novo compatível com `compileSdk = 36`).
+- A release usa R8 e redução de recursos. Em build local com chave de teste, o APK caiu de `12.866.779` para `2.095.731` bytes. Guarde `app/build/outputs/mapping/release/mapping.txt` de cada release para ler pilhas de erro.
+
 ## [2.9.0] — 2026-12-05
 
 ### Adicionado

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -111,9 +113,22 @@ internal fun GitHubNotificationsScreen(
     var typeFilter by rememberSaveable(login) { mutableStateOf(NotificationTypeFilter.ALL) }
     var openedAlertId by rememberSaveable(login) { mutableStateOf<String?>(null) }
     var alertOpenError by rememberSaveable(login) { mutableStateOf<String?>(null) }
-    var selectedNotification by remember(token) { mutableStateOf<GitHubNotification?>(null) }
-    var originMode by remember(token) { mutableStateOf(NotificationOriginMode.NONE) }
-    var openedDirectlyFromCard by remember(token) { mutableStateOf(false) }
+    var selectedNotification by rememberSaveable(stateSaver = GitHubNotificationSaver) {
+        mutableStateOf<GitHubNotification?>(null)
+    }
+    var originMode by rememberSaveable { mutableStateOf(NotificationOriginMode.NONE) }
+    var openedDirectlyFromCard by rememberSaveable { mutableStateOf(false) }
+    var notificationSelectionLogin by rememberSaveable { mutableStateOf(login) }
+    LaunchedEffect(login, sessionRestoring) {
+        if (!sessionRestoring) {
+            if (notificationSelectionLogin != login) {
+                selectedNotification = null
+                originMode = NotificationOriginMode.NONE
+                openedDirectlyFromCard = false
+                notificationSelectionLogin = login
+            }
+        }
+    }
     var sessionExpiryReported by remember(token) { mutableStateOf(false) }
     var markingReadId by remember(token) { mutableStateOf<String?>(null) }
     var markReadError by remember(token) { mutableStateOf<String?>(null) }
@@ -212,7 +227,7 @@ internal fun GitHubNotificationsScreen(
         if (alertIntent != null) onAlertConsumed()
     }
 
-    val selected = selectedNotification
+    val selected = selectedNotification.takeIf { notificationSelectionLogin == login }
     val closeOrigin = {
         if (openedDirectlyFromCard) openedAlertId = null
         originMode = NotificationOriginMode.NONE
@@ -417,7 +432,7 @@ internal fun GitHubNotificationsScreen(
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar avisos")
                 }
             }
-            Text("Avisos", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Avisos", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
         alertOpenError?.let { message ->
             item {
@@ -561,8 +576,9 @@ private fun NotificationCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NotificationDetail(
+internal fun NotificationDetail(
     modifier: Modifier,
     notification: GitHubNotification,
     onBack: () -> Unit,
@@ -577,8 +593,10 @@ private fun NotificationDetail(
     val destination = notificationDestination(notification)
     val hasValidRepository = notificationRepository(notification) != null
     BackHandler(onBack = onBack)
-    Column(modifier.fillMaxSize().padding(PaddingValues(horizontal = 24.dp, vertical = 20.dp)),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    ResponsiveScreenColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos avisos")
@@ -596,7 +614,10 @@ private fun NotificationDetail(
         notification.updatedAt?.let { Text(notificationDateFormatter.format(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         TextButton(onClick = onOpenOrigin, enabled = destination != GitHubNotificationDestination.Unavailable,
             modifier = Modifier.testTag("notification-open-origin")) { Text("Abrir item de origem") }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             TextButton(
                 onClick = onOpenRepository,
                 enabled = hasValidRepository,

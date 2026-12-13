@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +60,8 @@ internal fun GitHubCodeBrowserScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit
 ) {
-    var path by remember(owner, name, defaultBranch) { mutableStateOf("") }
-    var ref by remember(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
+    var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
+    var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
     var listing by remember(owner, name, defaultBranch) { mutableStateOf<CodeListing?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

@@ -114,6 +114,9 @@ class GitHubNotificationsScreenTest {
     @Test
     fun missingAlertOpensInboxWithWarningAndDoesNotMarkRead() {
         NotificationsScreenApi(notificationsJson = "[]").use { api ->
+            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing")
+            }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -123,9 +126,7 @@ class GitHubNotificationsScreenTest {
                         sessionRestoring = false,
                         onSessionExpired = {},
                         onAppearance = {},
-                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing")
-                        },
+                        alertIntent = alertIntent,
                         onAlertConsumed = {}
                     )
                 }
@@ -567,6 +568,9 @@ class GitHubNotificationsScreenTest {
             originResponses = responses,
             nextReleasePagePath = "/repos/other-owner/other-repo/releases?per_page=30&page=2"
         ).use { api ->
+            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-p2")
+            }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -576,9 +580,7 @@ class GitHubNotificationsScreenTest {
                         sessionRestoring = false,
                         onSessionExpired = {},
                         onAppearance = {},
-                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-p2")
-                        },
+                        alertIntent = alertIntent,
                         onAlertConsumed = {}
                     )
                 }
@@ -652,6 +654,9 @@ class GitHubNotificationsScreenTest {
             dropRepository = true,
             dropAllRequests = true
         ).use { api ->
+            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+            }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -662,9 +667,7 @@ class GitHubNotificationsScreenTest {
                         cacheStore = populatedCache,
                         onSessionExpired = {},
                         onAppearance = {},
-                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
-                        },
+                        alertIntent = alertIntent,
                         onAlertConsumed = {}
                     )
                 }
@@ -686,6 +689,9 @@ class GitHubNotificationsScreenTest {
             notificationsJson = "[]",
             dropAllRequests = true
         ).use { api ->
+            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+            }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -696,9 +702,7 @@ class GitHubNotificationsScreenTest {
                         cacheStore = noReleaseCache,
                         onSessionExpired = {},
                         onAppearance = {},
-                        alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                            putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
-                        },
+                        alertIntent = alertIntent,
                         onAlertConsumed = {}
                     )
                 }
@@ -724,11 +728,12 @@ class GitHubNotificationsScreenTest {
         session: GitHubSession = notificationFixtureSession(),
         onSessionExpired: (GitHubSession) -> Unit = {}
     ) {
+        val client = GitHubHttpClient(api.baseUri)
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 GitHubNotificationsScreen(
                     modifier = Modifier,
-                    client = GitHubHttpClient(api.baseUri),
+                    client = client,
                     session = session,
                     sessionRestoring = false,
                     onSessionExpired = onSessionExpired,

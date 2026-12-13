@@ -6,11 +6,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.BufferedReader
 import java.io.File
@@ -89,14 +91,14 @@ class GitHubRepositoriesFilterScreenTest {
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.onNodeWithContentDescription("Remover acme/Mobile dos favoritos").assertIsDisplayed()
 
-            accountLogin.value = "second-user"
+            compose.runOnIdle { accountLogin.value = "second-user" }
             compose.waitUntil(10_000) {
                 api.requestCount.get() == 2 &&
                     compose.onAllNodesWithContentDescription("Adicionar acme/Mobile aos favoritos").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").assertIsDisplayed()
 
-            accountLogin.value = "fixture-user"
+            compose.runOnIdle { accountLogin.value = "fixture-user" }
             compose.waitUntil(10_000) {
                 api.requestCount.get() == 3 &&
                     compose.onAllNodesWithContentDescription("Remover acme/Mobile dos favoritos").fetchSemanticsNodes().isNotEmpty()
@@ -129,6 +131,7 @@ class GitHubRepositoriesFilterScreenTest {
         RepositoryFixtureApi().use { api ->
             showRepositories(api)
             awaitRepositories(api)
+            awaitFavoriteButton()
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Não foi possível salvar o favorito").fetchSemanticsNodes().isNotEmpty()
@@ -143,6 +146,7 @@ class GitHubRepositoriesFilterScreenTest {
         RepositoryFixtureApi().use { api ->
             showRepositories(api)
             awaitRepositories(api)
+            awaitFavoriteButton()
             compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").performClick()
             compose.onNodeWithText("Sair").assertIsNotEnabled()
             favorites.writeGate?.complete(Unit)
@@ -393,8 +397,9 @@ class GitHubRepositoriesFilterScreenTest {
             awaitRepositories(api)
             compose.onNodeWithTag("global_search_mode_chip").performClick()
             compose.onNodeWithTag("global_search_input").performTextInput("ExploreStale")
+            closeSoftKeyboard() // o teclado do emulador do CI esconde os resultados
             compose.onNodeWithTag("global_search_submit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
@@ -412,16 +417,20 @@ class GitHubRepositoriesFilterScreenTest {
                 File(context.cacheDir, "grid_test_${UUID.randomUUID()}.preferences_pb")
             }
         )
+        val client = GitHubHttpClient(baseUrl = api.baseUrl)
         compose.setContent {
             val currentLogin = accountLogin.value
+            val session = remember(currentLogin) {
+                GitHubSession(
+                    GitHubUser(currentLogin, "https://github.com/$currentLogin"),
+                    SessionCredentials("instrumentation-fixture-token-$currentLogin") // cada conta tem seu token
+                )
+            }
             ControleTheme(themeMode) {
                 GitHubRepositoriesScreen(
                     modifier = Modifier,
-                    client = GitHubHttpClient(baseUrl = api.baseUrl),
-                    session = GitHubSession(
-                        GitHubUser(currentLogin, "https://github.com/$currentLogin"),
-                        SessionCredentials("instrumentation-fixture-token")
-                    ),
+                    client = client,
+                    session = session,
                     sessionRestoring = false,
                     sessionStorageError = false,
                     sessionExpired = false,
@@ -433,6 +442,15 @@ class GitHubRepositoriesFilterScreenTest {
                     gridPreferences = isolatedGrid
                 )
             }
+        }
+    }
+
+    private fun awaitFavoriteButton() {
+        // Os favoritos carregam depois da lista; antes disso o botão está desabilitado.
+        compose.waitUntil(30_000) {
+            runCatching {
+                compose.onNodeWithContentDescription("Adicionar acme/Mobile aos favoritos").assertIsEnabled()
+            }.isSuccess
         }
     }
 
