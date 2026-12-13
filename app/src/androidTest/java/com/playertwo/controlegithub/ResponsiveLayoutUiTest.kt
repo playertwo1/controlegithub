@@ -315,6 +315,7 @@ class ResponsiveLayoutUiTest {
 
             // Entrar na conta fecha a aparência; reabrimos já com sessão.
             compose.runOnIdle { session.value = fixtureSession() }
+            compose.waitForIdle()
             compose.onAllNodesWithContentDescription("Configurações de aparência").onLast().performClick()
             activeSessionTitleTop = compose.onAllNodesWithText("Aparência").onLast().assertIsDisplayed()
                 .getUnclippedBoundsInRoot().top
@@ -358,6 +359,17 @@ class ResponsiveLayoutUiTest {
                 compose.onAllNodesWithText("Corrigir layout responsivo em telas compactas")
                     .fetchSemanticsNodes().isNotEmpty()
             }
+
+            compose.waitUntil(10_000) {
+                val paths = server.requests.toList()
+                paths.any { it.contains("/pulls/42/files") } &&
+                    paths.any { it.contains("/check-runs") } &&
+                    paths.any { it.contains("/status") } &&
+                    paths.any { it.contains("/issues/42/comments") } &&
+                    paths.any { it.contains("/pulls/42/reviews") } &&
+                    compose.onAllNodesWithText("Arquivos alterados · 2").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
 
             val verticalScrollContainers = compose.onAllNodes(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
@@ -566,6 +578,7 @@ class ResponsiveLayoutUiTest {
                                 "number": 104,
                                 "title": "Corrigir layout em telas estreitas",
                                 "state": "open",
+                                "html_url": "https://github.com/$issueRepository/issues/104",
                                 "body": "Descrição da issue",
                                 "user": {"login": "playertwo1"},
                                 "labels": [{"name": "ui"}],

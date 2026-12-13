@@ -67,10 +67,16 @@ class CreatePullRequestCommentUiTest {
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Excelente PR! LGTM").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Excelente PR! LGTM").fetchSemanticsNodes()
+                        .none { node -> node.config.contains(SemanticsProperties.EditableText) }
             }
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Excelente PR! LGTM"))
+            compose.onNodeWithText("Excelente PR! LGTM").assertIsDisplayed()
+
             // Input is cleared
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
@@ -116,8 +122,13 @@ class CreatePullRequestCommentUiTest {
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentário lento PR").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Comentário lento PR").fetchSemanticsNodes()
+                        .none { node -> node.config.contains(SemanticsProperties.EditableText) }
             }
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Comentário lento PR"))
+            compose.onNodeWithText("Comentário lento PR").assertIsDisplayed()
 
             assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
         }
