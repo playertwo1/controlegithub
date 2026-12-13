@@ -329,7 +329,12 @@ internal fun GitHubRepositoryWorkScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(repository.fullName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(
+                repository.fullName,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.accessibleHeading()
+            )
             Text(
                 "Issues e Pull Requests do repositório",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -351,7 +356,7 @@ internal fun GitHubRepositoryWorkScreen(
 
         item(key = "repo-work-state-filter") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Estado", fontWeight = FontWeight.SemiBold)
+                AccessibleSectionHeading("Estado", fontSize = 16.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GitHubIssueState.entries.forEach { choice ->
                         FilterChip(
@@ -373,28 +378,19 @@ internal fun GitHubRepositoryWorkScreen(
 
         if (activeError != null) {
             item(key = "repo-work-error") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(activeError, color = MaterialTheme.colorScheme.error)
-                    if (activeRetryAt != null) {
-                        Text(
-                            "Disponível após ${Instant.ofEpochMilli(activeRetryAt)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                when (selectedTab) {
-                                    RepositoryWorkTab.ISSUES -> loadNextIssuesPage()
-                                    RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
-                                }
+                AccessibleErrorBanner(
+                    message = activeError,
+                    detail = activeRetryAt?.let { "Disponível após ${Instant.ofEpochMilli(it)}" },
+                    retryEnabled = !activeLoading,
+                    onRetry = {
+                        scope.launch {
+                            when (selectedTab) {
+                                RepositoryWorkTab.ISSUES -> loadNextIssuesPage()
+                                RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
                             }
-                        },
-                        enabled = !activeLoading
-                    ) {
-                        Text("Tentar novamente")
+                        }
                     }
-                }
+                )
             }
         }
 
@@ -498,85 +494,79 @@ internal fun GitHubRepositoryWorkScreen(
 
 @Composable
 private fun RepositoryIssueCard(issue: GitHubIssue, onClick: () -> Unit) {
-    Surface(
+    AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        tonalElevation = 1.dp,
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(
+            "${issue.repository} · #${issue.number}",
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 13.sp
+        )
+        Text(
+            "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+        if (issue.assignees.isNotEmpty()) {
             Text(
-                "${issue.repository} · #${issue.number}",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 13.sp
-            )
-            Text(
-                "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
+                "Responsáveis: ${issue.assignees.joinToString { "@$it" }}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
+                fontSize = 12.sp
             )
-            if (issue.assignees.isNotEmpty()) {
-                Text(
-                    "Responsáveis: ${issue.assignees.joinToString { "@$it" }}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-            }
-            if (issue.labels.isNotEmpty()) {
-                Text(
-                    issue.labels.joinToString(" · "),
-                    color = MaterialTheme.colorScheme.secondary,
-                    fontSize = 12.sp
-                )
-            }
-            issue.updatedAt?.let {
-                val date = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-                    .withZone(ZoneId.systemDefault())
-                    .format(it)
-                Text(
-                    "Atualizada em $date",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-            }
+        }
+        if (issue.labels.isNotEmpty()) {
+            Text(
+                issue.labels.joinToString(" · "),
+                color = MaterialTheme.colorScheme.secondary,
+                fontSize = 12.sp
+            )
+        }
+        issue.updatedAt?.let {
+            val date = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+                .withZone(ZoneId.systemDefault())
+                .format(it)
+            Text(
+                "Atualizada em $date",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp
+            )
         }
     }
 }
 
 @Composable
 private fun RepositoryPullRequestCard(pullRequest: GitHubPullRequest, onClick: () -> Unit) {
-    Surface(
+    AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        tonalElevation = 1.dp,
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(
+            "${pullRequest.repository} · #${pullRequest.number}",
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 13.sp
+        )
+        Text(
+            "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+        if (pullRequest.labels.isNotEmpty()) {
             Text(
-                "${pullRequest.repository} · #${pullRequest.number}",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 13.sp
+                pullRequest.labels.joinToString(" · "),
+                color = MaterialTheme.colorScheme.secondary,
+                fontSize = 12.sp
             )
-            Text(
-                "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-            if (pullRequest.labels.isNotEmpty()) {
-                Text(
-                    pullRequest.labels.joinToString(" · "),
-                    color = MaterialTheme.colorScheme.secondary,
-                    fontSize = 12.sp
-                )
-            }
         }
     }
 }

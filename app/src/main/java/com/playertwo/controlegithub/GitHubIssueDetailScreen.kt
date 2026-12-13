@@ -185,15 +185,24 @@ internal fun GitHubIssueDetailScreen(
 
         when (val current = detail) {
             null -> if (loadingDetail) LoadingIssueDetail()
-            GitHubIssueDetailResult.Removed -> Text("Esta issue foi removida do GitHub.", color = MaterialTheme.colorScheme.error)
+            GitHubIssueDetailResult.Removed -> AccessibleStatusBanner(
+                text = "Esta issue foi removida do GitHub.",
+                isError = true
+            )
             GitHubIssueDetailResult.Unavailable -> Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is GitHubIssueDetailResult.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(current.error.userMessage, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail) { Text("Tentar novamente") }
-            }
+            is GitHubIssueDetailResult.Failed -> AccessibleErrorBanner(
+                message = current.error.userMessage,
+                retryEnabled = !loadingDetail,
+                onRetry = { refreshVersion++; detail = null }
+            )
             is GitHubIssueDetailResult.Loaded -> {
                 if (editingIssue) {
-                    Text("Editar issue", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Editar issue",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.accessibleHeading()
+                    )
                     OutlinedTextField(
                         value = editTitle,
                         onValueChange = {
@@ -231,17 +240,10 @@ internal fun GitHubIssueDetailScreen(
                         modifier = Modifier.fillMaxWidth().testTag("issue_edit_assignees_input")
                     )
                     if (editError != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = editError.orEmpty(),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = editError.orEmpty(),
+                            isError = true
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -329,7 +331,13 @@ internal fun GitHubIssueDetailScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(current.detail.issue.title, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                current.detail.issue.title,
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.accessibleHeading()
+                            )
                         }
                         if (!isOffline) {
                             TextButton(
@@ -468,21 +476,23 @@ internal fun GitHubIssueDetailScreen(
                         "Sem rótulos"
                     }
                     Text(labelsText, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.testTag("issue_labels_text"))
-                    Text("Descrição", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    AccessibleSectionHeading("Descrição")
                     GitHubMarkdownContent(current.detail.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
                 }
 
-                Text("Comentários", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                AccessibleSectionHeading("Comentários")
                 if (!commentsLoaded && loadingComments) LoadingIssueDetail("Carregando comentários…")
                 if (commentsLoaded && comments.isEmpty() && commentsError == null) {
                     Text("Esta issue ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 comments.forEach { comment -> IssueCommentCard(comment) }
                 commentsError?.let { message ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(message, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { scope.launch { loadComments() } }, enabled = !loadingComments, modifier = Modifier.testTag("issue-comments-retry")) { Text("Tentar novamente") }
-                    }
+                    AccessibleErrorBanner(
+                        message = message,
+                        retryEnabled = !loadingComments,
+                        retryTestTag = "issue-comments-retry",
+                        onRetry = { scope.launch { loadComments() } }
+                    )
                 }
                 if (hasMoreComments && commentsError == null) {
                     TextButton(
@@ -496,19 +506,12 @@ internal fun GitHubIssueDetailScreen(
                 }
 
                 if (isOffline) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Modo offline: Conexão necessária para comentar ou editar issues.",
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
+                    AccessibleStatusBanner(
+                        text = "Modo offline: Conexão necessária para comentar ou editar issues.",
+                        isError = true
+                    )
                 } else {
-                    Text("Novo comentário", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    AccessibleSectionHeading("Novo comentário", fontSize = 18.sp)
                     MarkdownEditor(
                         value = newCommentText,
                         onValueChange = {
@@ -527,17 +530,10 @@ internal fun GitHubIssueDetailScreen(
                         mentionsLoading = mentions.loading
                     )
                     if (commentError != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = commentError.orEmpty(),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = commentError.orEmpty(),
+                            isError = true
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
