@@ -237,7 +237,7 @@ class GitHubRepositoryDetailScreenTest {
             val requestsAfterReturningToDocs = api.requestCount.get()
 
             compose.onAllNodesWithContentDescription("Voltar aos repositórios").onLast().performClick()
-            compose.onNodeWithText("acme/Mobile").assertIsDisplayed()
+            compose.onNodeWithText("acme/Mobile").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("issue").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithContentDescription("Voltar aos repositórios").assertCountEquals(1)
             assertEquals(requestsAfterReturningToDocs, api.requestCount.get())
@@ -588,7 +588,7 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Implementar aba de PRs do repositório").assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Voltar ao repositório").performClick()
-            compose.onNodeWithText("Detalhe do repositório").assertIsDisplayed()
+            compose.onNodeWithTag("code_browser_button").performScrollTo().assertIsDisplayed()
         }
     }
 
