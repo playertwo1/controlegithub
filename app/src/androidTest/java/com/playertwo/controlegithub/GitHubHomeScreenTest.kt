@@ -52,7 +52,11 @@ class GitHubHomeScreenTest {
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Fixture Developer").assertIsDisplayed()
+            // O cartão de métrica é um único nó: a descrição substitui os textos filhos.
             compose.onNodeWithContentDescription("Repositórios públicos: 0").assertIsDisplayed()
+                .assertTextContains("Repositórios públicos")
+            compose.onAllNodesWithText("Perfil da conta no GitHub").assertCountEquals(1)
+            compose.onAllNodesWithContentDescription("Perfil da conta no GitHub").assertCountEquals(0)
             compose.onNodeWithText("7").assertIsDisplayed()
             compose.onNodeWithText("12").assertIsDisplayed()
             compose.onNodeWithText("Origem: Perfil do GitHub").assertIsDisplayed()

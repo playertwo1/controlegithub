@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -356,7 +357,7 @@ internal fun ControleApp(
                     val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
                     labels.forEachIndexed { index, label ->
                         NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false },
-                            icon = { Icon(icons[index], contentDescription = label) }, label = { Text(label) })
+                            icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
                     }
                 }
             }
@@ -466,7 +467,12 @@ internal fun ControleApp(
                     }
                 }
                 Spacer(Modifier.height(48.dp))
-                Text(if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page], fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page],
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.accessibleHeading()
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(session?.let { "Conta conectada: @${it.user.login}" } ?: "Nenhuma conta conectada", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                 session?.let { Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
@@ -759,7 +765,7 @@ internal fun AppearanceScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
             }
-            Text("Aparência", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Aparência", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
         Spacer(Modifier.height(24.dp))
         Text("Tema do aplicativo", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -768,11 +774,15 @@ internal fun AppearanceScreen(
         Spacer(Modifier.height(16.dp))
         AppThemeMode.entries.forEach { mode ->
             Row(
-                modifier = Modifier.fillMaxWidth().selectable(
-                    selected = selectedMode == mode,
-                    role = Role.RadioButton,
-                    onClick = { onThemeModeChange(mode) }
-                ).padding(vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minTouchTargetHeight()
+                    .selectable(
+                        selected = selectedMode == mode,
+                        role = Role.RadioButton,
+                        onClick = { onThemeModeChange(mode) }
+                    )
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioButton(selected = selectedMode == mode, onClick = null)
@@ -782,9 +792,10 @@ internal fun AppearanceScreen(
         }
         if (preferenceError) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
-                color = MaterialTheme.colorScheme.error
+            AccessibleStatusBanner(
+                text = "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
+                isError = true,
+                modifier = Modifier.testTag("appearance_preference_error")
             )
         }
     }

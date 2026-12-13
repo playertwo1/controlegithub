@@ -272,7 +272,7 @@ internal fun GitHubIssuesScreen(
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
 
         item(key = "work-type-filter") {

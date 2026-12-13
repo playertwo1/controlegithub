@@ -399,7 +399,7 @@ internal fun GitHubRepositoryDetailScreen(
                                             maxLines = 1
                                         )
                                     },
-                                    modifier = Modifier.height(32.dp).testTag("repo_star_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button")
                                 )
                                 FilterChip(
                                     selected = socialState?.watching == true,
@@ -442,14 +442,13 @@ internal fun GitHubRepositoryDetailScreen(
                                             maxLines = 1
                                         )
                                     },
-                                    modifier = Modifier.height(32.dp).testTag("repo_watch_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button")
                                 )
                             }
                             socialError?.let { errorMessage ->
-                                Text(
+                                AccessibleStatusBanner(
                                     text = errorMessage,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 13.sp,
+                                    isError = true,
                                     modifier = Modifier.testTag("repo_social_error")
                                 )
                             }

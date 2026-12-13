@@ -151,17 +151,10 @@ internal fun GitHubCreateIssueScreen(
         )
 
         if (errorMessage != null) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = errorMessage.orEmpty(),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
+            AccessibleStatusBanner(
+                text = errorMessage.orEmpty(),
+                isError = true
+            )
         }
 
         Row(

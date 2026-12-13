@@ -180,7 +180,7 @@ internal fun GitHubPullRequestsScreen(
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
         item(key = "work-type-filter") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -911,11 +911,11 @@ private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
 }
 
 @Composable
-private fun PullRequestFileCard(file: GitHubPullRequestFile, expanded: Boolean, onToggle: () -> Unit) {
+internal fun PullRequestFileCard(file: GitHubPullRequestFile, expanded: Boolean, onToggle: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle)
+        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
