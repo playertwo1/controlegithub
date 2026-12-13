@@ -35,6 +35,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -258,6 +259,10 @@ class AccessibilityComprehensiveUiTest {
                     markdown = "# Título Principal\n\n## Subtítulo\n\nParágrafo comum"
                 )
             }
+        }
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Título Principal").fetchSemanticsNodes().isNotEmpty()
         }
 
         compose.onNodeWithText("Título Principal")
