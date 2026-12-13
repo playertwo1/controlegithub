@@ -4,7 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,9 +41,19 @@ class GitHubIssueDetailCancellationTest {
         val requestReceived = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
         val port: Int get() = server.address.port
+        private val executor = Executors.newCachedThreadPool()
+        private val requests = AtomicInteger()
 
         init {
+            server.executor = executor
             server.createContext("/") { exchange ->
+                // Ao fechar o socket, o HttpURLConnection da JVM pode reenviar o GET uma vez
+                // (o do Android não passa por aqui). Só o primeiro pedido fica retido: se o
+                // cancelamento não desconectar, o loader continua preso nele e o teste falha.
+                if (requests.incrementAndGet() > 1) {
+                    exchange.close()
+                    return@createContext
+                }
                 requestReceived.countDown()
                 releaseResponse.await(5, TimeUnit.SECONDS)
                 val body = """{"number":18,"title":"Issue","state":"open","html_url":"https://github.com/owner/repo/issues/18"}"""
@@ -57,6 +69,7 @@ class GitHubIssueDetailCancellationTest {
         override fun close() {
             releaseResponse.countDown()
             server.stop(0)
+            executor.shutdownNow()
         }
     }
 

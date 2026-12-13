@@ -78,7 +78,7 @@ class GitHubPullRequestsScreenTest {
                 }
             }
 
-            compose.onNodeWithText("Fixture pull request").performClick()
+            openFixturePullRequest()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Fixture PR description").fetchSemanticsNodes().isNotEmpty()
             }
@@ -256,6 +256,14 @@ class GitHubPullRequestsScreenTest {
         }
     }
 
+    private fun openFixturePullRequest() {
+        // A lista vem da rede: em máquina lenta o clique chegava antes dela.
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithText("Fixture pull request").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Fixture pull request").performClick()
+    }
+
     @Test fun statusFailureKeepsChecksAndRetryLoadsOnlyFailedSection() {
         PullRequestApi(failFirstStatus = true).use { api ->
             compose.setContent {
@@ -273,7 +281,7 @@ class GitHubPullRequestsScreenTest {
                     )
                 }
             }
-            compose.onNodeWithText("Fixture pull request").performClick()
+            openFixturePullRequest()
             compose.waitUntil(10_000) {
                 api.statusRequests.get() == 1 &&
                     compose.onAllNodesWithText("build-fixture").fetchSemanticsNodes().isNotEmpty() &&
