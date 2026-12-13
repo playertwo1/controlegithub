@@ -137,8 +137,8 @@ class SubmitPullRequestReviewUiTest {
     }
 
     @Test
-    fun reviewSelfReviewForbiddenDisplaysExplanatoryMessage() {
-        ReviewMockServer(postStatus = 422).use { server ->
+    fun reviewSelfReviewDefaultsToCommentAndDisablesForbiddenOptions() {
+        ReviewMockServer(reviewState = "COMMENTED").use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -162,17 +162,22 @@ class SubmitPullRequestReviewUiTest {
 
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_author_warning"))
             compose.onNodeWithTag("pr_review_author_warning").assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_event_comment"))
+            compose.onNodeWithTag("pr_review_event_comment").assertIsSelected().assertIsEnabled()
+            compose.onNodeWithTag("pr_review_event_approve").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_review_event_request_changes").assertIsNotEnabled()
+
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
-            compose.onNodeWithTag("pr_review_input").performTextInput("Tentando aprovar meu proprio PR")
+            compose.onNodeWithTag("pr_review_input").performTextInput("Comentário no meu próprio PR")
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Você não pode aprovar ou solicitar alterações no seu próprio pull request.").fetchSemanticsNodes().isNotEmpty()
+                server.requests.any { it.firstLine.startsWith("POST") }
             }
 
-            compose.onNodeWithTag("pr_review_input")
-                .assertTextContains("Tentando aprovar meu proprio PR")
+            val postReq = server.requests.first { it.firstLine.startsWith("POST") }
+            assertTrue(postReq.body.contains("\"event\":\"COMMENT\""))
         }
     }
 

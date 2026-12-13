@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,20 +267,28 @@ internal fun GitHubHomeScreen(
                 Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
+        var confirmClearHistory by rememberSaveable(session.user.login) { mutableStateOf(false) }
         RecentRepositoriesSection(
             entries = recentRepositories,
-            onClearHistory = {
-                scope.launch {
-                    withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
-                    recentRepositories = emptyList()
-                }
-            },
+            onClearHistory = { confirmClearHistory = true },
             onSelectEntry = { entry ->
                 markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
             },
             modifier = Modifier.testTag("home_recent_repositories_section"),
             useCardContainer = true
         )
+        if (confirmClearHistory) {
+            ClearRecentRepositoriesConfirmationDialog(
+                onDismiss = { confirmClearHistory = false },
+                onConfirm = {
+                    confirmClearHistory = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
+                        recentRepositories = emptyList()
+                    }
+                }
+            )
+        }
         Spacer(Modifier.height(4.dp))
     }
 }
