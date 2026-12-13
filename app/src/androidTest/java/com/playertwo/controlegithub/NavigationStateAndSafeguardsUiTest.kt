@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -235,6 +236,180 @@ class NavigationStateAndSafeguardsUiTest {
         }
     }
 
+    @Test
+    fun repositoryWorkScreenPreservesOpenIssueAcrossStateRestoration() {
+        SimpleMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubRepositoryWorkScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onCreateIssue = {},
+                        onSessionExpired = {},
+                        onAppearance = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Issue de teste").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Issue de teste").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Voltar às issues").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Voltar às issues").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Voltar às issues").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun repositoryWorkScreenPreservesOpenPullRequestAcrossStateRestoration() {
+        SimpleMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubRepositoryWorkScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onCreateIssue = {},
+                        onSessionExpired = {},
+                        onAppearance = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("repo_work_tab_pulls").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_work_tab_pulls").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("PR de teste").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("PR de teste").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Voltar aos pull requests").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Voltar aos pull requests").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Voltar aos pull requests").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun releasesScreenPreservesManualSelectionAcrossStateRestoration() {
+        SimpleMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubReleasesScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = fixtureRepository(),
+                        onBack = {},
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Release 1.0.0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Release 1.0.0").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Tag v1.0.0").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Tag v1.0.0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Tag v1.0.0").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun issueDetailTopBarBackExitsEditModeWithoutClosingScreen() {
+        SimpleMockServer().use { server ->
+            val client = server.client()
+            var backCalls = 0
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        issue = GitHubIssue(
+                            number = 42,
+                            title = "Issue de teste",
+                            state = GitHubIssueState.OPEN,
+                            repository = "owner/repo",
+                            author = "fixture-user",
+                            assignees = emptyList(),
+                            labels = emptyList(),
+                            updatedAt = null
+                        ),
+                        onBack = { backCalls++ },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithContentDescription("Voltar às issues").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(0, backCalls)
+
+            compose.onNodeWithContentDescription("Voltar às issues").performClick()
+            assertEquals(1, backCalls)
+        }
+    }
+
+    private fun fixtureRepository() = GitHubRepository(
+        id = 1L,
+        name = "repo",
+        fullName = "owner/repo",
+        owner = "owner",
+        isPrivate = false,
+        description = null,
+        language = "Kotlin",
+        stars = 0,
+        pushedAt = null
+    )
+
     private fun openFixtureRepository() {
         compose.waitUntil(30_000) {
             compose.onAllNodesWithText("owner/repo").fetchSemanticsNodes().isNotEmpty()
@@ -293,6 +468,19 @@ class NavigationStateAndSafeguardsUiTest {
                         firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> "[]"
                         firstLine.startsWith("GET /repos/owner/repo/issues/42") ->
                             """{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
+                        firstLine.startsWith("GET /repos/owner/repo/issues/7/comments") -> "[]"
+                        firstLine.startsWith("GET /repos/owner/repo/issues") ->
+                            """[{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","user":{"login":"fixture-user"},"assignees":[],"labels":[]}]"""
+                        firstLine.startsWith("GET /repos/owner/repo/pulls/7/reviews") -> "[]"
+                        firstLine.startsWith("GET /repos/owner/repo/pulls/7/files") -> "[]"
+                        firstLine.startsWith("GET /repos/owner/repo/pulls/7") ->
+                            """{"number":7,"title":"PR de teste","state":"open","merged_at":null,"body":"Descricao PR","user":{"login":"fixture-user"},"labels":[],"head":{"ref":"feat","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}}"""
+                        firstLine.startsWith("GET /repos/owner/repo/pulls") ->
+                            """[{"number":7,"title":"PR de teste","state":"open","user":{"login":"fixture-user"},"labels":[]}]"""
+                        firstLine.startsWith("GET /repos/owner/repo/commits/") ->
+                            """{"total_count":0,"check_runs":[],"state":"pending","statuses":[]}"""
+                        firstLine.startsWith("GET /repos/owner/repo/releases") ->
+                            """[{"id":901,"tag_name":"v1.0.0","name":"Release 1.0.0","body":"Notas da release","draft":false,"prerelease":false,"published_at":"2026-10-01T10:00:00Z","author":{"login":"fixture-user"},"assets":[]}]"""
                         firstLine.startsWith("GET /user/repos") ->
                             """[{"id":1,"name":"repo","full_name":"owner/repo","owner":{"login":"owner"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0}]"""
                         firstLine.startsWith("GET /user") ->

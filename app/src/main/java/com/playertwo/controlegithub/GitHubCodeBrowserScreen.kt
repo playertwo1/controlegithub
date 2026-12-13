@@ -73,8 +73,19 @@ internal fun GitHubCodeBrowserScreen(
     val context = LocalContext.current
     val activeRef = ref
 
+    fun navigateToPath(target: String) {
+        if (target != path) {
+            listing = null
+            error = null
+            if (!isOffline && !activeRef.isNullOrBlank()) {
+                loading = true
+            }
+            path = target
+        }
+    }
+
     BackHandler {
-        if (path.isNotEmpty()) path = parentCodePath(path) else onBack()
+        if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
     }
     LaunchedEffect(owner, name, accessToken, isOffline) {
         if (isOffline || defaultBranch.isNullOrBlank()) return@LaunchedEffect
@@ -110,7 +121,7 @@ internal fun GitHubCodeBrowserScreen(
 
     Column(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (path.isNotEmpty()) path = parentCodePath(path) else onBack() }) {
+            IconButton(onClick = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
             }
             Text("Código", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -119,10 +130,10 @@ internal fun GitHubCodeBrowserScreen(
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { path = "" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(name) }
+            TextButton(onClick = { navigateToPath("") }, modifier = Modifier.heightIn(min = 48.dp)) { Text(name) }
             path.split('/').filter(String::isNotEmpty).forEachIndexed { index, segment ->
                 val target = path.split('/').filter(String::isNotEmpty).take(index + 1).joinToString("/")
-                TextButton(onClick = { path = target }, modifier = Modifier.heightIn(min = 48.dp)) { Text(segment) }
+                TextButton(onClick = { navigateToPath(target) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(segment) }
             }
         }
         when {
@@ -137,7 +148,7 @@ internal fun GitHubCodeBrowserScreen(
                 TextButton(onClick = { retry++ }) { Text("Tentar novamente") }
             }
             listing is CodeListing.Directory -> DirectoryList(listing as CodeListing.Directory) { entry ->
-                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) path = entry.path
+                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
             }
             listing is CodeListing.File -> FileBody(
                 (listing as CodeListing.File).body,
@@ -226,15 +237,20 @@ private fun FileBody(body: CodeFileBody, onOpenLink: (String) -> Unit) {
             GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
         } else {
             val lines = remember(body.text) { body.text.lines() }
+            val horizontalScrollState = rememberScrollState()
             val keyword = MaterialTheme.colorScheme.primary
             val string = MaterialTheme.colorScheme.tertiary
             val comment = MaterialTheme.colorScheme.onSurfaceVariant
-            LazyColumn {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(horizontalScrollState)
+            ) {
                 items(lines.size) { index ->
                     val line = lines[index]
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    Row {
                         Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace)
+                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
                     }
                 }
             }

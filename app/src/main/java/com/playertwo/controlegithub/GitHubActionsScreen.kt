@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +71,7 @@ internal fun GitHubActionsScreen(
     }
     var allRuns by rememberSaveable(repository.id, repository.fullName) { mutableStateOf(false) }
     var sessionExpiryReported by remember(repository.id, accessToken) { mutableStateOf(false) }
+    var activeLoading by remember { mutableStateOf(false) }
     val actions = remember(client, accessToken, repository) {
         GitHubActionsRepository(client, accessToken, repository)
     }
@@ -107,7 +107,7 @@ internal fun GitHubActionsScreen(
                 Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(repository.fullName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
-            IconButton(onClick = { refreshVersion++ }) {
+            IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
         }
@@ -124,6 +124,8 @@ internal fun GitHubActionsScreen(
                     refreshVersion = refreshVersion,
                     workflowName = run?.workflowName ?: selectedWorkflow?.name ?: "Workflow",
                     runNumber = run?.runNumber,
+                    onLoadingChange = { activeLoading = it },
+                    onRetry = { refreshVersion++ },
                     onSessionExpired = {
                         if (!sessionExpiryReported) {
                             sessionExpiryReported = true
@@ -148,6 +150,7 @@ internal fun GitHubActionsScreen(
                     pager = pager,
                     itemKey = { it.id },
                     emptyMessage = "Esta execução ainda não tem jobs disponíveis.",
+                    onLoadingChange = { activeLoading = it },
                     onSessionExpired = onSessionExpired
                 ) { job ->
                     ActionsCard {
@@ -171,7 +174,12 @@ internal fun GitHubActionsScreen(
                     modifier = Modifier.weight(1f),
                     pager = pager,
                     itemKey = { it.id },
-                    emptyMessage = "Este workflow ainda não tem execuções.",
+                    emptyMessage = if (allRuns && selectedWorkflow == null) {
+                        "Este repositório ainda não tem execuções do GitHub Actions."
+                    } else {
+                        "Este workflow ainda não tem execuções."
+                    },
+                    onLoadingChange = { activeLoading = it },
                     onSessionExpired = onSessionExpired
                 ) { run ->
                     RunCard(run, selectedWorkflow?.name ?: run.workflowName ?: "Workflow", { selectedRun = run })
@@ -189,6 +197,7 @@ internal fun GitHubActionsScreen(
                         pager = workflowPager,
                         itemKey = { it.id },
                         emptyMessage = "Este repositório não tem workflows do GitHub Actions.",
+                        onLoadingChange = { activeLoading = it },
                         onSessionExpired = onSessionExpired
                     ) { workflow ->
                         ActionsCard(onClick = { selectedWorkflow = workflow }) {
@@ -223,6 +232,7 @@ private fun <T> ActionsPagedList(
     pager: GitHubPaginator<T>,
     itemKey: (T) -> Any,
     emptyMessage: String,
+    onLoadingChange: (Boolean) -> Unit,
     onSessionExpired: () -> Unit,
     item: @Composable (T) -> Unit
 ) {
@@ -282,8 +292,12 @@ private fun <T> ActionsPagedList(
         listState.scrollToItem(0)
         loadNext()
     }
+    LaunchedEffect(pager, loading) {
+        onLoadingChange(loading)
+    }
     DisposableEffect(pager) {
         onDispose {
+            onLoadingChange(false)
             pager.cancel()
         }
     }
@@ -305,17 +319,12 @@ private fun <T> ActionsPagedList(
         }
         items(values, key = itemKey) { value -> item(value) }
         error?.let { message -> item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(message, color = MaterialTheme.colorScheme.error)
-                retryAt?.let { deadline ->
-                    val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-                        .format(Date(deadline))
-                    Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
-                    Text("Tentar novamente")
-                }
-            }
+            GitHubErrorBanner(
+                message = message,
+                retryAtEpochMillis = retryAt,
+                retryEnabled = !loading,
+                onRetry = { scope.launch { loadNext() } }
+            )
         } }
         if (hasNext && error == null) item {
             TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
@@ -346,6 +355,8 @@ private fun JobLogsContent(
     refreshVersion: Int,
     workflowName: String,
     runNumber: Long?,
+    onLoadingChange: (Boolean) -> Unit,
+    onRetry: () -> Unit,
     onSessionExpired: () -> Unit
 ) {
     val loader = remember(client, accessToken, repository, job.id, refreshVersion) {
@@ -354,13 +365,23 @@ private fun JobLogsContent(
     var result by remember(loader) { mutableStateOf<GitHubActionJobLogsResult?>(null) }
 
     LaunchedEffect(loader) {
-        val loaded = withContext(Dispatchers.IO) { loader.load(job.id) }
-        result = loaded
-        if (loaded is GitHubActionJobLogsResult.Failed && loaded.error == GitHubHttpError.UNAUTHORIZED) {
-            onSessionExpired()
+        onLoadingChange(true)
+        try {
+            val loaded = withContext(Dispatchers.IO) { loader.load(job.id) }
+            result = loaded
+            if (loaded is GitHubActionJobLogsResult.Failed && loaded.error == GitHubHttpError.UNAUTHORIZED) {
+                onSessionExpired()
+            }
+        } finally {
+            onLoadingChange(false)
         }
     }
-    DisposableEffect(loader) { onDispose { loader.cancel() } }
+    DisposableEffect(loader) {
+        onDispose {
+            onLoadingChange(false)
+            loader.cancel()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -390,8 +411,11 @@ private fun JobLogsContent(
                 Text("Este job ainda não tem logs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             is GitHubActionJobLogsResult.Failed -> item {
-                Text(current.message, color = MaterialTheme.colorScheme.error)
-                Text("Use Atualizar para tentar novamente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GitHubErrorBanner(
+                    message = current.message,
+                    retryEnabled = true,
+                    onRetry = onRetry
+                )
             }
             is GitHubActionJobLogsResult.Loaded -> {
                 if (current.truncated) item {
