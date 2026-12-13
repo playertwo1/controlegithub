@@ -472,7 +472,7 @@ internal fun GitHubRepositoriesScreen(
                     }
                 }
                 Spacer(Modifier.height(22.dp))
-                Text("Seus repositórios", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Seus repositórios", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
             }
         }
 
@@ -667,48 +667,22 @@ internal fun GitHubRepositoriesScreen(
 
             if (recentRepositories.isNotEmpty()) {
                 item(key = "recent_repositories_section", span = fullSpan) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().testTag("recent_repositories_section"),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Visitados recentemente", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            TextButton(
-                                onClick = {
-                                    val login = accountLogin ?: return@TextButton
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
-                                        recentRepositories = emptyList()
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp).testTag("clear_recent_repositories_button")
-                            ) {
-                                Text("Limpar histórico", fontSize = 12.sp)
+                    RecentRepositoriesSection(
+                        entries = recentRepositories,
+                        onClearHistory = {
+                            val login = accountLogin ?: return@RecentRepositoriesSection
+                            scope.launch {
+                                withContext(Dispatchers.IO) { runCatching { recentStore.clear(login) } }
+                                recentRepositories = emptyList()
                             }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            recentRepositories.forEach { entry ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = {
-                                        selectedRepository = repositories.firstOrNull {
-                                            it.fullName.equals(entry.fullName, ignoreCase = true)
-                                        } ?: entry.toGitHubRepository()
-                                    },
-                                    label = { Text("↺ ${entry.fullName}", fontSize = 12.sp) },
-                                    modifier = Modifier.testTag("recent_repo_chip_${entry.fullName}")
-                                )
-                            }
-                        }
-                    }
+                        },
+                        onSelectEntry = { entry ->
+                            selectedRepository = repositories.firstOrNull {
+                                it.fullName.equals(entry.fullName, ignoreCase = true)
+                            } ?: entry.toGitHubRepository()
+                        },
+                        modifier = Modifier.testTag("recent_repositories_section")
+                    )
                 }
             }
 
@@ -753,8 +727,8 @@ internal fun GitHubRepositoriesScreen(
                             RepositorySortMenu(sortOrder, { sortOrder = it }, Modifier.weight(1f))
                             val filtersLabel = if (activeFilterCount > 0) "Filtros ($activeFilterCount)" else "Filtros"
                             TextButton(
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                    .semantics { stateDescription = if (advancedFiltersExpanded) "Expandido" else "Recolhido" }
+                                modifier = Modifier.minTouchTargetHeight()
+                                    .expandableState(advancedFiltersExpanded)
                                     .testTag("my_repo_filters"),
                                 onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }
                             ) { Text(filtersLabel) }

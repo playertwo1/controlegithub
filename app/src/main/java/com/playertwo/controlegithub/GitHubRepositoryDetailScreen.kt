@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -398,7 +397,7 @@ internal fun GitHubRepositoryDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    modifier = Modifier.heightIn(min = 32.dp).testTag("repo_star_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button")
                                 )
                                 FilterChip(
                                     selected = socialState?.watching == true,
@@ -442,14 +441,13 @@ internal fun GitHubRepositoryDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     },
-                                    modifier = Modifier.heightIn(min = 32.dp).testTag("repo_watch_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button")
                                 )
                             }
                             socialError?.let { errorMessage ->
-                                Text(
+                                AccessibleStatusBanner(
                                     text = errorMessage,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 13.sp,
+                                    isError = true,
                                     modifier = Modifier.testTag("repo_social_error")
                                 )
                             }
