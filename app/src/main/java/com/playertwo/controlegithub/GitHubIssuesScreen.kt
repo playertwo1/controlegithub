@@ -112,7 +112,17 @@ internal fun GitHubIssuesScreen(
     var cachedAtMillis by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf<Long?>(null) }
     var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var openedIssue by remember { mutableStateOf<GitHubIssue?>(null) }
+    var openedIssue by rememberSaveable(stateSaver = GitHubIssueSaver) { mutableStateOf<GitHubIssue?>(null) }
+    var openedIssueAccountLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
+    LaunchedEffect(session?.user?.login, sessionRestoring) {
+        if (!sessionRestoring) {
+            val currentLogin = session?.user?.login
+            if (openedIssueAccountLogin != currentLogin) {
+                openedIssue = null
+                openedIssueAccountLogin = currentLogin
+            }
+        }
+    }
     var movingIssue by remember { mutableStateOf<GitHubIssue?>(null) }
     var kanbanMapping by remember(session?.user?.login) { mutableStateOf(emptyMap<String, KanbanColumn>()) }
     val listState = rememberLazyListState()
@@ -224,12 +234,13 @@ internal fun GitHubIssuesScreen(
         )
     }
 
-    if (openedIssue != null && session != null) {
+    val visibleIssue = openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
+    if (visibleIssue != null && session != null) {
         GitHubIssueDetailScreen(
             modifier = modifier,
             client = client,
             session = session,
-            issue = openedIssue!!,
+            issue = visibleIssue,
             onBack = { openedIssue = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
@@ -272,7 +283,7 @@ internal fun GitHubIssuesScreen(
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
 
         item(key = "work-type-filter") {

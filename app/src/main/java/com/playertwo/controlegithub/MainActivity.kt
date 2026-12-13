@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +67,8 @@ class MainActivity : ComponentActivity() {
             var sessionRetry by remember { mutableStateOf(false) }
             var sessionStorageError by remember { mutableStateOf(false) }
             var favoriteCleanupError by remember { mutableStateOf(false) }
-            var shortcutRequestPage by remember {
+            // Saveable: um atalho já consumido não pode voltar a mandar na navegação após girar a tela.
+            var shortcutRequestPage by rememberSaveable {
                 mutableStateOf(resolveAppShortcutPage(intent?.action, intent?.dataString))
             }
             var alertRequest by rememberSaveable {
@@ -297,11 +299,15 @@ internal fun ControleApp(
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(0) }
     var workAreaPullRequests by rememberSaveable { mutableStateOf(false) }
+    var workAreaKanban by rememberSaveable { mutableStateOf(false) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var markdownRouteStack by remember { mutableStateOf(emptyList<GitHubMarkdownDestination>()) }
+    var markdownRouteStack by rememberSaveable(stateSaver = MarkdownRouteStackSaver) {
+        mutableStateOf(emptyList<GitHubMarkdownDestination>())
+    }
     var markdownRouteDepthExceeded by remember { mutableStateOf(false) }
     var logoutConfirm by rememberSaveable { mutableStateOf(false) }
     var repositorySessionExpired by remember { mutableStateOf(false) }
+    var markdownRouteSessionLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
     var markdownRouteSessionToken by remember { mutableStateOf(session?.accessToken) }
     LaunchedEffect(initialShortcutPage, alertIntent, session, sessionRestoring) {
         val requestedPage = if (alertIntent != null) 3 else initialShortcutPage
@@ -309,6 +315,7 @@ internal fun ControleApp(
             started = true
             page = requestedPage
             workAreaPullRequests = false
+            workAreaKanban = false
             selectedName = null
             appearanceOpen = false
             markdownRouteStack = emptyList()
@@ -316,13 +323,19 @@ internal fun ControleApp(
             onShortcutConsumed()
         }
     }
-    LaunchedEffect(session?.accessToken) {
-        if (markdownRouteSessionToken != session?.accessToken) {
+    LaunchedEffect(session?.accessToken, session?.user?.login, sessionRestoring) {
+        if (sessionRestoring) return@LaunchedEffect
+        val currentLogin = session?.user?.login
+        val currentToken = session?.accessToken
+        val loginChanged = markdownRouteSessionLogin != currentLogin
+        val tokenChanged = markdownRouteSessionToken != null && markdownRouteSessionToken != currentToken
+        if (loginChanged || tokenChanged) {
             markdownRouteStack = emptyList()
             markdownRouteDepthExceeded = false
             appearanceOpen = false
-            markdownRouteSessionToken = session?.accessToken
         }
+        markdownRouteSessionLogin = currentLogin
+        markdownRouteSessionToken = currentToken
     }
     val connectAndPersist: suspend (GitHubSession) -> Boolean = { connected ->
         val saved = onConnected(connected)
@@ -355,8 +368,8 @@ internal fun ControleApp(
                     val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
                     val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
                     labels.forEachIndexed { index, label ->
-                        NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false },
-                            icon = { Icon(icons[index], contentDescription = label) }, label = { Text(label) })
+                        NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false; workAreaKanban = false },
+                            icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
                     }
                 }
             }
@@ -431,7 +444,14 @@ internal fun ControleApp(
             onConnected = connectAndPersist,
             onSessionExpired = onSessionExpired,
             onAppearance = { appearanceOpen = true },
-            onShowIssues = { workAreaPullRequests = false }
+            onShowIssues = {
+                workAreaPullRequests = false
+                workAreaKanban = false
+            },
+            onShowKanban = {
+                workAreaPullRequests = false
+                workAreaKanban = true
+            }
         )
         else if (page == 2 && selected == null) GitHubIssuesScreen(
             modifier = Modifier.padding(padding),
@@ -443,8 +463,12 @@ internal fun ControleApp(
             onConnected = connectAndPersist,
             onSessionExpired = onSessionExpired,
             onAppearance = { appearanceOpen = true },
-            onShowPullRequests = { workAreaPullRequests = true },
-            kanbanStore = kanbanStore
+            onShowPullRequests = {
+                workAreaPullRequests = true
+                workAreaKanban = false
+            },
+            kanbanStore = kanbanStore,
+            initialKanban = workAreaKanban
         )
         else if (page == 3 && session != null) GitHubNotificationsScreen(
             modifier = Modifier.padding(padding),
@@ -466,7 +490,12 @@ internal fun ControleApp(
                     }
                 }
                 Spacer(Modifier.height(48.dp))
-                Text(if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page], fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page],
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.accessibleHeading()
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(session?.let { "Conta conectada: @${it.user.login}" } ?: "Nenhuma conta conectada", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                 session?.let { Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
@@ -603,7 +632,7 @@ internal fun ControleApp(
                         color = MaterialTheme.colorScheme.background
                     ) {
                         AppearanceScreen(
-                            Modifier.padding(padding), themeMode, preferenceError,
+                            Modifier, themeMode, preferenceError,
                             onBack = { appearanceOpen = false }, onThemeModeChange = onThemeModeChange
                         )
                     }
@@ -628,7 +657,7 @@ internal fun ControleApp(
 }
 
 @Composable
-private fun Welcome(
+internal fun Welcome(
     modifier: Modifier,
     session: GitHubSession?,
     sessionRestoring: Boolean,
@@ -641,7 +670,12 @@ private fun Welcome(
     onAppearance: () -> Unit,
     onStart: () -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    ResponsiveScreenColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(28.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        fillViewport = true
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
             IconButton(onClick = onAppearance) {
@@ -656,6 +690,7 @@ private fun Welcome(
             Text("Repositórios, issues e pull requests.\nTudo encontra seu lugar, no seu Android.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 26.sp)
         }
         Column {
+            Spacer(Modifier.height(16.dp))
             if (sessionRestoring) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -759,7 +794,7 @@ internal fun AppearanceScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
             }
-            Text("Aparência", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Aparência", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
         Spacer(Modifier.height(24.dp))
         Text("Tema do aplicativo", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -768,11 +803,15 @@ internal fun AppearanceScreen(
         Spacer(Modifier.height(16.dp))
         AppThemeMode.entries.forEach { mode ->
             Row(
-                modifier = Modifier.fillMaxWidth().selectable(
-                    selected = selectedMode == mode,
-                    role = Role.RadioButton,
-                    onClick = { onThemeModeChange(mode) }
-                ).padding(vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minTouchTargetHeight()
+                    .selectable(
+                        selected = selectedMode == mode,
+                        role = Role.RadioButton,
+                        onClick = { onThemeModeChange(mode) }
+                    )
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioButton(selected = selectedMode == mode, onClick = null)
@@ -782,9 +821,10 @@ internal fun AppearanceScreen(
         }
         if (preferenceError) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
-                color = MaterialTheme.colorScheme.error
+            AccessibleStatusBanner(
+                text = "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
+                isError = true,
+                modifier = Modifier.testTag("appearance_preference_error")
             )
         }
     }

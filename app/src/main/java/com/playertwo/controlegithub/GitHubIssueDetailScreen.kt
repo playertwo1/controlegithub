@@ -3,21 +3,17 @@ package com.playertwo.controlegithub
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -42,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.ZoneId
@@ -117,6 +114,7 @@ internal fun GitHubIssueDetailScreen(
 
     var stateChanging by remember { mutableStateOf(false) }
     var stateChangeError by remember { mutableStateOf<String?>(null) }
+    var pendingStateChange by rememberSaveable(issue.identity) { mutableStateOf<GitHubIssueState?>(null) }
 
     suspend fun loadComments() {
         if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
@@ -144,7 +142,7 @@ internal fun GitHubIssueDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = {
-        if (stateChanging) return@BackHandler
+        if (commentSubmitting || editSubmitting || stateChanging) return@BackHandler
         if (editingIssue) {
             editingIssue = false
             editError = null
@@ -169,10 +167,8 @@ internal fun GitHubIssueDetailScreen(
     DisposableEffect(pager) { onDispose { pager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(PaddingValues(horizontal = 24.dp, vertical = 20.dp)),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ResponsiveScreenColumn(
+        modifier = modifier
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, enabled = !commentSubmitting && !editSubmitting && !stateChanging) {
@@ -354,13 +350,16 @@ internal fun GitHubIssueDetailScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "${current.detail.issue.repository} · #${current.detail.issue.number} · ${if (current.detail.issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"}",
                             color = if (current.detail.issue.state == GitHubIssueState.OPEN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         if (!isOffline) {
                             val isOpen = current.detail.issue.state == GitHubIssueState.OPEN
@@ -368,35 +367,7 @@ internal fun GitHubIssueDetailScreen(
                             val targetState = if (isOpen) GitHubIssueState.CLOSED else GitHubIssueState.OPEN
                             Button(
                                 onClick = {
-                                    stateChanging = true
-                                    stateChangeError = null
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            updateIssueState(
-                                                client = client,
-                                                accessToken = session.accessToken,
-                                                currentIssue = current.detail.issue,
-                                                newState = targetState,
-                                                isOffline = isOffline
-                                            )
-                                        }
-                                        stateChanging = false
-                                        when (result) {
-                                            is MutateIssueStateResult.Success -> {
-                                                detail = GitHubIssueDetailResult.Loaded(result.detail)
-                                            }
-                                            is MutateIssueStateResult.Failure -> {
-                                                stateChangeError = if (result.statusCode == 403) {
-                                                    "Você não tem permissão para alterar o estado desta issue."
-                                                } else {
-                                                    result.error.userMessage
-                                                }
-                                            }
-                                            MutateIssueStateResult.Offline -> {
-                                                stateChangeError = "Não é possível alterar o estado da issue no modo offline."
-                                            }
-                                        }
-                                    }
+                                    pendingStateChange = targetState
                                 },
                                 enabled = !stateChanging && !commentSubmitting && !editSubmitting,
                                 modifier = Modifier.testTag(if (isOpen) "issue_close_button" else "issue_reopen_button")
@@ -413,20 +384,76 @@ internal fun GitHubIssueDetailScreen(
                                     Text(actionText)
                                 }
                             }
+                            val targetStateToConfirm = pendingStateChange
+                            if (targetStateToConfirm != null) {
+                                val closing = targetStateToConfirm == GitHubIssueState.CLOSED
+                                val dialogTitle = if (closing) "Fechar issue?" else "Reabrir issue?"
+                                val dialogBody = if (closing) {
+                                    "Deseja fechar a issue #${current.detail.issue.number} em ${current.detail.issue.repository}? Você poderá reabri-la depois."
+                                } else {
+                                    "Deseja reabrir a issue #${current.detail.issue.number} em ${current.detail.issue.repository}?"
+                                }
+                                val confirmLabel = if (closing) "Fechar issue" else "Reabrir issue"
+                                AlertDialog(
+                                    onDismissRequest = { pendingStateChange = null },
+                                    title = { Text(dialogTitle) },
+                                    text = { Text(dialogBody) },
+                                    confirmButton = {
+                                        Button(
+                                            onClick = {
+                                                pendingStateChange = null
+                                                stateChanging = true
+                                                stateChangeError = null
+                                                scope.launch {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        updateIssueState(
+                                                            client = client,
+                                                            accessToken = session.accessToken,
+                                                            currentIssue = current.detail.issue,
+                                                            newState = targetStateToConfirm,
+                                                            isOffline = isOffline
+                                                        )
+                                                    }
+                                                    stateChanging = false
+                                                    when (result) {
+                                                        is MutateIssueStateResult.Success -> {
+                                                            detail = GitHubIssueDetailResult.Loaded(result.detail)
+                                                        }
+                                                        is MutateIssueStateResult.Failure -> {
+                                                            stateChangeError = if (result.statusCode == 403) {
+                                                                "Você não tem permissão para alterar o estado desta issue."
+                                                            } else {
+                                                                result.error.userMessage
+                                                            }
+                                                        }
+                                                        MutateIssueStateResult.Offline -> {
+                                                            stateChangeError = "Não é possível alterar o estado da issue no modo offline."
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("issue_state_confirm_button")
+                                        ) {
+                                            Text(confirmLabel)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(
+                                            onClick = { pendingStateChange = null },
+                                            modifier = Modifier.testTag("issue_state_dismiss_button")
+                                        ) {
+                                            Text("Cancelar")
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                     if (stateChangeError != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stateChangeError.orEmpty(),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = stateChangeError.orEmpty(),
+                            isError = true
+                        )
                     }
                     Text("Por ${current.detail.issue.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val assigneesText = if (current.detail.issue.assignees.isNotEmpty()) {

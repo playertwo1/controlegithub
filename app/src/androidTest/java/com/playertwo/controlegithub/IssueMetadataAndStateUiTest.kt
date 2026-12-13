@@ -58,6 +58,8 @@ class IssueMetadataAndStateUiTest {
             }
 
             compose.onNodeWithTag("issue_close_button").performClick()
+            compose.onNodeWithText("Fechar issue?").assertIsDisplayed()
+            compose.onNodeWithTag("issue_state_confirm_button").performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
@@ -95,6 +97,8 @@ class IssueMetadataAndStateUiTest {
             }
 
             compose.onNodeWithTag("issue_reopen_button").performClick()
+            compose.onNodeWithText("Reabrir issue?").assertIsDisplayed()
+            compose.onNodeWithTag("issue_state_confirm_button").performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
@@ -181,6 +185,7 @@ class IssueMetadataAndStateUiTest {
             }
 
             compose.onNodeWithTag("issue_close_button").performClick()
+            compose.onNodeWithTag("issue_state_confirm_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Você não tem permissão para alterar o estado desta issue.").fetchSemanticsNodes().isNotEmpty()
@@ -214,6 +219,7 @@ class IssueMetadataAndStateUiTest {
             }
 
             compose.onNodeWithTag("issue_close_button").performClick()
+            compose.onNodeWithTag("issue_state_confirm_button").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("issue_state_progress").fetchSemanticsNodes().isNotEmpty() ||
