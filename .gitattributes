@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.png binary
+*.webp binary
 *.jar binary
 docs/evidence/artifacts/C22.1/*.pb binary
 docs/evidence/artifacts/C22.1/*.log whitespace=-blank-at-eol

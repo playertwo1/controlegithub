@@ -277,7 +277,7 @@ Checkpoint **C18.2** (*Release assinada e atualização* — Configuração segu
 - **Preservação de Dados em Atualização (RELEASE-UPGRADE-PRESERVES-DATA):**
   - Instalação e atualização do APK de release (`app-release.apk`, 11,9 MB) executadas no emulador Pixel 9 (API 37) via `adb install -r` com retorno `Success`.
   - Verificação de runtime via `dumpsys package` confirmando `versionCode=100`, `versionName=1.0.0` e assinatura v2 ativa.
-  - Preservação do sandbox do Android sem reset ou corrupção de credenciais, cache SQLite ou preferências DataStore, com captura de tela registrada em `docs/evidence/images/M4-release-upgrade.png`.
+  - Preservação do sandbox do Android sem reset ou corrupção de credenciais, cache SQLite ou preferências DataStore, com captura de tela registrada em `docs/evidence/images/M4-release-upgrade.webp`.
 - **Documentação do Canal de Distribuição (RELEASE-DISTRIBUTION-CHANNEL):**
   - Elaboração de `docs/RELEASE.md` contendo guia completo de compilação reproduzível (`assembleRelease`), instruções de conferência de hash SHA-256 no Windows e Linux/macOS, canal oficial de entrega (GitHub Releases: `playertwo1/controlegithub/releases`) e procedimentos de atualização para o usuário.
   - Checksum oficial SHA-256 do binário de release: `3DDEA18E2B37F20036091C351BE10BA7178D5ABA05EE7828379F2B13FA74841F`.

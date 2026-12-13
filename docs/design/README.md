@@ -11,11 +11,11 @@ para distinguir o que foi verificado.
 
 ## Visão geral
 
-![Visão geral](00-overview-oneui-v2.png)
+![Visão geral](00-overview-oneui-v2.webp)
 
 ## 01 — Acesso e conta
 
-![Acesso e conta](01-access-v2.png)
+![Acesso e conta](01-access-v2.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
@@ -28,7 +28,7 @@ para distinguir o que foi verificado.
 
 ## 02 — Painel e repositórios
 
-![Painel e repositórios](02-repositories-v2.png)
+![Painel e repositórios](02-repositories-v2.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
@@ -41,7 +41,7 @@ para distinguir o que foi verificado.
 
 ## 03 — Issues e pull requests
 
-![Issues e pull requests](03-work-final.png)
+![Issues e pull requests](03-work-final.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
@@ -54,7 +54,7 @@ para distinguir o que foi verificado.
 
 ## 04 — Notificações e Actions
 
-![Notificações e Actions](04-notifications-actions-v2.png)
+![Notificações e Actions](04-notifications-actions-v2.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
@@ -67,7 +67,7 @@ para distinguir o que foi verificado.
 
 ## 05 — Organização e preferências
 
-![Organização e preferências](05-organization-settings-final.png)
+![Organização e preferências](05-organization-settings-final.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
@@ -80,7 +80,7 @@ para distinguir o que foi verificado.
 
 ## 06 — Preferências e estados do sistema
 
-![Preferências e estados](06-system-states-v2.png)
+![Preferências e estados](06-system-states-v2.webp)
 
 | ID | Tela/estado | Fase |
 |---|---|---|
