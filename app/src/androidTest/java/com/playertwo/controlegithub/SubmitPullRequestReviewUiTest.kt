@@ -36,6 +36,16 @@ class SubmitPullRequestReviewUiTest {
         updatedAt = null
     )
 
+    /** A revisão enviada fica acima do editor na LazyColumn: só é composta depois de rolar até ela. */
+    private fun awaitSubmittedReview(server: ReviewMockServer, header: String) {
+        compose.waitUntil(10_000) {
+            server.requests.any { it.firstLine.startsWith("POST") } &&
+                compose.onAllNodesWithTag("pr_review_progress").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText(header))
+        compose.onNodeWithText(header).assertIsDisplayed()
+    }
+
     @Test
     fun reviewApproveSuccessSubmitsPostAppendsToUiAndClearsInput() {
         ReviewMockServer(reviewState = "APPROVED").use { server ->
@@ -68,12 +78,10 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_review_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
-            compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Aprovou · @reviewer-user").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitSubmittedReview(server, "Aprovou · @reviewer-user")
 
             // Input is cleared
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose.onNodeWithTag("pr_review_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
@@ -125,10 +133,7 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
-            compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Solicitou alterações · @reviewer-user").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitSubmittedReview(server, "Solicitou alterações · @reviewer-user")
 
             val postReq = server.requests.first { it.firstLine.startsWith("POST") }
             assertTrue(postReq.body.contains("\"event\":\"REQUEST_CHANGES\""))
@@ -215,10 +220,7 @@ class SubmitPullRequestReviewUiTest {
                     !compose.onNodeWithTag("pr_review_submit_button").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
 
-            compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Aprovou · @reviewer-user").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitSubmittedReview(server, "Aprovou · @reviewer-user")
 
             assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
         }
