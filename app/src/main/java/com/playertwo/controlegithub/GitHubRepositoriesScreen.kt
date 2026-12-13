@@ -418,12 +418,14 @@ internal fun GitHubRepositoriesScreen(
         onDispose { globalPager?.cancel() }
     }
 
-    if (selectedRepository != null && session != null) {
+    // O efeito acima só limpa depois da composição; isto impede um quadro com a seleção de outra conta.
+    val openRepository = selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    if (openRepository != null && session != null) {
         GitHubRepositoryDetailScreen(
             modifier = modifier,
             client = client,
             session = session,
-            repository = selectedRepository!!,
+            repository = openRepository,
             onBack = { selectedRepository = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,

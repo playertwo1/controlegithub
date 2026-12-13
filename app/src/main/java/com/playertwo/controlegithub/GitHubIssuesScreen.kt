@@ -234,12 +234,13 @@ internal fun GitHubIssuesScreen(
         )
     }
 
-    if (openedIssue != null && session != null) {
+    val visibleIssue = openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
+    if (visibleIssue != null && session != null) {
         GitHubIssueDetailScreen(
             modifier = modifier,
             client = client,
             session = session,
-            issue = openedIssue!!,
+            issue = visibleIssue,
             onBack = { openedIssue = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,

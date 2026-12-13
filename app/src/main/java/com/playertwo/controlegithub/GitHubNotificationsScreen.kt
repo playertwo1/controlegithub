@@ -225,7 +225,7 @@ internal fun GitHubNotificationsScreen(
         if (alertIntent != null) onAlertConsumed()
     }
 
-    val selected = selectedNotification
+    val selected = selectedNotification.takeIf { notificationSelectionLogin == login }
     val closeOrigin = {
         if (openedDirectlyFromCard) openedAlertId = null
         originMode = NotificationOriginMode.NONE

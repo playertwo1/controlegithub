@@ -67,7 +67,8 @@ class MainActivity : ComponentActivity() {
             var sessionRetry by remember { mutableStateOf(false) }
             var sessionStorageError by remember { mutableStateOf(false) }
             var favoriteCleanupError by remember { mutableStateOf(false) }
-            var shortcutRequestPage by remember {
+            // Saveable: um atalho já consumido não pode voltar a mandar na navegação após girar a tela.
+            var shortcutRequestPage by rememberSaveable {
                 mutableStateOf(resolveAppShortcutPage(intent?.action, intent?.dataString))
             }
             var alertRequest by rememberSaveable {

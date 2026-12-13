@@ -157,7 +157,7 @@ internal fun GitHubPullRequestsScreen(
     }
     DisposableEffect(pager) { onDispose { pager?.cancel() } }
 
-    val selected = selectedPullRequest
+    val selected = selectedPullRequest.takeIf { selectedPullRequestAccountLogin == session?.user?.login }
     if (selected != null && session != null) {
         GitHubPullRequestDetailScreen(
             modifier = modifier,

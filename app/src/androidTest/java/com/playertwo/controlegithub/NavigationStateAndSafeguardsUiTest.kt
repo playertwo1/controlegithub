@@ -1,6 +1,10 @@
 package com.playertwo.controlegithub
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -69,7 +73,7 @@ class NavigationStateAndSafeguardsUiTest {
             compose.onNodeWithTag("issue_close_button").performClick()
             compose.onNodeWithText("Fechar issue?").assertIsDisplayed()
             compose.onNodeWithTag("issue_state_dismiss_button").performClick()
-            compose.onAllNodesWithText("Fechar issue?").fetchSemanticsNodes().isEmpty()
+            compose.onNodeWithText("Fechar issue?").assertDoesNotExist()
             assertEquals(0, server.requests.count { it.startsWith("PATCH") })
         }
     }
@@ -191,6 +195,68 @@ class NavigationStateAndSafeguardsUiTest {
         }
     }
 
+    @Test
+    fun openRepositorySurvivesRecreationWhileSessionIsRestored() {
+        SimpleMockServer().use { server ->
+            val session = mutableStateOf<GitHubSession?>(fixtureSession())
+            val restoring = mutableStateOf(false)
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent { RepositoriesUnderTest(server, session.value, restoring.value) }
+            openFixtureRepository()
+
+            // Como na Activity recriada: primeiro sem sessão, depois ela volta do armazenamento.
+            compose.runOnIdle { session.value = null; restoring.value = true }
+            restorationTester.emulateSavedInstanceStateRestore()
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
+            compose.runOnIdle { session.value = fixtureSession(); restoring.value = false }
+
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun switchingAccountDoesNotReuseTheOpenRepository() {
+        SimpleMockServer().use { server ->
+            val session = mutableStateOf<GitHubSession?>(fixtureSession())
+            compose.setContent { RepositoriesUnderTest(server, session.value, false) }
+            openFixtureRepository()
+            compose.waitForIdle()
+            val before = server.requests.count { it.startsWith("GET /repos/owner/repo") }
+
+            compose.runOnIdle { session.value = fixtureSession("other-user") }
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
+            assertEquals(before, server.requests.count { it.startsWith("GET /repos/owner/repo") })
+        }
+    }
+
+    private fun openFixtureRepository() {
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithText("owner/repo").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("owner/repo").performClick()
+        compose.onNodeWithContentDescription("Voltar aos repositórios").assertIsDisplayed()
+    }
+
+    @Composable
+    private fun RepositoriesUnderTest(server: SimpleMockServer, session: GitHubSession?, restoring: Boolean) {
+        ControleTheme(AppThemeMode.LIGHT) {
+            GitHubRepositoriesScreen(
+                modifier = Modifier,
+                client = remember { server.client() },
+                session = session,
+                sessionRestoring = restoring,
+                sessionStorageError = false,
+                sessionExpired = false,
+                onConnected = { true },
+                onSessionExpired = {},
+                onLogout = {},
+                onAppearance = {}
+            )
+        }
+    }
+
     private class InMemoryRecentRepositoriesStore(
         private val entries: MutableList<RecentRepositoryEntry>
     ) : RecentRepositoriesStore {
@@ -223,6 +289,8 @@ class NavigationStateAndSafeguardsUiTest {
                         firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> "[]"
                         firstLine.startsWith("GET /repos/owner/repo/issues/42") ->
                             """{"number":42,"title":"Issue de teste","state":"open","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
+                        firstLine.startsWith("GET /user/repos") ->
+                            """[{"id":1,"name":"repo","full_name":"owner/repo","owner":{"login":"owner"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0}]"""
                         firstLine.startsWith("GET /user") ->
                             """{"login":"fixture-user","name":"Fixture","html_url":"https://github.com/fixture-user","public_repos":1,"owned_private_repos":0,"followers":0}"""
                         firstLine.startsWith("GET /search/issues") ->
