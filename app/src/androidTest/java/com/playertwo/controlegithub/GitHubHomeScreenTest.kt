@@ -46,7 +46,7 @@ class GitHubHomeScreenTest {
                     )
                 }
             }
-            compose.onNodeWithText("Abrir painel").performClick()
+            compose.onNodeWithText("Abrir painel").assertDoesNotExist()
             compose.waitUntil(10_000) {
                 api.requests.size == 1 &&
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
