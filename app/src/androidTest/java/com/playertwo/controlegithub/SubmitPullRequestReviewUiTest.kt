@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -74,6 +75,7 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_review_event_approve").performClick()
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose.onNodeWithTag("pr_review_input").performTextInput("Código aprovado com louvor!")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_review_submit_button").performClick()
@@ -130,6 +132,7 @@ class SubmitPullRequestReviewUiTest {
             // Fill justification and submit
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose.onNodeWithTag("pr_review_input").performTextInput("Ajustar documentação do método")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
@@ -174,6 +177,7 @@ class SubmitPullRequestReviewUiTest {
 
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose.onNodeWithTag("pr_review_input").performTextInput("Comentário no meu próprio PR")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
@@ -188,7 +192,7 @@ class SubmitPullRequestReviewUiTest {
 
     @Test
     fun reviewAntiDoubleTapDisablesButtonDuringSubmission() {
-        ReviewMockServer(postDelayMillis = 1_500).use { server ->
+        ReviewMockServer(postDelayMillis = 3_000).use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -212,6 +216,7 @@ class SubmitPullRequestReviewUiTest {
 
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose.onNodeWithTag("pr_review_input").performTextInput("Revisão com delay")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
