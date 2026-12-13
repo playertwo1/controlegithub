@@ -1,6 +1,8 @@
 package com.playertwo.controlegithub
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +24,24 @@ class AndroidMatrixAndLayoutsUiTest {
         } catch (_: Exception) {}
     }
 
+    /**
+     * Gira e só volta quando a Activity recriada estiver no ar. Consultar o Compose durante a
+     * recriação encontra a tela antiga e, às vezes, deixa o teste travado.
+     */
+    private fun rotate(requested: Int, expected: Int) {
+        val before = compose.activity
+        compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        var recreated = false
+        while (!recreated) {
+            check(SystemClock.uptimeMillis() < deadline) { "A Activity não foi recriada após girar" }
+            SystemClock.sleep(100)
+            compose.activityRule.scenario.onActivity {
+                recreated = it !== before && it.resources.configuration.orientation == expected
+            }
+        }
+    }
+
     @Test
     fun testScreenRotationPreservesNavigationAndDock() {
         // Start exploring demo mode
@@ -34,11 +54,7 @@ class AndroidMatrixAndLayoutsUiTest {
         compose.onNodeWithText("Repos").assertIsSelected()
 
         // Rotate to Landscape
-        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Seus repositórios")
-                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
-        }
+        rotate(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         compose.onNodeWithText("Seus repositórios").assertIsDisplayed()
         compose.onNodeWithText("Repos").assertIsSelected()
 
@@ -48,11 +64,7 @@ class AndroidMatrixAndLayoutsUiTest {
         compose.onNodeWithText("Avisos").assertIsSelected()
 
         // Rotate back to Portrait
-        compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Notificações")
-                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
-        }
+        rotate(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         compose.onNodeWithText("Notificações").assertIsDisplayed()
         compose.onNodeWithText("Avisos").assertIsSelected()
     }
