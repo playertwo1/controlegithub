@@ -232,19 +232,12 @@ internal fun GitHubReleasesScreen(
     val latestId = remember(releases) { latestReleaseId(releases) }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        AccessibleScreenHeader(
+            title = selected?.title ?: "Releases",
+            onBack = closeSelectedOrBack,
+            titleFontSize = 22.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            IconButton(onClick = closeSelectedOrBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
-            }
-            Text(
-                selected?.title ?: "Releases",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
             if (selected == null) {
                 IconButton(onClick = { refreshVersion++ }, enabled = !loading) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar releases")
@@ -265,18 +258,11 @@ internal fun GitHubReleasesScreen(
             item { Text(repository.fullName, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             targetFallbackMessage?.let { fallback ->
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth().testTag("release-target-fallback")
-                    ) {
-                        Text(
-                            fallback,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp),
-                            fontSize = 13.sp
-                        )
-                    }
+                    AccessibleStatusBanner(
+                        text = fallback,
+                        isError = true,
+                        modifier = Modifier.testTag("release-target-fallback")
+                    )
                 }
             }
             (result as? GitHubPageResult.Loaded)?.takeIf { it.isOfflineCache }?.let { page ->
@@ -297,13 +283,19 @@ internal fun GitHubReleasesScreen(
                     }
                 }
                 is GitHubPageResult.Failed -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(page.error?.userMessage ?: page.message, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { refreshVersion++ }, enabled = !loading) { Text("Tentar novamente") }
-                    }
+                    GitHubErrorBanner(
+                        message = page.error?.userMessage ?: page.message,
+                        retryEnabled = !loading,
+                        onRetry = { refreshVersion++ }
+                    )
                 }
                 is GitHubPageResult.RateLimited -> item {
-                    Text("Limite de requisições do GitHub atingido. Tente mais tarde.", color = MaterialTheme.colorScheme.error)
+                    GitHubErrorBanner(
+                        message = GitHubHttpError.RATE_LIMITED.userMessage,
+                        retryAtEpochMillis = page.retryAtEpochMillis,
+                        retryEnabled = !loading,
+                        onRetry = { refreshVersion++ }
+                    )
                 }
                 is GitHubPageResult.Loaded -> if (page.items.isEmpty()) item {
                     Text("Nenhuma release publicada neste repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -313,6 +305,7 @@ internal fun GitHubReleasesScreen(
                 ReleaseCard(release, isLatest = release.id == latestId) {
                     selected = release
                     selectedReleaseId = release.id
+                    targetConsumed = true
                 }
             }
             if ((result as? GitHubPageResult.Loaded)?.hasNext == true) item {
@@ -326,29 +319,29 @@ internal fun GitHubReleasesScreen(
 
 @Composable
 private fun ReleaseCard(release: GitHubRelease, isLatest: Boolean, onClick: () -> Unit) {
-    Surface(
+    AccessibleClickableCard(
+        onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(release.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(releaseBadges(release, isLatest), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                listOfNotNull(release.publishedAt?.let(::formatReleaseTime), release.author?.let { "por $it" }).joinToString(" · "),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
-            val apks = release.apkAssets.size
-            Text(
-                when (apks) {
-                    0 -> "${release.assets.size} arquivo(s), nenhum APK"
-                    1 -> "1 APK disponível"
-                    else -> "$apks APKs disponíveis"
-                },
-                fontSize = 13.sp
-            )
-        }
+        Text(release.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(releaseBadges(release, isLatest), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            listOfNotNull(release.publishedAt?.let(::formatReleaseTime), release.author?.let { "por $it" }).joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp
+        )
+        val apks = release.apkAssets.size
+        Text(
+            when (apks) {
+                0 -> "${release.assets.size} arquivo(s), nenhum APK"
+                1 -> "1 APK disponível"
+                else -> "$apks APKs disponíveis"
+            },
+            fontSize = 13.sp
+        )
     }
 }
 
@@ -487,13 +480,19 @@ private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, 
             }
         }
         if (openError) item {
-            Text("Nenhum aplicativo disponível para abrir o link.", color = MaterialTheme.colorScheme.error)
+            AccessibleStatusBanner(
+                text = "Nenhum aplicativo disponível para abrir o link.",
+                isError = true
+            )
         }
         if (notificationWarning) item {
-            Text("Notificações desativadas. O estado do download continua disponível nesta tela.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AccessibleStatusBanner(
+                text = "Notificações desativadas. O estado do download continua disponível nesta tela.",
+                isError = false
+            )
         }
-        operationError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-        item { Text("Arquivos", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+        operationError?.let { message -> item { AccessibleStatusBanner(text = message, isError = true) } }
+        item { AccessibleSectionHeading("Arquivos") }
         if (sortedAssets.isEmpty()) item {
             Text("Esta release não tem arquivos anexados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -529,7 +528,12 @@ private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, 
                                     Button(onClick = { install(info) }) { Text("Instalar") }
                                 }
                                 WorkInfo.State.FAILED -> {
-                                    Text(downloadFailureLabel(info), fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                                    Text(
+                                        downloadFailureLabel(info),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.politeLiveRegion()
+                                    )
                                     if (info.outputData.getString(ReleaseDownloadKeys.ERROR) != "hash_mismatch") {
                                         Button(onClick = { requestDownload(asset) }) { Text("Tentar novamente") }
                                     }
@@ -545,7 +549,7 @@ private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, 
                 }
             }
         }
-        item { Text("Notas", fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+        item { AccessibleSectionHeading("Notas") }
         item {
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                 Text(

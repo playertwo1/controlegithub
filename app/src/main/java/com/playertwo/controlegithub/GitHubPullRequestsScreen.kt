@@ -266,11 +266,12 @@ internal fun GitHubPullRequestsScreen(
                 }
                 item(key = "pull-requests-error") {
                     errorMessage?.let { message ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(message, color = MaterialTheme.colorScheme.error)
-                            retryAt?.let { Text("Disponível após ${java.time.Instant.ofEpochMilli(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading) { Text("Tentar novamente") }
-                        }
+                        GitHubErrorBanner(
+                            message = message,
+                            retryAtEpochMillis = retryAt,
+                            retryEnabled = !loading,
+                            onRetry = { scope.launch { loadNextPage() } }
+                        )
                     }
                 }
                 item(key = "pull-requests-empty") {
@@ -296,18 +297,23 @@ internal fun GitHubPullRequestsScreen(
 
 @Composable
 private fun PullRequestCard(pullRequest: GitHubPullRequest, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Text("${pullRequest.repository} · #${pullRequest.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Text(
-                "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-            if (pullRequest.labels.isNotEmpty()) {
-                Text(pullRequest.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
-            }
+    AccessibleClickableCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text("${pullRequest.repository} · #${pullRequest.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        Text(
+            "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+        if (pullRequest.labels.isNotEmpty()) {
+            Text(pullRequest.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
         }
     }
 }
@@ -555,30 +561,37 @@ internal fun GitHubPullRequestDetailScreen(
                 Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             is GitHubPullRequestDetailResult.Failed -> item(key = "pr_failed") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(current.error.userMessage, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail) { Text("Tentar novamente") }
-                }
+                AccessibleErrorBanner(
+                    message = current.error.userMessage,
+                    retryEnabled = !loadingDetail,
+                    onRetry = { refreshVersion++; detail = null }
+                )
             }
             is GitHubPullRequestDetailResult.Loaded -> {
                 val value = current.detail
                 item(key = "pr_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(value.title, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            value.title,
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.accessibleHeading()
+                        )
                         Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
                         Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
-                        Text("Origem", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Origem")
                         Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Destino", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Destino")
                         Text("${value.baseRepository}:${value.baseBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Descrição", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Descrição")
                         GitHubMarkdownContent(value.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
                     }
                 }
                 item(key = "pr_files_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Arquivos alterados · ${files.size}", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Arquivos alterados · ${files.size}")
                         if (!filesLoaded && loadingFiles) LoadingPullRequests("Carregando arquivos…")
                         if (filesLoaded && files.isEmpty() && filesError == null) Text("Este pull request não informa arquivos alterados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -607,7 +620,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_checks_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Checks do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Checks do commit")
                         if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando checks…")
                         if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -632,7 +645,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_statuses_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Statuses do commit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Statuses do commit")
                         combinedStatus?.takeIf { statuses.isNotEmpty() || checks.isNotEmpty() }?.let {
                             Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -660,7 +673,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_comments_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Comentários", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Comentários")
                         if (!commentsLoaded && loadingComments) LoadingPullRequests("Carregando comentários…")
                         if (commentsLoaded && comments.isEmpty() && commentsError == null) Text("Esta pull request ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -683,22 +696,16 @@ internal fun GitHubPullRequestDetailScreen(
 
                 if (isOffline) {
                     item(key = "pr_comment_editor") {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth().testTag("pr_comment_offline_banner")
-                        ) {
-                            Text(
-                                text = "Modo offline: Conexão necessária para comentar em pull requests.",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = "Modo offline: Conexão necessária para comentar em pull requests.",
+                            isError = true,
+                            modifier = Modifier.testTag("pr_comment_offline_banner")
+                        )
                     }
                 } else {
                     item(key = "pr_comment_editor") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Novo comentário", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            AccessibleSectionHeading("Novo comentário", fontSize = 18.sp)
                             MarkdownEditor(
                                 value = newCommentText,
                                 onValueChange = {
@@ -720,17 +727,11 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                     if (commentError != null) {
                         item(key = "pr_comment_error") {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = commentError.orEmpty(),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(14.dp).testTag("pr_comment_error")
-                                )
-                            }
+                            AccessibleStatusBanner(
+                                text = commentError.orEmpty(),
+                                isError = true,
+                                modifier = Modifier.testTag("pr_comment_error")
+                            )
                         }
                     }
                     item(key = "pr_comment_submit") {
@@ -810,7 +811,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_reviews_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Reviews", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Reviews")
                         if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando reviews…")
                         if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -839,25 +840,18 @@ internal fun GitHubPullRequestDetailScreen(
                         }
                     }
                     if (isOffline) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth().testTag("pr_review_offline_banner")
-                        ) {
-                            Text(
-                                text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
+                        AccessibleStatusBanner(
+                            text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
+                            isError = true,
+                            modifier = Modifier.testTag("pr_review_offline_banner")
+                        )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Nova revisão", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            AccessibleSectionHeading("Nova revisão", fontSize = 18.sp)
                             if (isAuthor) {
-                                Text(
+                                AccessibleStatusBanner(
                                     text = "Você é o autor deste pull request. O GitHub permite apenas pareceres de comentário para o próprio autor.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
+                                    isError = false,
                                     modifier = Modifier.testTag("pr_review_author_warning")
                                 )
                             }
@@ -905,17 +899,11 @@ internal fun GitHubPullRequestDetailScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
                             )
                             if (reviewError != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = reviewError.orEmpty(),
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(14.dp).testTag("pr_review_error")
-                                    )
-                                }
+                                AccessibleStatusBanner(
+                                    text = reviewError.orEmpty(),
+                                    isError = true,
+                                    modifier = Modifier.testTag("pr_review_error")
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1131,10 +1119,12 @@ private const val MAX_VISIBLE_PATCH_LENGTH = 20_000
 
 @Composable
 private fun PullRequestLoadError(message: String, loading: Boolean, retryTestTag: String? = null, onRetry: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(message, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onRetry, enabled = !loading, modifier = retryTestTag?.let(Modifier::testTag) ?: Modifier) { Text("Tentar novamente") }
-    }
+    AccessibleErrorBanner(
+        message = message,
+        retryEnabled = !loading,
+        retryTestTag = retryTestTag,
+        onRetry = onRetry
+    )
 }
 
 @Composable

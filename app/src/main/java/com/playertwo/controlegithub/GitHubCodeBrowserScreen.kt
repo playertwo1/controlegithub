@@ -73,8 +73,19 @@ internal fun GitHubCodeBrowserScreen(
     val context = LocalContext.current
     val activeRef = ref
 
+    fun navigateToPath(target: String) {
+        if (target != path) {
+            listing = null
+            error = null
+            if (!isOffline && !activeRef.isNullOrBlank()) {
+                loading = true
+            }
+            path = target
+        }
+    }
+
     BackHandler {
-        if (path.isNotEmpty()) path = parentCodePath(path) else onBack()
+        if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
     }
     LaunchedEffect(owner, name, accessToken, isOffline) {
         if (isOffline || defaultBranch.isNullOrBlank()) return@LaunchedEffect
@@ -109,35 +120,48 @@ internal fun GitHubCodeBrowserScreen(
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (path.isNotEmpty()) path = parentCodePath(path) else onBack() }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar")
-            }
-            Text("Código", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { choosingRef = true }, enabled = activeRef != null, modifier = Modifier.testTag("code_ref_button")) {
+        AccessibleScreenHeader(
+            title = "Código",
+            titleStyle = MaterialTheme.typography.titleLarge,
+            onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() }
+        ) {
+            TextButton(
+                onClick = { choosingRef = true },
+                enabled = activeRef != null,
+                modifier = Modifier.minTouchTargetHeight().testTag("code_ref_button")
+            ) {
                 Text(activeRef ?: "Sem ref")
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { path = "" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(name) }
-            path.split('/').filter(String::isNotEmpty).forEachIndexed { index, segment ->
-                val target = path.split('/').filter(String::isNotEmpty).take(index + 1).joinToString("/")
-                TextButton(onClick = { path = target }, modifier = Modifier.heightIn(min = 48.dp)) { Text(segment) }
+        val pathSegments = path.split('/').filter(String::isNotEmpty)
+        AccessibleBreadcrumbBar(
+            segments = buildList {
+                add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
+                pathSegments.forEachIndexed { index, segment ->
+                    val target = pathSegments.take(index + 1).joinToString("/")
+                    add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
+                }
             }
-        }
+        )
         when {
-            isOffline -> Text("Modo offline: conexão necessária para ler o código.", color = MaterialTheme.colorScheme.error)
-            activeRef.isNullOrBlank() -> Text("Branch padrão indisponível.", color = MaterialTheme.colorScheme.error)
+            isOffline -> AccessibleStatusBanner(
+                text = "Modo offline: conexão necessária para ler o código.",
+                isError = true
+            )
+            activeRef.isNullOrBlank() -> AccessibleStatusBanner(
+                text = "Branch padrão indisponível.",
+                isError = true
+            )
             loading && listing == null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator()
                 Text("Carregando código…")
             }
-            error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { retry++ }) { Text("Tentar novamente") }
-            }
+            error != null -> AccessibleErrorBanner(
+                message = error.orEmpty(),
+                onRetry = { retry++ }
+            )
             listing is CodeListing.Directory -> DirectoryList(listing as CodeListing.Directory) { entry ->
-                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) path = entry.path
+                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
             }
             listing is CodeListing.File -> FileBody(
                 (listing as CodeListing.File).body,
@@ -226,15 +250,20 @@ private fun FileBody(body: CodeFileBody, onOpenLink: (String) -> Unit) {
             GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
         } else {
             val lines = remember(body.text) { body.text.lines() }
+            val horizontalScrollState = rememberScrollState()
             val keyword = MaterialTheme.colorScheme.primary
             val string = MaterialTheme.colorScheme.tertiary
             val comment = MaterialTheme.colorScheme.onSurfaceVariant
-            LazyColumn {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(horizontalScrollState)
+            ) {
                 items(lines.size) { index ->
                     val line = lines[index]
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    Row {
                         Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace)
+                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
                     }
                 }
             }
