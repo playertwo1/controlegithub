@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -140,10 +139,10 @@ internal fun GitHubRepositoryWorkScreen(
     var pullsError by remember(pullsPager) { mutableStateOf<String?>(null) }
     var pullsRetryAt by remember(pullsPager) { mutableStateOf<Long?>(null) }
 
-    var selectedIssue by remember(repository.id, session.accessToken) {
+    var selectedIssue by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
         mutableStateOf<GitHubIssue?>(null)
     }
-    var selectedPullRequest by remember(repository.id, session.accessToken) {
+    var selectedPullRequest by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubPullRequestSaver) {
         mutableStateOf<GitHubPullRequest?>(null)
     }
 
@@ -378,9 +377,9 @@ internal fun GitHubRepositoryWorkScreen(
 
         if (activeError != null) {
             item(key = "repo-work-error") {
-                AccessibleErrorBanner(
+                GitHubErrorBanner(
                     message = activeError,
-                    detail = activeRetryAt?.let { "Disponível após ${Instant.ofEpochMilli(it)}" },
+                    retryAtEpochMillis = activeRetryAt,
                     retryEnabled = !activeLoading,
                     onRetry = {
                         scope.launch {

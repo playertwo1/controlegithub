@@ -256,8 +256,13 @@ internal fun GitHubIssuesScreen(
             loading = loading,
             isOfflineCache = isOfflineCache,
             cachedAtMillis = cachedAtMillis,
+            errorMessage = errorMessage,
+            retryAt = retryAt,
+            hasNext = hasNext,
             kanbanMapping = kanbanMapping,
             onRefresh = { refreshVersion++ },
+            onRetry = { scope.launch { loadNextPage() } },
+            onLoadMore = { scope.launch { loadNextPage() } },
             onAppearance = onAppearance,
             onShowPullRequests = onShowPullRequests,
             onSwitchToList = { viewMode = WorkIssueViewMode.LIST },
@@ -381,9 +386,9 @@ internal fun GitHubIssuesScreen(
                 }
                 item(key = "issues-error") {
                     if (errorMessage != null) {
-                        AccessibleErrorBanner(
+                        GitHubErrorBanner(
                             message = errorMessage!!,
-                            detail = retryAt?.let { "Disponível após ${java.time.Instant.ofEpochMilli(it)}" },
+                            retryAtEpochMillis = retryAt,
                             retryEnabled = !loading,
                             onRetry = { scope.launch { loadNextPage() } }
                         )
@@ -421,8 +426,13 @@ private fun GitHubIssuesKanbanView(
     loading: Boolean,
     isOfflineCache: Boolean,
     cachedAtMillis: Long?,
+    errorMessage: String?,
+    retryAt: Long?,
+    hasNext: Boolean,
     kanbanMapping: Map<String, KanbanColumn>,
     onRefresh: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     onAppearance: () -> Unit,
     onShowPullRequests: () -> Unit,
     onSwitchToList: () -> Unit,
@@ -524,27 +534,56 @@ private fun GitHubIssuesKanbanView(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            KanbanColumn.entries.forEach { col ->
-                val columnIssues = issues.filter { issue ->
-                    resolveKanbanColumn(issue, kanbanMapping) == col
+        if (errorMessage != null) {
+            GitHubErrorBanner(
+                message = errorMessage,
+                retryAtEpochMillis = retryAt,
+                retryEnabled = !loading,
+                onRetry = onRetry,
+                modifier = Modifier.testTag("kanban_error_banner")
+            )
+        }
+
+        if (errorMessage == null || issues.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                KanbanColumn.entries.forEach { col ->
+                    val columnIssues = issues.filter { issue ->
+                        resolveKanbanColumn(issue, kanbanMapping) == col
+                    }
+                    KanbanColumnCard(
+                        column = col,
+                        issues = columnIssues,
+                        showEmptyState = errorMessage == null && !loading,
+                        onOpenIssue = onOpenIssue,
+                        onMoveIssue = onMoveIssue,
+                        modifier = Modifier
+                            .width(280.dp)
+                            .fillMaxHeight()
+                            .testTag("kanban_column_${col.name.lowercase(Locale.ROOT)}")
+                    )
                 }
-                KanbanColumnCard(
-                    column = col,
-                    issues = columnIssues,
-                    onOpenIssue = onOpenIssue,
-                    onMoveIssue = onMoveIssue,
-                    modifier = Modifier
-                        .width(280.dp)
-                        .fillMaxHeight()
-                        .testTag("kanban_column_${col.name.lowercase(Locale.ROOT)}")
-                )
+            }
+        }
+
+        if (hasNext && errorMessage == null) {
+            TextButton(
+                onClick = onLoadMore,
+                enabled = !loading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("kanban_load_more_button")
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Carregar mais issues")
+                }
             }
         }
     }
@@ -554,6 +593,7 @@ private fun GitHubIssuesKanbanView(
 private fun KanbanColumnCard(
     column: KanbanColumn,
     issues: List<GitHubIssue>,
+    showEmptyState: Boolean,
     onOpenIssue: (GitHubIssue) -> Unit,
     onMoveIssue: (GitHubIssue) -> Unit,
     modifier: Modifier = Modifier
@@ -597,17 +637,19 @@ private fun KanbanColumnCard(
             }
 
             if (issues.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Nenhuma issue",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
+                if (showEmptyState) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Nenhuma issue",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             } else {
                 LazyColumn(

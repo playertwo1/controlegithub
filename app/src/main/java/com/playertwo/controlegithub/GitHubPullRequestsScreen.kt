@@ -266,9 +266,9 @@ internal fun GitHubPullRequestsScreen(
                 }
                 item(key = "pull-requests-error") {
                     errorMessage?.let { message ->
-                        AccessibleErrorBanner(
+                        GitHubErrorBanner(
                             message = message,
-                            detail = retryAt?.let { "Disponível após ${java.time.Instant.ofEpochMilli(it)}" },
+                            retryAtEpochMillis = retryAt,
                             retryEnabled = !loading,
                             onRetry = { scope.launch { loadNextPage() } }
                         )

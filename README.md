@@ -40,11 +40,11 @@ As imagens abaixo mostram a interface em **modo de demonstração com dados fict
 
 | Entrada | Painel de demonstração | Repositórios |
 |---|---|---|
-| ![Tela de entrada do ControleGitHub](docs/screens/01-welcome.png) | ![Painel com dados fictícios de demonstração](docs/screens/02-dashboard.png) | ![Lista de repositórios em demonstração](docs/screens/03-repositories.png) |
+| ![Tela de entrada do ControleGitHub](docs/screens/01-welcome.webp) | ![Painel com dados fictícios de demonstração](docs/screens/02-dashboard.webp) | ![Lista de repositórios em demonstração](docs/screens/03-repositories.webp) |
 
 | Detalhe | Issues e pull requests | Notificações |
 |---|---|---|
-| ![Detalhe de repositório em demonstração](docs/screens/04-detail.png) | ![Tela de trabalho e demandas em demonstração](docs/screens/05-work.png) | ![Notificações em demonstração](docs/screens/06-notifications.png) |
+| ![Detalhe de repositório em demonstração](docs/screens/04-detail.webp) | ![Tela de trabalho e demandas em demonstração](docs/screens/05-work.webp) | ![Notificações em demonstração](docs/screens/06-notifications.webp) |
 
 ## Privacidade e armazenamento
 

@@ -1,5 +1,12 @@
 # Estado do projeto
 
+## Não publicado — Compose BOM 2026.06.01 e R8 (PR #13)
+
+- APK release com chave de teste local: `12.866.779` → `2.095.731` bytes. Sem mudança de `versionName`, `versionCode`, `compileSdk`, AGP, Gradle ou Kotlin. Nenhuma release publicada.
+- `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `assembleRelease` e `lintRelease`: **PASS**. APK com R8 em emulador API 36: atualiza por cima da versão sem R8 mantendo o tema, abre, navega nas abas em demonstração e pede o código de autorização do GitHub sem erro no app.
+- Com conta conectada (listas, `PATCH`, sincronização, download), chave de produção e aparelho físico: **NOT_RUN**.
+- Na próxima release, atualizar o SHA-256 fixado em `ReleaseEndToEndAcceptanceTest`.
+
 ## Release v2.9.0 — PR #7 (2026-12-05)
 
 - **Abrir no navegador** leva à página do repositório visitado no GitHub, sem repassar o token do app. O botão independe do carregamento de detalhes.
@@ -270,7 +277,7 @@ Checkpoint **C18.2** (*Release assinada e atualização* — Configuração segu
 - **Preservação de Dados em Atualização (RELEASE-UPGRADE-PRESERVES-DATA):**
   - Instalação e atualização do APK de release (`app-release.apk`, 11,9 MB) executadas no emulador Pixel 9 (API 37) via `adb install -r` com retorno `Success`.
   - Verificação de runtime via `dumpsys package` confirmando `versionCode=100`, `versionName=1.0.0` e assinatura v2 ativa.
-  - Preservação do sandbox do Android sem reset ou corrupção de credenciais, cache SQLite ou preferências DataStore, com captura de tela registrada em `docs/evidence/images/M4-release-upgrade.png`.
+  - Preservação do sandbox do Android sem reset ou corrupção de credenciais, cache SQLite ou preferências DataStore, com captura de tela registrada em `docs/evidence/images/M4-release-upgrade.webp`.
 - **Documentação do Canal de Distribuição (RELEASE-DISTRIBUTION-CHANNEL):**
   - Elaboração de `docs/RELEASE.md` contendo guia completo de compilação reproduzível (`assembleRelease`), instruções de conferência de hash SHA-256 no Windows e Linux/macOS, canal oficial de entrega (GitHub Releases: `playertwo1/controlegithub/releases`) e procedimentos de atualização para o usuário.
   - Checksum oficial SHA-256 do binário de release: `3DDEA18E2B37F20036091C351BE10BA7178D5ABA05EE7828379F2B13FA74841F`.

@@ -283,16 +283,18 @@ internal fun GitHubReleasesScreen(
                     }
                 }
                 is GitHubPageResult.Failed -> item {
-                    AccessibleErrorBanner(
+                    GitHubErrorBanner(
                         message = page.error?.userMessage ?: page.message,
                         retryEnabled = !loading,
                         onRetry = { refreshVersion++ }
                     )
                 }
                 is GitHubPageResult.RateLimited -> item {
-                    AccessibleStatusBanner(
-                        text = "Limite de requisições do GitHub atingido. Tente mais tarde.",
-                        isError = true
+                    GitHubErrorBanner(
+                        message = GitHubHttpError.RATE_LIMITED.userMessage,
+                        retryAtEpochMillis = page.retryAtEpochMillis,
+                        retryEnabled = !loading,
+                        onRetry = { refreshVersion++ }
                     )
                 }
                 is GitHubPageResult.Loaded -> if (page.items.isEmpty()) item {
@@ -303,6 +305,7 @@ internal fun GitHubReleasesScreen(
                 ReleaseCard(release, isLatest = release.id == latestId) {
                     selected = release
                     selectedReleaseId = release.id
+                    targetConsumed = true
                 }
             }
             if ((result as? GitHubPageResult.Loaded)?.hasNext == true) item {

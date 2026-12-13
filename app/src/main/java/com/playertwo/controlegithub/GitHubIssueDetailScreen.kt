@@ -141,16 +141,19 @@ internal fun GitHubIssueDetailScreen(
         }
     }
 
-    BackHandler(enabled = isActive, onBack = {
-        if (commentSubmitting || editSubmitting || stateChanging) return@BackHandler
-        if (editingIssue) {
-            editingIssue = false
-            editError = null
-            editTitleError = null
-        } else {
-            onBack()
+    val handleBack: () -> Unit = {
+        if (!commentSubmitting && !editSubmitting && !stateChanging) {
+            if (editingIssue) {
+                editingIssue = false
+                editError = null
+                editTitleError = null
+            } else {
+                onBack()
+            }
         }
-    })
+    }
+
+    BackHandler(enabled = isActive, onBack = handleBack)
     LaunchedEffect(loader, issue.identity, refreshVersion) {
         loadingDetail = true
         detail = withContext(Dispatchers.IO) { loader.load(issue) }
@@ -171,7 +174,7 @@ internal fun GitHubIssueDetailScreen(
         modifier = modifier
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !commentSubmitting && !editSubmitting && !stateChanging) {
+            IconButton(onClick = handleBack, enabled = !commentSubmitting && !editSubmitting && !stateChanging) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar às issues")
             }
             Spacer(Modifier.weight(1f))

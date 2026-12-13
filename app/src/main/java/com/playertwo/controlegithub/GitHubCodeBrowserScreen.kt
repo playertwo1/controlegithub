@@ -73,8 +73,19 @@ internal fun GitHubCodeBrowserScreen(
     val context = LocalContext.current
     val activeRef = ref
 
+    fun navigateToPath(target: String) {
+        if (target != path) {
+            listing = null
+            error = null
+            if (!isOffline && !activeRef.isNullOrBlank()) {
+                loading = true
+            }
+            path = target
+        }
+    }
+
     BackHandler {
-        if (path.isNotEmpty()) path = parentCodePath(path) else onBack()
+        if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
     }
     LaunchedEffect(owner, name, accessToken, isOffline) {
         if (isOffline || defaultBranch.isNullOrBlank()) return@LaunchedEffect
@@ -112,7 +123,7 @@ internal fun GitHubCodeBrowserScreen(
         AccessibleScreenHeader(
             title = "Código",
             titleStyle = MaterialTheme.typography.titleLarge,
-            onBack = { if (path.isNotEmpty()) path = parentCodePath(path) else onBack() }
+            onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() }
         ) {
             TextButton(
                 onClick = { choosingRef = true },
@@ -125,10 +136,10 @@ internal fun GitHubCodeBrowserScreen(
         val pathSegments = path.split('/').filter(String::isNotEmpty)
         AccessibleBreadcrumbBar(
             segments = buildList {
-                add(BreadcrumbSegment(label = name, onClick = { path = "" }, testTag = "code_breadcrumb_root"))
+                add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
                 pathSegments.forEachIndexed { index, segment ->
                     val target = pathSegments.take(index + 1).joinToString("/")
-                    add(BreadcrumbSegment(label = segment, onClick = { path = target }, testTag = "code_breadcrumb_$index"))
+                    add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
                 }
             }
         )
@@ -150,7 +161,7 @@ internal fun GitHubCodeBrowserScreen(
                 onRetry = { retry++ }
             )
             listing is CodeListing.Directory -> DirectoryList(listing as CodeListing.Directory) { entry ->
-                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) path = entry.path
+                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
             }
             listing is CodeListing.File -> FileBody(
                 (listing as CodeListing.File).body,
@@ -239,15 +250,20 @@ private fun FileBody(body: CodeFileBody, onOpenLink: (String) -> Unit) {
             GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
         } else {
             val lines = remember(body.text) { body.text.lines() }
+            val horizontalScrollState = rememberScrollState()
             val keyword = MaterialTheme.colorScheme.primary
             val string = MaterialTheme.colorScheme.tertiary
             val comment = MaterialTheme.colorScheme.onSurfaceVariant
-            LazyColumn {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(horizontalScrollState)
+            ) {
                 items(lines.size) { index ->
                     val line = lines[index]
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    Row {
                         Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace)
+                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
                     }
                 }
             }
