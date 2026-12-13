@@ -179,9 +179,9 @@ class NavigationStateAndSafeguardsUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("src").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("code_entry_src").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("src").performClick()
+            compose.onNodeWithTag("code_entry_src").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Main.kt").fetchSemanticsNodes().isNotEmpty()
             }
@@ -288,7 +288,7 @@ class NavigationStateAndSafeguardsUiTest {
                     val body = when {
                         firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> "[]"
                         firstLine.startsWith("GET /repos/owner/repo/issues/42") ->
-                            """{"number":42,"title":"Issue de teste","state":"open","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
+                            """{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
                         firstLine.startsWith("GET /user/repos") ->
                             """[{"id":1,"name":"repo","full_name":"owner/repo","owner":{"login":"owner"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0}]"""
                         firstLine.startsWith("GET /user") ->
