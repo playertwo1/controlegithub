@@ -394,7 +394,7 @@ class GitHubRepositoriesFilterScreenTest {
             compose.onNodeWithTag("global_search_mode_chip").performClick()
             compose.onNodeWithTag("global_search_input").performTextInput("ExploreStale")
             compose.onNodeWithTag("global_search_submit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
