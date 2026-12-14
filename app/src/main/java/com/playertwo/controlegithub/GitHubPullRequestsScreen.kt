@@ -695,7 +695,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
 
                 if (isOffline) {
-                    item(key = "pr_comment_editor") {
+                    item(key = "pr_comment_offline") {
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para comentar em pull requests.",
                             isError = true,

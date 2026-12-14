@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -31,10 +32,16 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
@@ -234,6 +241,23 @@ internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStor
         stringSetPreferencesKey("mdraft_index_${account.lowercase(Locale.ROOT)}")
 }
 
+internal class MarkdownDraftWriter {
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    fun persist(scope: CoroutineScope, store: MarkdownDraftStore, key: String, text: String): Job {
+        val mutex = locks.computeIfAbsent(key) { Mutex() }
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (text.isEmpty()) store.delete(key) else store.save(key, text)
+                }
+            }
+        }
+    }
+}
+
+private val markdownDraftWriter = MarkdownDraftWriter()
+
 @Composable
 internal fun rememberMentionLogins(
     client: GitHubHttpClient,
@@ -286,24 +310,24 @@ internal fun MarkdownEditor(
 ) {
     val store = LocalMarkdownDraftStore.current
     val scope = rememberCoroutineScope()
-    var writing by remember(draftKey) { mutableStateOf(true) }
-    var field by remember(draftKey) { mutableStateOf(TextFieldValue(value)) }
-    var restored by remember(draftKey) { mutableStateOf(store == null || draftKey == null) }
-    var userEdited by remember(draftKey) { mutableStateOf(false) }
-    var persistJob by remember(draftKey) { mutableStateOf<Job?>(null) }
+    var writing by rememberSaveable(draftKey) { mutableStateOf(true) }
+    var field by rememberSaveable(draftKey, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value)) }
+    var restored by rememberSaveable(draftKey) { mutableStateOf(store == null || draftKey == null) }
+    var userEdited by rememberSaveable(draftKey) { mutableStateOf(false) }
 
     fun persist(text: String) {
         if (store == null || draftKey == null) return
-        persistJob?.cancel()
-        persistJob = scope.launch {
-            if (text.isEmpty()) store.delete(draftKey) else store.save(draftKey, text)
-        }
+        markdownDraftWriter.persist(scope, store, draftKey, text)
     }
 
     LaunchedEffect(draftKey) {
-        if (store != null && draftKey != null && !userEdited) {
+        if (restored || userEdited) {
+            restored = true
+            return@LaunchedEffect
+        }
+        if (store != null && draftKey != null) {
             val saved = store.load(draftKey)
-            if (!saved.isNullOrEmpty()) {
+            if (!userEdited && !saved.isNullOrEmpty()) {
                 field = TextFieldValue(saved, TextRange(saved.length))
                 if (saved != value) onValueChange(saved)
             }
