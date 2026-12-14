@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.FilterChip
@@ -83,7 +82,7 @@ class AccessibilityComprehensiveUiTest {
                 val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
                 val icons = listOf(
                     Icons.Outlined.Home,
-                    Icons.Outlined.Folder,
+                    AppIcons.Folder,
                     Icons.Outlined.CheckCircle,
                     Icons.Outlined.Notifications
                 )

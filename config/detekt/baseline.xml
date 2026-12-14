@@ -1,0 +1,898 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:DailySummaryLoader.kt$DailySummaryLoader$cleanOwner == "." || cleanOwner == ".." || cleanName == "." || cleanName == ".."</ID>
+    <ID>ComplexCondition:GitHubActionJobLogs.kt$!uri.isAbsolute || !uri.scheme.equals("https", true) || uri.host.isNullOrBlank() || uri.userInfo != null || uri.fragment != null || uri.port !in setOf(-1, 443)</ID>
+    <ID>ComplexCondition:GitHubActionJobLogs.kt$host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".test")</ID>
+    <ID>ComplexCondition:GitHubActionJobLogs.kt$isAnyLocalAddress || isLoopbackAddress || isLinkLocalAddress || isSiteLocalAddress || isMulticastAddress</ID>
+    <ID>ComplexCondition:GitHubActionJobLogs.kt$lead == 0xe0 &amp;&amp; second &lt; 0xa0 || lead == 0xed &amp;&amp; second &gt;= 0xa0 || lead == 0xf0 &amp;&amp; second &lt; 0x90 || lead == 0xf4 &amp;&amp; second &gt; 0x8f</ID>
+    <ID>ComplexCondition:GitHubCache.kt$normalizedKey.contains("/login") || normalizedKey.contains("/oauth") || normalizedKey.contains("/device") || normalizedKey.contains("/authorizations") || normalizedKey.contains("/tokens")</ID>
+    <ID>ComplexCondition:GitHubCodeBrowser.kt$quote == '"' || quote == '\'' || (quote == '`' &amp;&amp; language == CodeLanguage.JAVASCRIPT)</ID>
+    <ID>ComplexCondition:GitHubHttpClient.kt$GitHubHttpClient$uri.userInfo != null || uri.query != null || uri.fragment != null || uri.path != "/"</ID>
+    <ID>ComplexCondition:GitHubIssueDetail.kt$parts.size != 2 || parts.any { it.isBlank() || it.any(Char::isWhitespace) } || currentIssue.number &lt;= 0</ID>
+    <ID>ComplexCondition:GitHubIssueDetail.kt$parts.size != 2 || parts.any { it.isBlank() || it.any(Char::isWhitespace) } || issueNumber &lt;= 0</ID>
+    <ID>ComplexCondition:GitHubIssueDetail.kt$uri.scheme != "https" || !uri.host.equals("github.com", true) || uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null || !uri.path.equals(expectedPath, true)</ID>
+    <ID>ComplexCondition:GitHubIssueDetailScreen.kt$loadingComments || (commentsLoaded &amp;&amp; !hasMoreComments &amp;&amp; commentsError == null)</ID>
+    <ID>ComplexCondition:GitHubIssues.kt$uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) || uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null || !uri.path.equals(expectedPath, ignoreCase = true)</ID>
+    <ID>ComplexCondition:GitHubIssuesScreen.kt$loading || (loaded &amp;&amp; !hasNext &amp;&amp; errorMessage == null)</ID>
+    <ID>ComplexCondition:GitHubMarkdown.kt$!context.owner.matches(Regex("[A-Za-z0-9_.-]{1,100}")) || !context.repository.matches(Regex("[A-Za-z0-9_.-]{1,100}")) || context.branch.isBlank() || context.branch.length &gt; 255 || context.branch.any(Char::isISOControl)</ID>
+    <ID>ComplexCondition:GitHubMarkdown.kt$!resolved.scheme.equals("https", true) || resolved.host != "raw.githubusercontent.com" || resolved.rawUserInfo != null || !resolved.rawPath.orEmpty().startsWith(repoPrefix)</ID>
+    <ID>ComplexCondition:GitHubMarkdown.kt$uri.rawAuthority != null || source.startsWith('/') || source.contains('\\') || uri.isOpaque</ID>
+    <ID>ComplexCondition:GitHubMarkdown.kt$uri.scheme.equals("https", true) &amp;&amp; uri.rawUserInfo == null &amp;&amp; uri.port in setOf(-1, 443) &amp;&amp; !uri.host.isNullOrBlank()</ID>
+    <ID>ComplexCondition:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$uri == null || !uri.isAbsolute || uri.isOpaque || !uri.scheme.equals("https", ignoreCase = true) || uri.rawUserInfo != null || uri.port !in setOf(-1, 443) || uri.host.isNullOrBlank()</ID>
+    <ID>ComplexCondition:GitHubNotifications.kt$uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) || uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null</ID>
+    <ID>ComplexCondition:GitHubNotificationsScreen.kt$loading || (loaded &amp;&amp; !hasNext &amp;&amp; errorMessage == null)</ID>
+    <ID>ComplexCondition:GitHubOAuthClient.kt$GitHubAccountProfile.Companion$number &lt; 0 || (value is Double &amp;&amp; value % 1.0 != 0.0) || (value is Float &amp;&amp; value % 1.0f != 0.0f)</ID>
+    <ID>ComplexCondition:GitHubOAuthClient.kt$GitHubUser.Companion$uri?.scheme != "https" || uri.host != "github.com" || uri.port != -1 || uri.userInfo != null || uri.path != "/$login" || uri.query != null || uri.fragment != null</ID>
+    <ID>ComplexCondition:GitHubPagination.kt$GitHubPaginator$failure.error == GitHubHttpError.NETWORK &amp;&amp; cacheStore != null &amp;&amp; accountLogin != null &amp;&amp; items.isEmpty()</ID>
+    <ID>ComplexCondition:GitHubPagination.kt$GitHubPaginator$response.error == GitHubHttpError.NETWORK &amp;&amp; cacheStore != null &amp;&amp; accountLogin != null &amp;&amp; items.isEmpty()</ID>
+    <ID>ComplexCondition:GitHubPullRequests.kt$parts.size != 2 || parts.any { it.isBlank() || it.any(Char::isWhitespace) } || pullNumber &lt;= 0</ID>
+    <ID>ComplexCondition:GitHubPullRequests.kt$repoParts.size != 2 || repoParts.any { it.isBlank() || it == "." || it == ".." || it.any(Char::isWhitespace) }</ID>
+    <ID>ComplexCondition:GitHubPullRequests.kt$segments.size != 3 || segments[0] != "repos" || segments[1].isBlank() || segments[2].isBlank() || segments.drop(1).any { it == "." || it == ".." || it.contains('/') || it.any(Char::isWhitespace) }</ID>
+    <ID>ComplexCondition:GitHubPullRequests.kt$uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) || uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null</ID>
+    <ID>ComplexCondition:GitHubPullRequests.kt$uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) || uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null || !uri.path.equals(expectedPath, ignoreCase = true)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loading || (loaded &amp;&amp; !hasNext &amp;&amp; errorMessage == null)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loadingChecks || (checksLoaded &amp;&amp; !hasMoreChecks &amp;&amp; checksError == null)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loadingComments || (commentsLoaded &amp;&amp; !hasMoreComments &amp;&amp; commentsError == null)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loadingFiles || (filesLoaded &amp;&amp; !hasMoreFiles &amp;&amp; filesError == null)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loadingReviews || (reviewsLoaded &amp;&amp; !hasMoreReviews &amp;&amp; reviewsError == null)</ID>
+    <ID>ComplexCondition:GitHubPullRequestsScreen.kt$loadingStatuses || (statusLoaded &amp;&amp; !hasMoreStatuses &amp;&amp; statusesError == null)</ID>
+    <ID>ComplexCondition:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$assetId &lt;= 0 || !assetName.endsWith(".apk", ignoreCase = true) || (Build.VERSION.SDK_INT &lt; 29 &amp;&amp; destinationUri == null)</ID>
+    <ID>ComplexCondition:GitHubReleasesScreen.kt$match == null &amp;&amp; selected == null &amp;&amp; page is GitHubPageResult.Loaded &amp;&amp; page.hasNext &amp;&amp; remainingPages &gt; 0</ID>
+    <ID>ComplexCondition:GitHubRepositories.kt$idValue &lt;= 0 || id.toDouble() != idValue.toDouble() || starsValue &lt; 0 || stars.toDouble() != starsValue.toDouble() || !fullName.equals("$owner/$name", ignoreCase = true)</ID>
+    <ID>ComplexCondition:GitHubRepositoryWorkScreen.kt$issuesLoading || (issuesLoaded &amp;&amp; !issuesHasNext &amp;&amp; issuesError == null)</ID>
+    <ID>ComplexCondition:GitHubRepositoryWorkScreen.kt$pullsLoading || (pullsLoaded &amp;&amp; !pullsHasNext &amp;&amp; pullsError == null)</ID>
+    <ID>ComplexCondition:GitHubSessionManager.kt$GitHubSessionManager$cachedLogin != null &amp;&amp; cachedUrl != null &amp;&amp; (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis &gt; now)</ID>
+    <ID>ComplexCondition:GitHubSessionManager.kt$GitHubSessionManager$cachedLogin != null &amp;&amp; cachedUrl != null &amp;&amp; (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis &gt; nowMillis())</ID>
+    <ID>ComplexCondition:MainActivity.kt$started &amp;&amp; !appearanceOpen &amp;&amp; markdownRouteStack.isEmpty() &amp;&amp; !keyboardOpen</ID>
+    <ID>ComplexCondition:NavigationStateSavers.kt$type != null &amp;&amp; owner != null &amp;&amp; repository != null &amp;&amp; number != null</ID>
+    <ID>CyclomaticComplexMethod:DailySummary.kt$internal fun buildDailySummary( notifications: List&lt;GitHubNotification&gt; = emptyList(), workflowRuns: List&lt;GitHubWorkflowRun&gt; = emptyList(), issues: List&lt;GitHubIssue&gt; = emptyList(), windowStart: Instant, windowEnd: Instant, zoneId: ZoneId = ZoneId.systemDefault(), isOfflineCache: Boolean = false, cachedAtMillis: Long? = null, hasPartialFailure: Boolean = false, notificationsStatus: DailySummarySourceStatus? = null, workflowsStatus: DailySummarySourceStatus? = null, issuesStatus: DailySummarySourceStatus? = null, monitoredCiRepositories: Int = 0, hasPartialCiCoverage: Boolean = false ): DailySummary</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogs.kt$GitHubActionJobLogsLoader$fun load(jobId: Long): GitHubActionJobLogsResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogs.kt$internal fun openPinnedLogSocket( uri: URI, addresses: List&lt;InetAddress&gt;, cancelled: AtomicBoolean, activeSocket: AtomicReference&lt;Socket?&gt;, connectRaw: (Socket, InetAddress, Int, Int) -&gt; Unit = { raw, address, port, timeout -&gt; raw.connect(InetSocketAddress(address, port), timeout) }, sslSocketFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory, peerAddressMatches: (Socket, InetAddress, Int) -&gt; Boolean = { raw, address, port -&gt; val remote = raw.remoteSocketAddress as? InetSocketAddress raw.isConnected &amp;&amp; remote?.port == port &amp;&amp; remote.address?.address?.contentEquals(address.address) == true } ): SSLSocket?</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogs.kt$internal fun readHttpBody(input: BufferedInputStream, headers: Map&lt;String, String&gt;, byteLimit: Int): ByteArray</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogs.kt$private fun InetAddress.isGloballyRoutable(): Boolean</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogs.kt$private fun incompleteUtf8SuffixLength(bytes: ByteArray): Int</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$@Test fun pinnedDownloaderCompletesVerifiedTlsAndParsesTheHttpLogResponse()</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionsScreen.kt$@Composable internal fun GitHubActionsScreen( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GitHubActionsScreen.kt$@Composable private fun &lt;T&gt; ActionsPagedList( modifier: Modifier, pager: GitHubPaginator&lt;T&gt;, itemKey: (T) -&gt; Any, emptyMessage: String, onLoadingChange: (Boolean) -&gt; Unit, onSessionExpired: () -&gt; Unit, item: @Composable (T) -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GitHubCodeBrowser.kt$internal fun highlightCode(line: String, language: CodeLanguage): List&lt;CodeToken&gt;</ID>
+    <ID>CyclomaticComplexMethod:GitHubCodeBrowserScreen.kt$@Composable internal fun GitHubCodeBrowserScreen( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, owner: String, name: String, defaultBranch: String?, isOffline: Boolean = false, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GitHubCreateIssueScreen.kt$@Composable internal fun GitHubCreateIssueScreen( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, repositoryFullName: String, accountLogin: String? = null, isOffline: Boolean = false, onIssueCreated: (GitHubIssue) -&gt; Unit, onCancel: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GitHubHomeScreen.kt$@Composable internal fun DailySummaryCard( summary: DailySummary, modifier: Modifier = Modifier, onRetry: (() -&gt; Unit)? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubHomeScreen.kt$@Composable internal fun GitHubHomeScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, sessionRestoring: Boolean, onOpenRepositories: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, providedSummary: DailySummary? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubHttpClient.kt$GitHubHttpCall$fun execute(): GitHubHttpResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubIssueDetail.kt$internal fun parseGitHubIssueDetail(json: String, expected: GitHubIssue): GitHubIssueDetail</ID>
+    <ID>CyclomaticComplexMethod:GitHubIssueDetailScreen.kt$@Composable internal fun GitHubIssueDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, issue: GitHubIssue, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>CyclomaticComplexMethod:GitHubIssues.kt$internal fun parseCreatedIssue(json: String, fallbackRepository: String): GitHubIssue</ID>
+    <ID>CyclomaticComplexMethod:GitHubIssues.kt$private fun JSONObject.toGitHubIssue(fallbackRepository: String? = null): GitHubIssue</ID>
+    <ID>CyclomaticComplexMethod:GitHubIssuesScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubIssuesScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowPullRequests: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, initialKanban: Boolean = false )</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdown.kt$internal fun classifyGitHubMarkdownLink(rawDestination: String): GitHubMarkdownLinkTarget?</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdown.kt$internal fun resolveGitHubMarkdownImage( rawSource: String, repository: GitHubMarkdownRepositoryImages? ): String?</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdown.kt$private fun parseGitHubPath(rawPath: String): GitHubMarkdownDestination?</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdownContent.kt$@Composable internal fun GitHubMarkdownContent( markdown: String, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(16.dp), repositoryImages: GitHubMarkdownRepositoryImages? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdownContent.kt$@Composable private fun MarkdownBlocks( node: Node, onOpenLink: (GitHubMarkdownLinkTarget, String?) -&gt; Unit, resolveImage: (String) -&gt; String? = { null } )</ID>
+    <ID>CyclomaticComplexMethod:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$fun load(url: String): MarkdownImageLoadResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubNotifications.kt$internal fun notificationDestination(item: GitHubNotification): GitHubNotificationDestination</ID>
+    <ID>CyclomaticComplexMethod:GitHubNotificationsScreen.kt$@Composable internal fun GitHubNotificationsScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, alertIntent: android.content.Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>CyclomaticComplexMethod:GitHubNotificationsScreen.kt$private fun notificationReasonLabel(reason: String): String</ID>
+    <ID>CyclomaticComplexMethod:GitHubPagination.kt$GitHubPaginator$@Synchronized fun loadNext(): GitHubPageResult&lt;T&gt;</ID>
+    <ID>CyclomaticComplexMethod:GitHubPullRequests.kt$internal fun parseGitHubPullRequestDetail( json: String, repository: String, expectedNumber: Int ): GitHubPullRequestDetail</ID>
+    <ID>CyclomaticComplexMethod:GitHubPullRequests.kt$private fun JSONObject.requiredRepositoryUrl(key: String): String</ID>
+    <ID>CyclomaticComplexMethod:GitHubPullRequests.kt$private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRequest</ID>
+    <ID>CyclomaticComplexMethod:GitHubPullRequestsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable internal fun GitHubPullRequestDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, pullRequest: GitHubPullRequest, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>CyclomaticComplexMethod:GitHubPullRequestsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable internal fun GitHubPullRequestsScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowIssues: () -&gt; Unit, onShowKanban: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$override suspend fun doWork(): Result</ID>
+    <ID>CyclomaticComplexMethod:GitHubReleases.kt$internal fun fetchSingleRelease( client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, releaseId: Long, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null ): SingleReleaseLookupResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubReleasesScreen.kt$@Composable internal fun GitHubReleasesScreen( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GitHubReleasesScreen.kt$@Composable private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, isLatest: Boolean)</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositories.kt$internal fun parseGitHubRepositories(json: String): List&lt;GitHubRepository&gt;</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositoriesScreen.kt$@Composable internal fun GitHubRepositoriesScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, sessionExpired: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, favoritesStore: RepositoryFavoritesStore? = null, favoriteCleanupError: Boolean = false, favoriteOperations: Mutex = remember { Mutex() }, cacheStore: GitHubCacheStore? = null, gridPreferences: RepositoryGridPreferences? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositoriesScreen.kt$@Composable private fun GitHubRepositoryCard( repository: GitHubRepository, isFavorite: Boolean, favoriteEnabled: Boolean, onFavoriteClick: () -&gt; Unit, onClick: () -&gt; Unit, columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS, showOwnerInCompact: Boolean = false, highlightPoorHealth: Boolean = false )</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositoryDetail.kt$GitHubRepositoryDetailLoader$fun load(repository: GitHubRepository): GitHubRepositoryDetailResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositoryDetailScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubRepositoryDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, onBack: () -&gt; Unit, backContentDescription: String = "Voltar aos repositórios", onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, cacheStore: GitHubCacheStore? = null, isActive: Boolean = true, initialReleasesOpen: Boolean = false, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null )</ID>
+    <ID>CyclomaticComplexMethod:GitHubRepositoryWorkScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubRepositoryWorkScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, isOffline: Boolean = session.isOffline, onBack: () -&gt; Unit, onCreateIssue: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isActive: Boolean = true )</ID>
+    <ID>CyclomaticComplexMethod:GitHubSessionManager.kt$GitHubSessionManager$suspend fun restore(): SessionRestoreResult</ID>
+    <ID>CyclomaticComplexMethod:GitHubSignIn.kt$@Composable internal fun GitHubSignIn( onConnected: suspend (GitHubSession) -&gt; Boolean, enabled: Boolean = true )</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun ControleApp( themeMode: AppThemeMode, preferenceError: Boolean, apiClient: GitHubHttpClient, favoritesStore: RepositoryFavoritesStore, favoriteOperations: Mutex, session: GitHubSession?, sessionRestoring: Boolean, sessionRetry: Boolean, sessionStorageError: Boolean, favoriteCleanupError: Boolean, onRetrySession: () -&gt; Unit, onRetrySessionCleanup: () -&gt; Unit, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onThemeModeChange: (AppThemeMode) -&gt; Unit, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, recentRepositoriesStore: RecentRepositoriesStore? = null, initialShortcutPage: Int? = null, onShortcutConsumed: () -&gt; Unit = {}, alertIntent: Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$override fun onCreate(savedInstanceState: Bundle?)</ID>
+    <ID>CyclomaticComplexMethod:MarkdownEditor.kt$@Composable internal fun MarkdownEditor( value: String, onValueChange: (String) -&gt; Unit, label: String, fieldTag: String, modifier: Modifier = Modifier, enabled: Boolean = true, minLines: Int = 4, maxLines: Int = 10, isError: Boolean = false, supportingText: String? = null, placeholder: String? = null, draftKey: String? = null, mentionLogins: List&lt;String&gt; = emptyList(), mentionsLoading: Boolean = false )</ID>
+    <ID>ImplicitDefaultLocale:GitHubIssues.kt$String.format("\\u%04x", char.code)</ID>
+    <ID>InstanceOfCheckForException:GitHubNotifications.kt$error is IOException</ID>
+    <ID>InstanceOfCheckForException:GitHubOAuthClient.kt$OAuthHttpCall$error is IOException</ID>
+    <ID>LongMethod:BackgroundSync.kt$BackgroundSyncJobService$override fun onStartJob(params: JobParameters?): Boolean</ID>
+    <ID>LongMethod:DailySummary.kt$internal fun buildDailySummary( notifications: List&lt;GitHubNotification&gt; = emptyList(), workflowRuns: List&lt;GitHubWorkflowRun&gt; = emptyList(), issues: List&lt;GitHubIssue&gt; = emptyList(), windowStart: Instant, windowEnd: Instant, zoneId: ZoneId = ZoneId.systemDefault(), isOfflineCache: Boolean = false, cachedAtMillis: Long? = null, hasPartialFailure: Boolean = false, notificationsStatus: DailySummarySourceStatus? = null, workflowsStatus: DailySummarySourceStatus? = null, issuesStatus: DailySummarySourceStatus? = null, monitoredCiRepositories: Int = 0, hasPartialCiCoverage: Boolean = false ): DailySummary</ID>
+    <ID>LongMethod:DailySummaryLoader.kt$DailySummaryLoader$suspend fun load(session: GitHubSession): DailySummaryLoadResult</ID>
+    <ID>LongMethod:DailySummaryTest.kt$DailySummaryTest$@Test fun buildDailySummaryCalculatesMetricsAndDeduplicates()</ID>
+    <ID>LongMethod:DailySummaryTest.kt$DailySummaryTest$@Test fun loaderFetchesAllSourcesCapsCiFanOutAtFiveAndCachesPayloads()</ID>
+    <ID>LongMethod:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$@Test fun pinnedDownloaderCompletesVerifiedTlsAndParsesTheHttpLogResponse()</ID>
+    <ID>LongMethod:GitHubActionsScreen.kt$@Composable internal fun GitHubActionsScreen( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubActionsScreen.kt$@Composable private fun JobLogsContent( client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, job: GitHubActionJob, refreshVersion: Int, workflowName: String, runNumber: Long?, onLoadingChange: (Boolean) -&gt; Unit, onRetry: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubCodeBrowserScreen.kt$@Composable internal fun GitHubCodeBrowserScreen( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, owner: String, name: String, defaultBranch: String?, isOffline: Boolean = false, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubCreateIssueScreen.kt$@Composable internal fun GitHubCreateIssueScreen( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, repositoryFullName: String, accountLogin: String? = null, isOffline: Boolean = false, onIssueCreated: (GitHubIssue) -&gt; Unit, onCancel: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubGlobalSearchTest.kt$GitHubGlobalSearchTest$@Test fun globalSearchPagerPaginatesAndHandlesRateLimitAndUnauthorized()</ID>
+    <ID>LongMethod:GitHubGlobalSearchTest.kt$GitHubGlobalSearchTest$@Test fun parseGitHubRepositorySearchParsesItemsAndHandlesEmptyResults()</ID>
+    <ID>LongMethod:GitHubHomeScreen.kt$@Composable internal fun DailySummaryCard( summary: DailySummary, modifier: Modifier = Modifier, onRetry: (() -&gt; Unit)? = null )</ID>
+    <ID>LongMethod:GitHubHomeScreen.kt$@Composable internal fun GitHubHomeScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, sessionRestoring: Boolean, onOpenRepositories: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, providedSummary: DailySummary? = null )</ID>
+    <ID>LongMethod:GitHubHttpClient.kt$GitHubHttpCall$fun execute(): GitHubHttpResult</ID>
+    <ID>LongMethod:GitHubIssueDetailScreen.kt$@Composable internal fun GitHubIssueDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, issue: GitHubIssue, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>LongMethod:GitHubIssuesScreen.kt$@Composable private fun KanbanColumnCard( column: KanbanColumn, issues: List&lt;GitHubIssue&gt;, showEmptyState: Boolean, onOpenIssue: (GitHubIssue) -&gt; Unit, onMoveIssue: (GitHubIssue) -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>LongMethod:GitHubIssuesScreen.kt$@Composable private fun KanbanIssueCard( issue: GitHubIssue, onOpen: () -&gt; Unit, onMove: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubIssuesScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubIssuesScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowPullRequests: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, initialKanban: Boolean = false )</ID>
+    <ID>LongMethod:GitHubIssuesScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun GitHubIssuesKanbanView( modifier: Modifier, session: GitHubSession, issues: List&lt;GitHubIssue&gt;, loading: Boolean, isOfflineCache: Boolean, cachedAtMillis: Long?, errorMessage: String?, retryAt: Long?, hasNext: Boolean, kanbanMapping: Map&lt;String, KanbanColumn&gt;, onRefresh: () -&gt; Unit, onRetry: () -&gt; Unit, onLoadMore: () -&gt; Unit, onAppearance: () -&gt; Unit, onShowPullRequests: () -&gt; Unit, onSwitchToList: () -&gt; Unit, onOpenIssue: (GitHubIssue) -&gt; Unit, onMoveIssue: (GitHubIssue) -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubMarkdownContent.kt$@Composable internal fun GitHubMarkdownContent( markdown: String, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(16.dp), repositoryImages: GitHubMarkdownRepositoryImages? = null )</ID>
+    <ID>LongMethod:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$fun load(url: String): MarkdownImageLoadResult</ID>
+    <ID>LongMethod:GitHubNotificationsScreen.kt$@Composable internal fun GitHubNotificationsScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, alertIntent: android.content.Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>LongMethod:GitHubNotificationsScreen.kt$@Composable private fun NotificationCard( notification: GitHubNotification, onClick: () -&gt; Unit, onOpenRepository: () -&gt; Unit, onOpenReleases: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubNotificationsScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun NotificationDetail( modifier: Modifier, notification: GitHubNotification, onBack: () -&gt; Unit, onOpenOrigin: () -&gt; Unit, onOpenRepository: () -&gt; Unit, onOpenReleases: () -&gt; Unit, onAppearance: () -&gt; Unit, onMarkAsRead: (() -&gt; Unit)? = null, markingRead: Boolean = false, markReadError: String? = null )</ID>
+    <ID>LongMethod:GitHubPullRequestsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable internal fun GitHubPullRequestDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, pullRequest: GitHubPullRequest, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>LongMethod:GitHubPullRequestsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable internal fun GitHubPullRequestsScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowIssues: () -&gt; Unit, onShowKanban: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null )</ID>
+    <ID>LongMethod:GitHubPullRequestsTest.kt$GitHubPullRequestsTest$@Test fun parseGitHubRepositoryPullRequestsClassifiesOpenClosedAndMergedStates()</ID>
+    <ID>LongMethod:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$override suspend fun doWork(): Result</ID>
+    <ID>LongMethod:GitHubReleasesScreen.kt$@Composable internal fun GitHubReleasesScreen( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongMethod:GitHubReleasesScreen.kt$@Composable private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, isLatest: Boolean)</ID>
+    <ID>LongMethod:GitHubRepositoriesScreen.kt$@Composable internal fun GitHubRepositoriesScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, sessionExpired: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, favoritesStore: RepositoryFavoritesStore? = null, favoriteCleanupError: Boolean = false, favoriteOperations: Mutex = remember { Mutex() }, cacheStore: GitHubCacheStore? = null, gridPreferences: RepositoryGridPreferences? = null )</ID>
+    <ID>LongMethod:GitHubRepositoriesScreen.kt$@Composable private fun GitHubRepositoryCard( repository: GitHubRepository, isFavorite: Boolean, favoriteEnabled: Boolean, onFavoriteClick: () -&gt; Unit, onClick: () -&gt; Unit, columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS, showOwnerInCompact: Boolean = false, highlightPoorHealth: Boolean = false )</ID>
+    <ID>LongMethod:GitHubRepositoryDetailScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubRepositoryDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, onBack: () -&gt; Unit, backContentDescription: String = "Voltar aos repositórios", onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, cacheStore: GitHubCacheStore? = null, isActive: Boolean = true, initialReleasesOpen: Boolean = false, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null )</ID>
+    <ID>LongMethod:GitHubRepositoryWorkScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubRepositoryWorkScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, isOffline: Boolean = session.isOffline, onBack: () -&gt; Unit, onCreateIssue: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isActive: Boolean = true )</ID>
+    <ID>LongMethod:GitHubSessionManager.kt$GitHubSessionManager$suspend fun restore(): SessionRestoreResult</ID>
+    <ID>LongMethod:GitHubSignIn.kt$@Composable internal fun GitHubSignIn( onConnected: suspend (GitHubSession) -&gt; Boolean, enabled: Boolean = true )</ID>
+    <ID>LongMethod:MainActivity.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun ControleApp( themeMode: AppThemeMode, preferenceError: Boolean, apiClient: GitHubHttpClient, favoritesStore: RepositoryFavoritesStore, favoriteOperations: Mutex, session: GitHubSession?, sessionRestoring: Boolean, sessionRetry: Boolean, sessionStorageError: Boolean, favoriteCleanupError: Boolean, onRetrySession: () -&gt; Unit, onRetrySessionCleanup: () -&gt; Unit, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onThemeModeChange: (AppThemeMode) -&gt; Unit, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, recentRepositoriesStore: RecentRepositoriesStore? = null, initialShortcutPage: Int? = null, onShortcutConsumed: () -&gt; Unit = {}, alertIntent: Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$override fun onCreate(savedInstanceState: Bundle?)</ID>
+    <ID>LongMethod:MarkdownEditor.kt$@Composable internal fun MarkdownEditor( value: String, onValueChange: (String) -&gt; Unit, label: String, fieldTag: String, modifier: Modifier = Modifier, enabled: Boolean = true, minLines: Int = 4, maxLines: Int = 10, isError: Boolean = false, supportingText: String? = null, placeholder: String? = null, draftKey: String? = null, mentionLogins: List&lt;String&gt; = emptyList(), mentionsLoading: Boolean = false )</ID>
+    <ID>LongParameterList:AccessibilityComponents.kt$( message: String, modifier: Modifier = Modifier, detail: String? = null, retryLabel: String = "Tentar novamente", retryEnabled: Boolean = true, retryTestTag: String? = null, bannerModifier: Modifier = Modifier, onRetry: (() -&gt; Unit)? = null )</ID>
+    <ID>LongParameterList:AccessibilityComponents.kt$( modifier: Modifier = Modifier, onClick: (() -&gt; Unit)? = null, shape: Shape = RoundedCornerShape(18.dp), color: Color = MaterialTheme.colorScheme.surface, tonalElevation: Dp = 0.dp, contentPadding: PaddingValues = PaddingValues(16.dp), verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp), content: @Composable ColumnScope.() -&gt; Unit )</ID>
+    <ID>LongParameterList:AccessibilityComponents.kt$( title: String, modifier: Modifier = Modifier, subtitle: String? = null, onBack: (() -&gt; Unit)? = null, backContentDescription: String = "Voltar", titleFontSize: TextUnit = 22.sp, titleStyle: TextStyle? = null, actions: @Composable RowScope.() -&gt; Unit = {} )</ID>
+    <ID>LongParameterList:DailySummary.kt$( notifications: List&lt;GitHubNotification&gt; = emptyList(), workflowRuns: List&lt;GitHubWorkflowRun&gt; = emptyList(), issues: List&lt;GitHubIssue&gt; = emptyList(), windowStart: Instant, windowEnd: Instant, zoneId: ZoneId = ZoneId.systemDefault(), isOfflineCache: Boolean = false, cachedAtMillis: Long? = null, hasPartialFailure: Boolean = false, notificationsStatus: DailySummarySourceStatus? = null, workflowsStatus: DailySummarySourceStatus? = null, issuesStatus: DailySummarySourceStatus? = null, monitoredCiRepositories: Int = 0, hasPartialCiCoverage: Boolean = false )</ID>
+    <ID>LongParameterList:DailySummaryLoader.kt$DailySummaryLoader$( accountLogin: String, accessToken: String, path: String, fallbackCacheKeys: List&lt;String&gt;, unauthorizedDetected: AtomicBoolean, parse: (String) -&gt; List&lt;T&gt; )</ID>
+    <ID>LongParameterList:DeviceSignInFlow.kt$( requestCode: suspend () -&gt; DeviceAuthorization, poll: suspend (deviceCode: String, intervalSeconds: Long) -&gt; DevicePoll, loadProfile: suspend (accessToken: String) -&gt; GitHubUser?, onAuthorization: (DeviceAuthorization) -&gt; Unit, nowMillis: () -&gt; Long = System::currentTimeMillis, waitMillis: suspend (Long) -&gt; Unit = { delay(it) } )</ID>
+    <ID>LongParameterList:GitHubActionJobLogs.kt$( uri: URI, addresses: List&lt;InetAddress&gt;, cancelled: AtomicBoolean, activeSocket: AtomicReference&lt;Socket?&gt;, connectRaw: (Socket, InetAddress, Int, Int) -&gt; Unit = { raw, address, port, timeout -&gt; raw.connect(InetSocketAddress(address, port), timeout) }, sslSocketFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory, peerAddressMatches: (Socket, InetAddress, Int) -&gt; Boolean = { raw, address, port -&gt; val remote = raw.remoteSocketAddress as? InetSocketAddress raw.isConnected &amp;&amp; remote?.port == port &amp;&amp; remote.address?.address?.contentEquals(address.address) == true } )</ID>
+    <ID>LongParameterList:GitHubActionsScreen.kt$( client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, job: GitHubActionJob, refreshVersion: Int, workflowName: String, runNumber: Long?, onLoadingChange: (Boolean) -&gt; Unit, onRetry: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubActionsScreen.kt$( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubActionsScreen.kt$( modifier: Modifier, pager: GitHubPaginator&lt;T&gt;, itemKey: (T) -&gt; Any, emptyMessage: String, onLoadingChange: (Boolean) -&gt; Unit, onSessionExpired: () -&gt; Unit, item: @Composable (T) -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubCache.kt$GitHubCacheStore$( accountLogin: String, resourceKey: String, payload: String, statusCode: Int = 200, ttlMillis: Long = DEFAULT_TTL_MILLIS, etag: String? = null )</ID>
+    <ID>LongParameterList:GitHubCodeBrowser.kt$( client: GitHubHttpClient, accessToken: String, owner: String, name: String, path: String, ref: String )</ID>
+    <ID>LongParameterList:GitHubCodeBrowserScreen.kt$( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, owner: String, name: String, defaultBranch: String?, isOffline: Boolean = false, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubCreateIssueScreen.kt$( modifier: Modifier = Modifier, client: GitHubHttpClient, accessToken: String, repositoryFullName: String, accountLogin: String? = null, isOffline: Boolean = false, onIssueCreated: (GitHubIssue) -&gt; Unit, onCancel: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubErrorBanner.kt$( message: String, retryAtEpochMillis: Long? = null, retryEnabled: Boolean = true, onRetry: () -&gt; Unit, modifier: Modifier = Modifier, retryButtonTag: String? = null )</ID>
+    <ID>LongParameterList:GitHubHomeScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, sessionRestoring: Boolean, onOpenRepositories: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, providedSummary: DailySummary? = null )</ID>
+    <ID>LongParameterList:GitHubHttpClient.kt$GitHubHttpCall$( private val url: URI, private val accessToken: String?, private val connectTimeoutMillis: Int, private val readTimeoutMillis: Int, private val rateLimitGate: GitHubRateLimitGate, private val method: String = "GET", private val ifNoneMatch: String? = null, private val jsonBody: String? = null )</ID>
+    <ID>LongParameterList:GitHubIssueDetail.kt$( client: GitHubHttpClient, accessToken: String, currentIssue: GitHubIssue, title: String, body: String?, labels: List&lt;String&gt;? = null, assignees: List&lt;String&gt;? = null, isOffline: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubIssueDetail.kt$( client: GitHubHttpClient, accessToken: String, repository: String, issueNumber: Int, body: String, isOffline: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubIssueDetailScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, issue: GitHubIssue, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>LongParameterList:GitHubIssues.kt$( client: GitHubHttpClient, accessToken: String, repository: String, title: String, body: String?, isOffline: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubIssues.kt$GitHubIssuePager$( client: GitHubHttpClient, accessToken: String, scope: GitHubIssueScope, state: GitHubIssueState, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, decode: (String) -&gt; List&lt;GitHubIssue&gt; = { parseGitHubIssues(it) } )</ID>
+    <ID>LongParameterList:GitHubIssues.kt$GitHubRepositoryIssuePager$( client: GitHubHttpClient, accessToken: String, repository: String, state: GitHubIssueState, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, decode: (String) -&gt; List&lt;GitHubIssue&gt; = { parseGitHubIssues(it, fallbackRepository = repository) } )</ID>
+    <ID>LongParameterList:GitHubIssuesScreen.kt$( column: KanbanColumn, issues: List&lt;GitHubIssue&gt;, showEmptyState: Boolean, onOpenIssue: (GitHubIssue) -&gt; Unit, onMoveIssue: (GitHubIssue) -&gt; Unit, modifier: Modifier = Modifier )</ID>
+    <ID>LongParameterList:GitHubIssuesScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowPullRequests: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, initialKanban: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubIssuesScreen.kt$( modifier: Modifier, session: GitHubSession, issues: List&lt;GitHubIssue&gt;, loading: Boolean, isOfflineCache: Boolean, cachedAtMillis: Long?, errorMessage: String?, retryAt: Long?, hasNext: Boolean, kanbanMapping: Map&lt;String, KanbanColumn&gt;, onRefresh: () -&gt; Unit, onRetry: () -&gt; Unit, onLoadMore: () -&gt; Unit, onAppearance: () -&gt; Unit, onShowPullRequests: () -&gt; Unit, onSwitchToList: () -&gt; Unit, onOpenIssue: (GitHubIssue) -&gt; Unit, onMoveIssue: (GitHubIssue) -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubMarkdownContent.kt$( node: Node, linkColor: Color, codeBackground: Color, codeColor: Color, resolveImage: (String) -&gt; String?, onOpenLink: (GitHubMarkdownLinkTarget, String?) -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubMarkdownContent.kt$( url: String, imageLabel: String, imageLoader: GitHubMarkdownImageLoader, maxDimension: Int = 2048, showStatusLabel: Boolean = true, onEnlarge: (() -&gt; Unit)? = null )</ID>
+    <ID>LongParameterList:GitHubNotificationsScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, cacheStore: GitHubCacheStore? = null, alertIntent: android.content.Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>LongParameterList:GitHubNotificationsScreen.kt$( modifier: Modifier, notification: GitHubNotification, onBack: () -&gt; Unit, onOpenOrigin: () -&gt; Unit, onOpenRepository: () -&gt; Unit, onOpenReleases: () -&gt; Unit, onAppearance: () -&gt; Unit, onMarkAsRead: (() -&gt; Unit)? = null, markingRead: Boolean = false, markReadError: String? = null )</ID>
+    <ID>LongParameterList:GitHubPagination.kt$GitHubPaginator$( private val client: GitHubHttpClient, firstPath: String, private val accessToken: String?, private val decode: (String) -&gt; List&lt;T&gt;, private val itemKey: (T) -&gt; String, private val cacheStore: GitHubCacheStore? = null, private val accountLogin: String? = null )</ID>
+    <ID>LongParameterList:GitHubPullRequests.kt$( client: GitHubHttpClient, accessToken: String, repository: String, pullNumber: Int, body: String, isOffline: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubPullRequests.kt$( client: GitHubHttpClient, accessToken: String, repository: String, pullNumber: Int, event: PullRequestReviewEvent, body: String?, commitId: String? = null, isOffline: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubPullRequests.kt$GitHubRepositoryPullRequestPager$( client: GitHubHttpClient, accessToken: String, repository: String, state: GitHubRepositoryPullRequestState, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, decode: (String) -&gt; List&lt;GitHubPullRequest&gt; = { parseGitHubRepositoryPullRequests(it, repository) } )</ID>
+    <ID>LongParameterList:GitHubPullRequestsScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, pullRequest: GitHubPullRequest, onBack: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, isActive: Boolean = true )</ID>
+    <ID>LongParameterList:GitHubPullRequestsScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, onShowIssues: () -&gt; Unit, onShowKanban: () -&gt; Unit = {}, cacheStore: GitHubCacheStore? = null )</ID>
+    <ID>LongParameterList:GitHubReleaseDownloads.kt$GitHubReleaseAssetClient$( repository: GitHubRepository, assetId: Long, accessToken: String, output: OutputStream, isCancelled: () -&gt; Boolean = { false }, onProgress: (downloaded: Long, total: Long?) -&gt; Unit = { _, _ -&gt; } )</ID>
+    <ID>LongParameterList:GitHubReleases.kt$( client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, releaseId: Long, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null )</ID>
+    <ID>LongParameterList:GitHubReleasesScreen.kt$( modifier: Modifier, client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null, onBack: () -&gt; Unit, onSessionExpired: () -&gt; Unit )</ID>
+    <ID>LongParameterList:GitHubRepositoriesScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, sessionExpired: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, favoritesStore: RepositoryFavoritesStore? = null, favoriteCleanupError: Boolean = false, favoriteOperations: Mutex = remember { Mutex() }, cacheStore: GitHubCacheStore? = null, gridPreferences: RepositoryGridPreferences? = null )</ID>
+    <ID>LongParameterList:GitHubRepositoriesScreen.kt$( repository: GitHubRepository, isFavorite: Boolean, favoriteEnabled: Boolean, onFavoriteClick: () -&gt; Unit, onClick: () -&gt; Unit, columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS, showOwnerInCompact: Boolean = false, highlightPoorHealth: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubRepositoryDetailScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, onBack: () -&gt; Unit, backContentDescription: String = "Voltar aos repositórios", onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, cacheStore: GitHubCacheStore? = null, isActive: Boolean = true, initialReleasesOpen: Boolean = false, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null )</ID>
+    <ID>LongParameterList:GitHubRepositoryFilters.kt$( repositories: List&lt;GitHubRepository&gt;, query: String, visibility: RepositoryVisibilityFilter, language: String?, favoriteIds: Set&lt;Long&gt; = emptySet(), favoritesOnly: Boolean = false )</ID>
+    <ID>LongParameterList:GitHubRepositoryWorkScreen.kt$( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, cacheStore: GitHubCacheStore? = null, isOffline: Boolean = session.isOffline, onBack: () -&gt; Unit, onCreateIssue: () -&gt; Unit, onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isActive: Boolean = true )</ID>
+    <ID>LongParameterList:IssueMetadataAndStateTest.kt$IssueMetadataAndStateTest.ServerFixture$( private val server: HttpServer, val baseUri: URI, val lastMethod: AtomicReference&lt;String&gt;, val lastPath: AtomicReference&lt;String&gt;, val lastAuth: AtomicReference&lt;String?&gt;, val lastBody: AtomicReference&lt;String&gt;, private val countProvider: () -&gt; Int )</ID>
+    <ID>LongParameterList:MainActivity.kt$( modifier: Modifier, sessionRestoring: Boolean, sessionRetry: Boolean, sessionStorageError: Boolean, onRetrySession: () -&gt; Unit, onRetrySessionCleanup: () -&gt; Unit, onConnected: suspend (GitHubSession) -&gt; Boolean, onAppearance: () -&gt; Unit, onStart: () -&gt; Unit )</ID>
+    <ID>LongParameterList:MainActivity.kt$( started: Boolean, appearanceOpen: Boolean, hasDemoSelection: Boolean, page: Int, hasMarkdownRoutes: Boolean, hasActiveSession: Boolean )</ID>
+    <ID>LongParameterList:MainActivity.kt$( themeMode: AppThemeMode, preferenceError: Boolean, apiClient: GitHubHttpClient, favoritesStore: RepositoryFavoritesStore, favoriteOperations: Mutex, session: GitHubSession?, sessionRestoring: Boolean, sessionRetry: Boolean, sessionStorageError: Boolean, favoriteCleanupError: Boolean, onRetrySession: () -&gt; Unit, onRetrySessionCleanup: () -&gt; Unit, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onThemeModeChange: (AppThemeMode) -&gt; Unit, cacheStore: GitHubCacheStore? = null, kanbanStore: KanbanStore? = null, recentRepositoriesStore: RecentRepositoriesStore? = null, initialShortcutPage: Int? = null, onShortcutConsumed: () -&gt; Unit = {}, alertIntent: Intent? = null, onAlertConsumed: () -&gt; Unit = {} )</ID>
+    <ID>LongParameterList:MarkdownEditor.kt$( client: GitHubHttpClient, accessToken: String, accountLogin: String, repository: String, participants: List&lt;String&gt;, enabled: Boolean, onUnauthorized: () -&gt; Unit )</ID>
+    <ID>LongParameterList:MarkdownEditor.kt$( value: String, onValueChange: (String) -&gt; Unit, label: String, fieldTag: String, modifier: Modifier = Modifier, enabled: Boolean = true, minLines: Int = 4, maxLines: Int = 10, isError: Boolean = false, supportingText: String? = null, placeholder: String? = null, draftKey: String? = null, mentionLogins: List&lt;String&gt; = emptyList(), mentionsLoading: Boolean = false )</ID>
+    <ID>LongParameterList:RepositorySortTest.kt$RepositorySortTest$( id: Long, daysAgo: Long?, stars: Int = 0, archived: Boolean = false, sizeKb: Long? = 10L, confirmedEmpty: Boolean = false )</ID>
+    <ID>LongParameterList:ResponsiveLayout.kt$( modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 20.dp), verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(16.dp), horizontalAlignment: Alignment.Horizontal = Alignment.Start, fillViewport: Boolean = false, scrollState: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -&gt; Unit )</ID>
+    <ID>LoopWithTooManyJumpStatements:DailySummaryLoader.kt$DailySummaryLoader$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GitHubCodeBrowser.kt$while</ID>
+    <ID>LoopWithTooManyJumpStatements:GitHubIssueDetail.kt$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GitHubPullRequestArtifacts.kt$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GitHubPullRequests.kt$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GitHubReleaseDownloads.kt$for</ID>
+    <ID>LoopWithTooManyJumpStatements:RepositoryHealth.kt$for</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF0052A4</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF06254B</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF080808</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF153562</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF17191C</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF17365D</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF1C1C1E</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF424A54</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF494B50</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFF80B3FF</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFC1CAD5</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFD5D9DF</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFD6E7FF</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFD7E5F8</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFF5F5F7</ID>
+    <ID>MagicNumber:AppTheme.kt$0xFFF7F8FA</ID>
+    <ID>MagicNumber:BackgroundSync.kt$BackgroundSyncJobService$304</ID>
+    <ID>MagicNumber:BackgroundSync.kt$SyncPreferences$15L</ID>
+    <ID>MagicNumber:BackgroundSync.kt$SyncScheduler$1000L</ID>
+    <ID>MagicNumber:BackgroundSync.kt$SyncScheduler$60</ID>
+    <ID>MagicNumber:DailySummary.kt$20</ID>
+    <ID>MagicNumber:DemoData.kt$DemoData$12</ID>
+    <ID>MagicNumber:DemoData.kt$DemoData$28</ID>
+    <ID>MagicNumber:DemoData.kt$DemoData$4</ID>
+    <ID>MagicNumber:DemoData.kt$DemoData$64</ID>
+    <ID>MagicNumber:DemoData.kt$DemoData$7</ID>
+    <ID>MagicNumber:DeviceSignInFlow.kt$1_000</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x10</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x20</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x21</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x3f</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x7f</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x80</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x8f</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0x90</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xa0</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xb8</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xc0</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xc2</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xdf</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xe0</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xed</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xef</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xf0</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xf4</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xfc</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xfe</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$0xff</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$10</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$100</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$113</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$127</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$16</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$168</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$169</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$172</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$18</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$19</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$192</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$198</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$200</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$203</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$224</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$254</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$3</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$300</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$31</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$399</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$4</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$401</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$403</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$404</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$410</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$429</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$443</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$500</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$51</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$599</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$64</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$8</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$8192</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$88</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$99</ID>
+    <ID>MagicNumber:GitHubActionJobLogs.kt$GitHubActionJobLogsLoader$302</ID>
+    <ID>MagicNumber:GitHubActions.kt$200</ID>
+    <ID>MagicNumber:GitHubCache.kt$SQLiteGitHubCacheStore$3</ID>
+    <ID>MagicNumber:GitHubCache.kt$SQLiteGitHubCacheStore$4</ID>
+    <ID>MagicNumber:GitHubCache.kt$SQLiteGitHubCacheStore$5</ID>
+    <ID>MagicNumber:GitHubCache.kt$SQLiteGitHubCacheStore$6</ID>
+    <ID>MagicNumber:GitHubCodeBrowser.kt$200</ID>
+    <ID>MagicNumber:GitHubCodeBrowser.kt$3</ID>
+    <ID>MagicNumber:GitHubCodeBrowser.kt$4</ID>
+    <ID>MagicNumber:GitHubCreateIssueScreen.kt$403</ID>
+    <ID>MagicNumber:GitHubCreateIssueScreen.kt$404</ID>
+    <ID>MagicNumber:GitHubGlobalSearch.kt$100</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$200</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$204</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$205</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$299</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$304</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$401</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$403</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$404</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$429</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$500</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpCall$599</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubHttpClient$65535</ID>
+    <ID>MagicNumber:GitHubHttpClient.kt$GitHubRateLimitGate$1_000</ID>
+    <ID>MagicNumber:GitHubIssueDetail.kt$GitHubIssueDetailLoader$404</ID>
+    <ID>MagicNumber:GitHubIssueDetail.kt$GitHubIssueDetailLoader$410</ID>
+    <ID>MagicNumber:GitHubIssueDetailScreen.kt$403</ID>
+    <ID>MagicNumber:GitHubIssues.kt$8</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$100</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$10_000</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$255</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$3</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$4</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$443</ID>
+    <ID>MagicNumber:GitHubMarkdown.kt$8_192</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$256</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$1024</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$10_000</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$15_000</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$443</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$8</ID>
+    <ID>MagicNumber:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$8_192</ID>
+    <ID>MagicNumber:GitHubNotifications.kt$200</ID>
+    <ID>MagicNumber:GitHubNotifications.kt$2_048</ID>
+    <ID>MagicNumber:GitHubNotifications.kt$3</ID>
+    <ID>MagicNumber:GitHubNotifications.kt$304</ID>
+    <ID>MagicNumber:GitHubNotifications.kt$4</ID>
+    <ID>MagicNumber:GitHubOAuthClient.kt$GitHubOAuthClient$1_000</ID>
+    <ID>MagicNumber:GitHubOAuthClient.kt$GitHubOAuthClient$65535</ID>
+    <ID>MagicNumber:GitHubOAuthClient.kt$GitHubOAuthClient$900</ID>
+    <ID>MagicNumber:GitHubPagination.kt$GitHubPaginator$304</ID>
+    <ID>MagicNumber:GitHubPullRequestArtifacts.kt$40</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$3</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$422</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$GitHubPullRequestLoader$404</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$GitHubPullRequestLoader$410</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$GitHubPullRequestPager$1_000</ID>
+    <ID>MagicNumber:GitHubPullRequests.kt$GitHubPullRequestPager$20</ID>
+    <ID>MagicNumber:GitHubPullRequestsScreen.kt$1_000</ID>
+    <ID>MagicNumber:GitHubPullRequestsScreen.kt$403</ID>
+    <ID>MagicNumber:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$100</ID>
+    <ID>MagicNumber:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$1_000_000L</ID>
+    <ID>MagicNumber:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$29</ID>
+    <ID>MagicNumber:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$33</ID>
+    <ID>MagicNumber:GitHubReleaseDownloads.kt$443</ID>
+    <ID>MagicNumber:GitHubReleaseDownloads.kt$65535</ID>
+    <ID>MagicNumber:GitHubReleaseDownloads.kt$GitHubReleaseAssetClient$65535</ID>
+    <ID>MagicNumber:GitHubReleases.kt$1024</ID>
+    <ID>MagicNumber:GitHubReleases.kt$1024.0</ID>
+    <ID>MagicNumber:GitHubReleases.kt$304</ID>
+    <ID>MagicNumber:GitHubReleasesScreen.kt$100</ID>
+    <ID>MagicNumber:GitHubReleasesScreen.kt$19</ID>
+    <ID>MagicNumber:GitHubReleasesScreen.kt$29</ID>
+    <ID>MagicNumber:GitHubReleasesScreen.kt$33</ID>
+    <ID>MagicNumber:GitHubRepositoriesScreen.kt$3</ID>
+    <ID>MagicNumber:GitHubRepositoryDetail.kt$GitHubRepositoryDetailLoader$404</ID>
+    <ID>MagicNumber:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$200</ID>
+    <ID>MagicNumber:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$204</ID>
+    <ID>MagicNumber:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$299</ID>
+    <ID>MagicNumber:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$404</ID>
+    <ID>MagicNumber:GitHubSessionManager.kt$GitHubSessionManager$200</ID>
+    <ID>MagicNumber:LocalAlerts.kt$0x7fffffff</ID>
+    <ID>MagicNumber:LocalAlerts.kt$3</ID>
+    <ID>MagicNumber:LocalAlerts.kt$AlertPreferences$100</ID>
+    <ID>MagicNumber:MainActivity.kt$3</ID>
+    <ID>MagicNumber:MarkdownEditor.kt$200</ID>
+    <ID>MagicNumber:MarkdownEditor.kt$3</ID>
+    <ID>MagicNumber:MarkdownEditor.kt$8</ID>
+    <ID>MagicNumber:NavigationStateSavers.kt$3</ID>
+    <ID>MagicNumber:NavigationStateSavers.kt$4</ID>
+    <ID>MagicNumber:RepositoryGridPreferences.kt$3</ID>
+    <ID>MagicNumber:RepositoryHealth.kt$409</ID>
+    <ID>MagicNumber:RepositoryHealth.kt$RepositoryHealthStatus.ACTIVE$4</ID>
+    <ID>MagicNumber:RepositoryHealth.kt$RepositoryHealthStatus.ARCHIVED$5</ID>
+    <ID>MagicNumber:RepositoryHealth.kt$RepositoryHealthStatus.COOLING$3</ID>
+    <ID>MagicNumber:RepositoryHealth.kt$RepositoryHealthStatus.UNKNOWN$6</ID>
+    <ID>MagicNumber:ResponsiveLayout.kt$0.9f</ID>
+    <ID>MagicNumber:ResponsiveLayout.kt$1.1f</ID>
+    <ID>MatchingDeclarationName:GitHubIssuesScreen.kt$WorkIssueViewMode</ID>
+    <ID>MatchingDeclarationName:GitHubRepositoryWorkScreen.kt$RepositoryWorkTab</ID>
+    <ID>MaxLineLength:BackgroundSync.kt$BackgroundSyncJobService$if</ID>
+    <ID>MaxLineLength:CreatePullRequestCommentTest.kt$CreatePullRequestCommentTest$fun</ID>
+    <ID>MaxLineLength:DailySummary.kt$appendLine("| Notificações não lidas | ${metricValue(notificationsUnavailable, summary.metrics.unreadNotifications)} |")</ID>
+    <ID>MaxLineLength:DailySummary.kt$appendLine("| Notificações recebidas | ${metricValue(notificationsUnavailable, summary.metrics.totalNotifications)} |")</ID>
+    <ID>MaxLineLength:DailySummary.kt$appendLine("| Solicitações de revisão (PR) | ${metricValue(notificationsUnavailable, summary.metrics.reviewRequests)} |")</ID>
+    <ID>MaxLineLength:DailySummary.kt$appendLine("| Workflows de CI com falha | ${metricValue(workflowsUnavailable, summary.metrics.failedWorkflows)} |")</ID>
+    <ID>MaxLineLength:DailySummary.kt$appendLine("| Workflows de CI com sucesso | ${metricValue(workflowsUnavailable, summary.metrics.successfulWorkflows)} |")</ID>
+    <ID>MaxLineLength:DailySummary.kt$hasPartialFailure || hasPartialCiCoverage || domainStatuses.any { it == DailySummarySourceStatus.UNAVAILABLE }</ID>
+    <ID>MaxLineLength:DailySummaryLoader.kt$DailySummaryLoader.RepoIdentifier$"/repos/${encodeDailySummarySegment(owner)}/${encodeDailySummarySegment(name)}/actions/runs?per_page=$WORKFLOW_RUNS_PER_PAGE"</ID>
+    <ID>MaxLineLength:DailySummaryTest.kt$DailySummaryTest$assertEquals(2, summary.metrics.totalNotifications)</ID>
+    <ID>MaxLineLength:DeviceSignInFlowTest.kt$DeviceSignInFlowTest$if (polls.size == 1) DevicePoll.Pending(10) else DevicePoll.Authorized(SessionCredentials("private-token"))</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$GitHubActionJobLogsLoader$private</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$GitHubActionJobLogsLoader$val apiPath = "/repos/${encodePathSegment(repository.owner)}/${encodePathSegment(repository.name)}/actions/jobs/$jobId/logs"</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$if (!transferEncoding.equals("chunked", true) || headers.containsKey("content-length")) throw IOException("Unsupported transfer encoding")</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$if (headers.containsKey("content-length") &amp;&amp; (contentLength == null || contentLength &lt; 0)) throw IOException("Invalid content length")</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$if (isAnyLocalAddress || isLoopbackAddress || isLinkLocalAddress || isSiteLocalAddress || isMulticastAddress) return false</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$in 300..399 -&gt; GitHubActionJobLogsResult.Failed("O link temporário retornou outro redirecionamento, que foi bloqueado.")</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$private const val TEMPORARY_LINK_MESSAGE = "O link temporário expirou ou os logs não estão disponíveis. Atualize para tentar novamente."</ID>
+    <ID>MaxLineLength:GitHubActionJobLogs.kt$socket</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$System.getProperty("java.home")</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload("&lt;p&gt;unsafe&lt;/p&gt;".toByteArray(), "text/html", null) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload("text".toByteArray(), "text/plain; charset=iso-8859-1", null) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload(byteArrayOf(0xc3.toByte(), 0x28), "text/plain", null) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload(completeInvalidLookahead, "text/plain", null, maxBytes = 4) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload(invalidLookahead, "text/plain", null, maxBytes = 4) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$assertTrue(parseJobLogPayload(malformedBoundary, "text/plain", null, maxBytes = 4) is GitHubActionJobLogsResult.Failed)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$byteArrayOf('a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte(), 0xe2.toByte(), 0x82.toByte(), 0xac.toByte())</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$readHttpBody(BufferedInputStream(ByteArrayInputStream(chunked)), mapOf("transfer-encoding" to "chunked"), 64)</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$val invalidLookahead = byteArrayOf('a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte(), 0xe2.toByte(), 'A'.code.toByte())</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$val malformedBoundary = byteArrayOf('a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte(), 0xff.toByte(), 'x'.code.toByte())</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$val result = validateLogDownloadUri("https://logs.example.net/file", { arrayOf(InetAddress.getByName(address)) })</ID>
+    <ID>MaxLineLength:GitHubActionJobLogsTest.kt$GitHubActionJobLogsTest$val server = serverContext.serverSocketFactory.createServerSocket(0, 1, InetAddress.getLoopbackAddress()) as SSLServerSocket</ID>
+    <ID>MaxLineLength:GitHubActions.kt$internal</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Column</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Row</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Text("Branch: ${run.branch ?: "Indisponível"} · Evento: ${run.event}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Text("Status: ${actionJobStatusLabel(job.status)}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$Text(run.workflowName ?: selectedWorkflow?.name ?: "Workflow indisponível", fontWeight = FontWeight.SemiBold)</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }</ID>
+    <ID>MaxLineLength:GitHubActionsScreen.kt$run.createdAt?.let { Text(formatActionsDate(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }</ID>
+    <ID>MaxLineLength:GitHubCache.kt$val formatted = SimpleDateFormat("dd/MM/yyyy HH:mm", LocalConfiguration.current.locales[0]).format(Date(cachedAtMillis))</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$CodeLanguage.JAVA -&gt; setOf("class", "public", "private", "static", "void", "if", "else", "return", "import", "package", "new", "true", "false", "null")</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$CodeLanguage.JAVASCRIPT -&gt; setOf("function", "const", "let", "var", "class", "if", "else", "return", "import", "export", "true", "false", "null")</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$CodeLanguage.KOTLIN -&gt; setOf("fun", "val", "var", "class", "object", "if", "else", "when", "return", "package", "import", "true", "false", "null")</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$CodeLanguage.PYTHON -&gt; setOf("def", "class", "if", "else", "elif", "return", "import", "from", "for", "while", "True", "False", "None")</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$is GitHubHttpResult.Failure -&gt; if (result.error == GitHubHttpError.UNAUTHORIZED) RefLoad.Unauthorized else RefLoad.Failed</ID>
+    <ID>MaxLineLength:GitHubCodeBrowser.kt$runCatching { CodeLoad.Found(parseCodeListing(result.body)) }.getOrElse { CodeLoad.Failed("Resposta de código inválida.") }</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$Button(onClick = { onOpenLink(url) }, modifier = Modifier.testTag("code_external_link")) { Text("Abrir no GitHub") }</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$Column</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$Text(if (entry.kind == CodeEntryKind.DIR) "${entry.name}/" else entry.name, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$loading &amp;&amp; listing == null</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$private</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserScreen.kt$refs</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserTest.kt$GitHubCodeBrowserTest$"""[{"name":"b.kt","path":"b.kt","type":"file","size":3},{"name":"src","path":"src","type":"dir","size":0}]"""</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserTest.kt$GitHubCodeBrowserTest$"""{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encoded","html_url":"https://github.com/acme/app/blob/main/App.kt"}"""</ID>
+    <ID>MaxLineLength:GitHubCodeBrowserTest.kt$GitHubCodeBrowserTest$"""{"name":"big.bin","path":"big.bin","type":"file","size":1048577,"encoding":"none","content":"","html_url":"https://github.com/acme/app/blob/main/big.bin"}"""</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$"As contagens vêm de GET /user. Repositórios compartilhados por colaboração ou organização podem não estar incluídos."</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$"Período: ${dateFormatter.format(summary.windowStart)} até ${dateFormatter.format(summary.windowEnd)}"</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$AccountMetric(loadedProfile.ownedPrivateRepositories, "Repositórios privados próprios", Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$IconButton(onClick = onAppearance) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text("$feature aparecerá aqui quando essa integração estiver disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text("Abrir a lista real da conta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text("Origem: Perfil do GitHub", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text("PERFIL DO GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text("Seu centro de comando", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$Text(loadedProfile.displayName ?: "@${loadedProfile.login}", fontSize = 24.sp, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$TextButton</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$count = if (workflowsUnavailable) "—" else "${summary.metrics.successfulWorkflows} / ${summary.metrics.failedWorkflows}"</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$detail = if (notificationsUnavailable) "indisponível" else "${summary.metrics.unreadNotifications} não lidas"</ID>
+    <ID>MaxLineLength:GitHubHomeScreen.kt$modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$label: ${value ?: "Indisponível"}" }</ID>
+    <ID>MaxLineLength:GitHubHttpClient.kt$GitHubHttpClient$return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "GET", ifNoneMatch)</ID>
+    <ID>MaxLineLength:GitHubHttpClient.kt$GitHubHttpClient$return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "PATCH", jsonBody = jsonBody)</ID>
+    <ID>MaxLineLength:GitHubHttpClient.kt$GitHubHttpClient$return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "POST", jsonBody = jsonBody)</ID>
+    <ID>MaxLineLength:GitHubHttpClient.kt$GitHubHttpClient$return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "PUT", jsonBody = jsonBody)</ID>
+    <ID>MaxLineLength:GitHubIssueDetail.kt$val mapped = expected.copy(title = title, state = state, author = author, assignees = assignees, labels = labels, updatedAt = updatedAt)</ID>
+    <ID>MaxLineLength:GitHubIssueDetailCancellationTest.kt$GitHubIssueDetailCancellationTest.HeldResponse$val body = """{"number":18,"title":"Issue","state":"open","html_url":"https://github.com/owner/repo/issues/18"}"""</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$"${current.detail.issue.repository} · #${current.detail.issue.number} · ${if (current.detail.issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"}"</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$"Deseja fechar a issue #${current.detail.issue.number} em ${current.detail.issue.repository}? Você poderá reabri-la depois."</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$"Deseja reabrir a issue #${current.detail.issue.number} em ${current.detail.issue.repository}?"</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$"Você não tem permissão para alterar o estado desta issue."</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$GitHubIssueDetailResult.Unavailable -&gt; Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$IconButton</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$Surface</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$Text("Por ${current.detail.issue.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$Text(assigneesText, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("issue_assignees_text"))</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$Text(labelsText, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.testTag("issue_labels_text"))</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$color = if (current.detail.issue.state == GitHubIssueState.OPEN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$stateChangeError = "Não é possível alterar o estado da issue no modo offline."</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$supportingText = editTitleError?.let { error -&gt; { Text(error, color = MaterialTheme.colorScheme.error) } }</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$val parsedAssignees = editAssignees.split(',').map(String::trim).filter(String::isNotEmpty)</ID>
+    <ID>MaxLineLength:GitHubIssueDetailScreen.kt$var comments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubIssueComment&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubIssues.kt$return "/repos/${encodeIssueSegment(parts[0])}/${encodeIssueSegment(parts[1])}/issues?state=${state.queryValue}&amp;per_page=50"</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$"${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}"</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$"Organização local: mover os cartões organiza seu trabalho neste aparelho e não altera o estado da issue no GitHub."</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Row</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Text("@${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Text("Nenhuma issue encontrada com estes filtros.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Text("Responsáveis: ${issue.assignees.joinToString { "@$it" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$var cachedAtMillis by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf&lt;Long?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubIssuesScreen.kt$var issues by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf(emptyList&lt;GitHubIssue&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubMarkdown.kt$attributes["src"]?.takeIf(String::isNotBlank)?.let { it to attributes["alt"].orEmpty().ifBlank { "Imagem do README" } }</ID>
+    <ID>MaxLineLength:GitHubMarkdown.kt$if</ID>
+    <ID>MaxLineLength:GitHubMarkdown.kt$match.groupValues[1].lowercase() to (match.groups[2]?.value ?: match.groups[3]?.value ?: match.groups[4]?.value.orEmpty())</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$MarkdownParseState.Fallback -&gt; Text(markdown, modifier = Modifier.padding(contentPadding), lineHeight = 22.sp)</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$MarkdownParseState.Loading -&gt; Text(markdown, modifier = Modifier.padding(contentPadding), lineHeight = 22.sp)</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$if</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$is Code</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$is Emphasis -&gt; withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInlineChildren(node, linkColor, codeBackground, codeColor, resolveImage, onOpenLink) }</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$is HtmlInline -&gt; append(Html.fromHtml(node.literal, Html.FROM_HTML_MODE_COMPACT).toString().replace('\uFFFC', ' '))</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$is OrderedList -&gt; MarkdownList(block, ordered = true, start = block.markerStartNumber ?: 1, onOpenLink = onOpenLink, resolveImage = resolveImage)</ID>
+    <ID>MaxLineLength:GitHubMarkdownContent.kt$is StrongEmphasis -&gt; withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendInlineChildren(node, linkColor, codeBackground, codeColor, resolveImage, onOpenLink) }</ID>
+    <ID>MaxLineLength:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$return MarkdownImageLoadResult.Failed("A imagem excede o limite de 5 MB para visualização no app.")</ID>
+    <ID>MaxLineLength:GitHubMarkdownTest.kt$GitHubMarkdownTest$"https://raw.githubusercontent.com/acme/Mobile/feature/mobile/docs/images/page-cover.png" to "README cover"</ID>
+    <ID>MaxLineLength:GitHubMarkdownTest.kt$GitHubMarkdownTest$assertFalse(classifyGitHubMarkdownLink("https://github.com.evil.test/acme/mobile") is GitHubMarkdownLinkTarget.InApp)</ID>
+    <ID>MaxLineLength:GitHubNotificationDestinationTest.kt$GitHubNotificationDestinationTest$assertEquals(GitHubNotificationDestination.Repository("other-owner/other-repo"), notificationDestination(divergentRepo))</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$GitHubNotificationDestination.Unavailable -&gt; NotificationOriginUnavailable(modifier, onBack = closeOrigin)</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$NotificationTypeFilter.OTHER -&gt; notification.subjectType !in setOf(null, "Issue", "PullRequest", "Repository")</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$NotificationTypeFilter.REPOSITORY -&gt; notification.subjectType == "Repository" || notification.subjectType == null</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$Row</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$Text</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$notification.updatedAt</ID>
+    <ID>MaxLineLength:GitHubNotificationsScreen.kt$notification.updatedAt?.let { Text(notificationDateFormatter.format(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }</ID>
+    <ID>MaxLineLength:GitHubOAuthClient.kt$DeviceAuthorization$override fun toString()</ID>
+    <ID>MaxLineLength:GitHubOAuthClient.kt$GitHubOAuthClient$?:</ID>
+    <ID>MaxLineLength:GitHubOAuthClient.kt$GitHubOAuthClient$val expires = values["expires_in"]?.toLongOrNull()?.takeIf { it in 1..900 } ?: throw IOException("Invalid expiry")</ID>
+    <ID>MaxLineLength:GitHubOAuthClient.kt$GitHubOAuthClient$val interval = values["interval"]?.toLongOrNull()?.takeIf { it in 1..expires } ?: throw IOException("Invalid interval")</ID>
+    <ID>MaxLineLength:GitHubOAuthClientTest.kt$GitHubOAuthClientTest$fixture.response = "access_token=rotated-access&amp;refresh_token=rotated-refresh&amp;expires_in=28800&amp;refresh_token_expires_in=15897600"</ID>
+    <ID>MaxLineLength:GitHubOAuthClientTest.kt$GitHubOAuthClientTest$fun</ID>
+    <ID>MaxLineLength:GitHubPagination.kt$GitHubLinkHeader$if</ID>
+    <ID>MaxLineLength:GitHubPagination.kt$GitHubPaginator$cacheStore.put(accountLogin, path, freshResponse.body, freshResponse.statusCode, etag = freshResponse.headers.etag)</ID>
+    <ID>MaxLineLength:GitHubPagination.kt$GitHubPaginator$cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)</ID>
+    <ID>MaxLineLength:GitHubPagination.kt$GitHubPaginator$if</ID>
+    <ID>MaxLineLength:GitHubPagination.kt$GitHubPaginator$val</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubCommitStatusPager$if (pages &gt;= MAX_CHECK_PAGES) return GitHubLimitedPageResult.Loaded(GitHubLimitedPage(currentItems, false, true))</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubCommitStatusPager$internal</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubLimitedPageResult$Failed&lt;T&gt; : GitHubLimitedPageResult</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestArtifacts$return "/repos/${pullRequest.repositoryPart(0)}/${pullRequest.repositoryPart(1)}/commits/${headSha.lowercase(Locale.ROOT)}"</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestCheckPager$if (pages &gt;= MAX_CHECK_PAGES) return GitHubLimitedPageResult.Loaded(GitHubLimitedPage(currentItems, false, true))</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestCheckPager$internal</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestFilesPageResult$Failed : GitHubPullRequestFilesPageResult</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestFilesPageResult$RateLimited : GitHubPullRequestFilesPageResult</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestFilesPager$if (loadedPages &gt;= MAX_FILE_PAGES) return GitHubPullRequestFilesPageResult.Loaded(GitHubPullRequestFilesPage(currentFiles, false, true))</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestFilesPager$is GitHubPageResult.Failed -&gt; GitHubPullRequestFilesPageResult.Failed(result.items.take(MAX_FILE_COUNT), result.message, result.error)</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$GitHubPullRequestFilesPager$is GitHubPageResult.RateLimited -&gt; GitHubPullRequestFilesPageResult.RateLimited(result.items.take(MAX_FILE_COUNT), result.retryAtEpochMillis)</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$internal</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$private fun encodeArtifactSegment(value: String)</ID>
+    <ID>MaxLineLength:GitHubPullRequestArtifacts.kt$response.optionalArtifactString("head_sha")?.let { if (!it.equals(expectedSha, true)) throw IOException("Checks pertencem a outro commit") }</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestCommentPager$internal</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestLoader.Companion$"/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestLoader.Companion$"/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestLoader.Companion$"/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestPageResult$Failed : GitHubPullRequestPageResult</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$GitHubPullRequestReviewPager$internal</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$author = runCatching { item.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank) }.getOrNull()</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$if</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$return "/repos/${encodePullRequestSegment(parts[0])}/${encodePullRequestSegment(parts[1])}/pulls?state=${state.queryValue}&amp;per_page=50"</ID>
+    <ID>MaxLineLength:GitHubPullRequests.kt$val uri = try { URI(requiredNonBlankString(key)) } catch (_: Exception) { throw IOException("Pull request inválido") }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$FlowRow</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$IconButton</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$IconButton(onClick = onAppearance, enabled = !commentSubmitting &amp;&amp; !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$IconButton(onClick = onBack, enabled = !commentSubmitting &amp;&amp; !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$PullRequestLoadError(error, loadingStatuses, "pull-request-statuses-retry") { scope.launch { loadStatuses() } }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Surface</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${commitStateLabel(status.state)}${status.description?.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${pullRequest.repository} · #${pullRequest.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${value.baseRepository}:${value.baseBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("@${session.user.login} · Envolvem você", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("A lista de checks foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("A lista de statuses foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Nenhum pull request encontrado com este filtro.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("O GitHub limitou a lista de arquivos exibida a 3.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$Text(check.conclusion?.let(::checkConclusionLabel) ?: checkStatusLabel(check.status), color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$TextButton</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais checks") }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais statuses") }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$commentError = "Você não tem permissão para comentar neste pull request."</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$expandedFiles = if (expandedFiles.contains(file.filename)) expandedFiles - file.filename else expandedFiles + file.filename</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$files = result.page.files</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (checksLoaded &amp;&amp; checks.isEmpty() &amp;&amp; checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (commentsLoaded &amp;&amp; comments.isEmpty() &amp;&amp; commentsError == null) Text("Esta pull request ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (filesLoaded &amp;&amp; files.isEmpty() &amp;&amp; filesError == null) Text("Este pull request não informa arquivos alterados.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (loadingComments) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais comentários")</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais reviews")</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (reviewsLoaded &amp;&amp; reviews.isEmpty() &amp;&amp; reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (statusLoaded &amp;&amp; statuses.isEmpty() &amp;&amp; statusesError == null) Text("Nenhum status informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$is GitHubLimitedPageResult.Loaded -&gt; { checks = result.page.items; hasMoreChecks = result.page.hasNext; checksLimited = result.page.limited; checksLoaded = true }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$is GitHubPageResult.Loaded -&gt; { comments = result.items; hasMoreComments = result.hasNext; commentsLoaded = true }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$is GitHubPageResult.Loaded -&gt; { reviews = result.items; hasMoreReviews = result.hasNext; reviewsLoaded = true }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$is GitHubPageResult.RateLimited -&gt; { comments = result.items; commentsError = GitHubHttpError.RATE_LIMITED.userMessage }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$is GitHubPageResult.RateLimited -&gt; { reviews = result.items; reviewsError = GitHubHttpError.RATE_LIMITED.userMessage }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$reviewError = "Você não tem permissão para enviar revisões neste pull request."</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$reviewFieldError = "É obrigatório justificar as alterações solicitadas."</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$statuses = result.page.items</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$supportingText = reviewFieldError?.let { error -&gt; { Text(error, color = MaterialTheme.colorScheme.error) } }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$text = "Você é o autor deste pull request. O GitHub permite apenas pareceres de comentário para o próprio autor."</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$val</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$val date = DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.systemDefault()).format(submittedAt)</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var checks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubPullRequestCheck&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var checksError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var combinedStatus by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var comments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubPullRequestComment&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var commentsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var detail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;GitHubPullRequestDetailResult?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var expandedFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptySet&lt;String&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var files by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubPullRequestFile&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var filesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var pullRequests by remember(client, session?.user?.login, selectedFilter) { mutableStateOf(emptyList&lt;GitHubPullRequest&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var reviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubPullRequestReview&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var reviewsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var statuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList&lt;GitHubCommitStatus&gt;()) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$var statusesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubPullRequestsScreen.kt$}</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$(availableBytes &lt; MIN_STAGING_HEADROOM_BYTES || assetSize &gt; (availableBytes - MIN_STAGING_HEADROOM_BYTES) / copiesNeeded)</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$cleanupReleaseDownloadDestination(applicationContext, it, releasePersistablePermission = it == destinationUri)</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$client</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$if</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$if (destinationUri != null) forgetReleaseDownloadDestination(applicationContext, releaseAssetWorkName(repository.id, assetId))</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$internal</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$private fun notificationId()</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$resolver.openOutputStream(uri, "w")?.buffered()?.use { output -&gt; staging.inputStream().buffered().use { it.copyTo(output) } }</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$val assetName = inputData.getString(ReleaseDownloadKeys.ASSET_NAME)?.takeIf(String::isNotBlank) ?: return failure("invalid")</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$val owner = inputData.getString(ReleaseDownloadKeys.OWNER)?.takeIf(String::isNotBlank) ?: return failure("invalid")</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$val repositoryName = inputData.getString(ReleaseDownloadKeys.REPO)?.takeIf(String::isNotBlank) ?: return failure("invalid")</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$writePendingDownload(staging, releaseAssetFileName(assetName)) { createdUri -&gt; publishedUri = createdUri }</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadWorker.kt$internal</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloads.kt$GitHubReleaseAssetClient$"repos/${encodePathSegment(repository.owner)}/${encodePathSegment(repository.name)}/releases/assets/$assetId"</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadsTest.kt$GitHubReleaseDownloadsTest$assertEquals(URI("https://assets.example.net/file?sig=temporary"), validateReleaseAssetRedirect("https://assets.example.net/file?sig=temporary"))</ID>
+    <ID>MaxLineLength:GitHubReleaseDownloadsTest.kt$GitHubReleaseDownloadsTest$assertEquals(expected, parseSha256Sums("$expected app-release.apk\n${"b".repeat(64)} *other.apk", "app-release.apk"))</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$"hash_mismatch" -&gt; "Hash não confere com ${info.outputData.getString(ReleaseDownloadKeys.HASH_SOURCE)?.takeIf(String::isNotBlank) ?: "a fonte publicada"}; arquivo descartado."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Button</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$GitHubHttpError.FORBIDDEN -&gt; "Sem permissão para acessar esta release. Exibindo as releases do repositório."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$GitHubHttpError.NETWORK -&gt; "Sem conexão para abrir a release exata. Exibindo as releases disponíveis."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$GitHubHttpError.RATE_LIMITED -&gt; "Limite de requisições do GitHub atingido ao buscar a release."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$OutlinedButton</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Row</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Surface</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Text("Nenhuma release publicada neste repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Text(downloadHashLabel(info), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Text(downloadProgressLabel(info), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$Text(releaseBadges(release, isLatest), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$color = if (asset.isApk) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$dismissButton = { TextButton(onClick = { showInstallPermission = false; pendingInstallUri = null }) { Text("Cancelar") } }</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$else -&gt; "Não foi possível carregar a release exata. Exibindo as releases do repositório."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$if</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$listOfNotNull(release.publishedAt?.let(::formatReleaseTime), release.author?.let { "por $it" }).joinToString(" · ")</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$operationError = "O Android não permitiu manter acesso ao destino escolhido. Tente outro local em Downloads."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$private</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$release.publishedAt?.let { Text(formatReleaseTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$return</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$targetFallbackMessage = "A release desta notificação não foi encontrada no repositório. Exibindo as releases disponíveis."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$targetFallbackMessage = "Esta release não está disponível offline no cache local. Exibindo as releases em cache do repositório."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$targetFallbackMessage = "Limite de requisições do GitHub atingido ao buscar a release da notificação."</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$targetFallbackMessage = "Não foi possível acessar a release da notificação: ${finalPage.error?.userMessage ?: finalPage.message}"</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$text = { Text("O Android pede que você permita ao ControleGitHub abrir o instalador de APKs. A instalação ainda exige sua confirmação no instalador do sistema.") }</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$val</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$val sortedAssets = remember(release) { release.assets.sortedWith(compareBy({ !it.isApk }, { !it.isChecksum }, { it.name })) }</ID>
+    <ID>MaxLineLength:GitHubReleasesScreen.kt$while</ID>
+    <ID>MaxLineLength:GitHubReleasesTest.kt$GitHubReleasesTest$val singleJson = """{"id":999,"tag_name":"v0.9.0","name":"Antiga em cache","draft":false,"prerelease":false,"assets":[]}"""</ID>
+    <ID>MaxLineLength:GitHubRepositories.kt$GitHubRepositoryPager.Companion$const val FIRST_PAGE_PATH = "/user/repos?visibility=all&amp;affiliation=owner%2Ccollaborator%2Corganization_member&amp;sort=full_name&amp;direction=asc&amp;per_page=100"</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Column</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Row</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text(" · ★ ${repository.stars}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("@${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("A lista da conta está vazia ou não há repositórios concedidos a este app.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Nenhum repositório público encontrado para a busca.", fontWeight = FontWeight.SemiBold)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Não foi possível carregar favoritos", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Os critérios consideram apenas os repositórios carregados.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Pesquisando repositórios no GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Seus repositórios", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text("Tente outro termo, nome de repositório ou organização.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$Text(repository.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$favoritesWriteError -&gt; Text("Não foi possível salvar o favorito", color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$if</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$item(span = fullSpan) { Text("Não foi possível apagar ou restaurar favoritos. Tente sair novamente.", color = MaterialTheme.colorScheme.error) }</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$item(span = fullSpan) { Text("Não foi possível encerrar a sessão segura. Tente sair novamente.", color = MaterialTheme.colorScheme.error) }</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$languageFilter = if (languageFilter.equals(language, ignoreCase = true)) null else language</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$resolvedRepositories</ID>
+    <ID>MaxLineLength:GitHubRepositoriesScreen.kt$val</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetail.kt$GitHubRepositoryDetailLoader$confirmRepositoryEmpty(client, accessToken, repository.owner, repository.name).status == RepositoryEmptyStatus.EMPTY</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$DetailError(readme.error, readme.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$ResponsiveKeyValueRow("Issues + PRs abertas", current.detail.openIssuesAndPullRequests?.toString())</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$Text("README não encontrado para este repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$Text(current.detail.description?.takeIf(String::isNotBlank) ?: "Sem descrição", color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$if (socialState?.starred == true) "Com estrela no GitHub" else "Estrela no GitHub"</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$if (socialState?.watching == true) "Acompanhando (Watch)" else "Acompanhar (Watch)"</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$null</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$var actionsOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$var codeBranch by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf&lt;String?&gt;(null) }</ID>
+    <ID>MaxLineLength:GitHubRepositoryDetailScreen.kt$var createIssueOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }</ID>
+    <ID>MaxLineLength:GitHubRepositoryWorkScreen.kt$"${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}"</ID>
+    <ID>MaxLineLength:GitHubRepositoryWorkScreen.kt$var</ID>
+    <ID>MaxLineLength:GitHubSessionManager.kt$GitHubSessionManager$(credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis &gt; nowMillis())</ID>
+    <ID>MaxLineLength:GitHubSessionManager.kt$GitHubSessionManager$if</ID>
+    <ID>MaxLineLength:GitHubSessionManager.kt$GitHubSessionManager$saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))</ID>
+    <ID>MaxLineLength:GitHubSessionManagerTest.kt$GitHubSessionManagerTest$refresh = { refreshCalls++; OAuthTokenResult.Success(SessionCredentials("new-access", "new-refresh", 800_000, 900_000)) }</ID>
+    <ID>MaxLineLength:GitHubSessionManagerTest.kt$GitHubSessionManagerTest.FakeStore$private</ID>
+    <ID>MaxLineLength:GitHubSignIn.kt$OutlinedButton</ID>
+    <ID>MaxLineLength:GitHubSignIn.kt$Text(message.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:IssueMetadataAndStateTest.kt$IssueMetadataAndStateTest$return ServerFixture(server, URI.create("http://127.0.0.1:${server.address.port}/"), lastMethod, lastPath, lastAuth, lastBody) { count }</ID>
+    <ID>MaxLineLength:KanbanStoreTest.kt$KanbanStoreTest.&lt;no name provided&gt;$override suspend fun setColumn(accountLogin: String, issueIdentity: String, column: KanbanColumn)</ID>
+    <ID>MaxLineLength:MainActivity.kt$Button</ID>
+    <ID>MaxLineLength:MainActivity.kt$Icon(AppIcons.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))</ID>
+    <ID>MaxLineLength:MainActivity.kt$NavigationBar</ID>
+    <ID>MaxLineLength:MainActivity.kt$NavigationBarItem</ID>
+    <ID>MaxLineLength:MainActivity.kt$Row</ID>
+    <ID>MaxLineLength:MainActivity.kt$Surface</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("Isso remove a sessão e os dados privados deste dispositivo. A autorização do aplicativo continuará ativa no GitHub até ser revogada nas configurações da conta.")</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("Não foi possível validar a sessão agora. Ela continua protegida no dispositivo.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("Repositórios, issues e pull requests.\nTudo encontra seu lugar, no seu Android.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 26.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("Seu código.\nSua visão.\nSeu controle.", fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text("● ${repo.language} ☆ ${repo.stars} ◉ ${repo.issues}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$Text(session?.let { "Conta conectada: @${it.user.login}" } ?: "Nenhuma conta conectada", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$else</ID>
+    <ID>MaxLineLength:MainActivity.kt$if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page]</ID>
+    <ID>MaxLineLength:MainActivity.kt$if (session == null) Text("Modo demonstração · dados fictícios", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$if (sessionStorageError) Text("A sessão saiu da tela, mas o armazenamento seguro informou falha.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$if (sessionStorageError) Text("Não foi possível atualizar o armazenamento seguro da sessão.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)</ID>
+    <ID>MaxLineLength:MainActivity.kt$if (storageError) Text("O armazenamento seguro informou uma falha na operação anterior.", color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Panel { Text("BOM DIA, DEVELOPER", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp); Spacer(Modifier.height(10.dp)); Text("Menos abas.\nMais clareza.", fontSize = 32.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); Text("Acompanhe o que precisa de você em um só lugar.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Panel { Text(selected.description, fontSize = 18.sp); Spacer(Modifier.height(16.dp)); Text("${selected.language} · ${selected.stars} estrelas · ${selected.issues} issues", color = MaterialTheme.colorScheme.primary) } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("3", "Repositórios", Modifier.weight(1f)); Metric("13", "Issues abertas", Modifier.weight(1f)) } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Section("Precisa da sua atenção"); WorkCard("PR #12", "Revisar navegação Android", "controlegithub · há 2 horas") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Section("Visão geral"); Text("Branch principal: main\nVisibilidade: público\nÚltima atividade: hoje (exemplo)", color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 28.sp) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { Text("Triagem e ações no GitHub estarão disponíveis após a integração da conta.", color = MaterialTheme.colorScheme.onSurfaceVariant) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$item { WorkCard("ISSUE #18", "Preparar primeira versão Android", "controlegithub · planejamento") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$private</ID>
+    <ID>MaxLineLength:MainActivity.kt$session?.let { Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$uriHandler.openUri("https://github.com/settings/connections/applications/${BuildConfig.GITHUB_OAUTH_CLIENT_ID}")</ID>
+    <ID>MaxLineLength:MainActivity.kt$val icons = listOf(Icons.Outlined.Home, AppIcons.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)</ID>
+    <ID>MaxLineLength:MarkdownEditor.kt$GitHubMarkdownContent(field.text.ifBlank { "Sem texto para pré-visualizar." }, modifier = Modifier.testTag("${fieldTag}_rendered"))</ID>
+    <ID>MaxLineLength:MarkdownEditor.kt$return MentionSuggestions(mergeMentionLogins(if (resolved) collaborators else null, participants), !resolved &amp;&amp; enabled)</ID>
+    <ID>MaxLineLength:MarkdownEditor.kt$supportingText = supportingText?.let { error -&gt; { Text(error, color = MaterialTheme.colorScheme.error) } }</ID>
+    <ID>MaxLineLength:MarkdownEditor.kt$val edited = applyMarkdownShortcut(field.text, field.selection.start, field.selection.end, shortcut)</ID>
+    <ID>MaxLineLength:RecentRepositories.kt$if</ID>
+    <ID>MaxLineLength:RecentRepositoriesTest.kt$RecentRepositoriesTest$RecentRepositoryEntry(id = 10L, owner = "octocat", name = "first", fullName = "octocat/first", isPrivate = true)</ID>
+    <ID>MaxLineLength:RecentRepositoriesTest.kt$RecentRepositoriesTest$RecentRepositoryEntry(id = 20L, owner = "octocat", name = "second", fullName = "octocat/second", isPrivate = false)</ID>
+    <ID>MaxLineLength:RecentRepositoriesTest.kt$RecentRepositoriesTest$fun</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertEquals("Hash no SHA256SUMS.txt deve coincidir com o hash oficial da release", canonicalSha256, declaredHash)</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertEquals("Nome do artefato deve ser ControleGitHub-v2.9.0.apk", "ControleGitHub-v2.9.0.apk", declaredFilename)</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertEquals("O hash real de ControleGitHub-v2.9.0.apk deve bater com SHA256SUMS.txt", expectedHash, computedHash)</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Deve referenciar o canal oficial GitHub Releases", text.contains("github.com/playertwo1/controlegithub/releases"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Guia de operação deve conter orientações de compatibilidade e rollback", operacaoText.contains("Rollback") || operacaoText.contains("rollback"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Guia de operação deve conter procedimentos de suporte e issues", operacaoText.contains("github.com/playertwo1/controlegithub/issues"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Guia de operação deve descrever revogação remota no portal do GitHub", operacaoText.contains("settings/applications") || operacaoText.contains("Authorized OAuth Apps"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Manual deve orientar sobre autenticação Device Flow", manualText.contains("Device Flow") || manualText.contains("github.com/login/device"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Manual deve orientar sobre logout seguro", manualText.contains("Sair") || manualText.contains("Logout"))</ID>
+    <ID>MaxLineLength:ReleaseDeliveryVerificationTest.kt$ReleaseDeliveryVerificationTest$assertTrue("Manual deve orientar sobre o modo offline", manualText.contains("offline") || manualText.contains("Offline"))</ID>
+    <ID>MaxLineLength:ReleaseEndToEndAcceptanceTest.kt$ReleaseEndToEndAcceptanceTest$assertTrue("Arquivo de evidência $evidencePath para tarefa $id deve existir no disco", evidenceFile.exists())</ID>
+    <ID>MaxLineLength:ReleaseEndToEndAcceptanceTest.kt$ReleaseEndToEndAcceptanceTest$val taskRegex = Regex("""\{[^{}]*"id":\s*"([^"]+)"[^{}]*"status":\s*"([^"]+)"[^{}]*"evidence":\s*(null|"[^"]+")[^{}]*\}""", RegexOption.DOT_MATCHES_ALL)</ID>
+    <ID>MaxLineLength:ReleaseUpgradePersistenceTest.kt$ReleaseUpgradePersistenceTest$assertTrue("Build deve ler secrets locais ignoradas em .secrets", gradleText.contains(".secrets/signing.properties"))</ID>
+    <ID>MaxLineLength:ReleaseUpgradePersistenceTest.kt$ReleaseUpgradePersistenceTest$assertTrue("Build deve resolver o caminho do keystore a partir da raiz", gradleText.contains("rootProject.file(it)"))</ID>
+    <ID>MaxLineLength:RepositoryHealthTest.kt$RepositoryHealthTest$"/repos/me/empty" to (200 to """{"id":1,"name":"empty","full_name":"me/empty","owner":{"login":"me"},"private":false,"size":0}""")</ID>
+    <ID>MaxLineLength:RepositoryHealthTest.kt$RepositoryHealthTest$"/repos/me/falsezero" to (200 to """{"id":2,"name":"falsezero","full_name":"me/falsezero","owner":{"login":"me"},"private":false,"size":0,"pushed_at":"2026-10-19T12:00:00Z"}""")</ID>
+    <ID>MaxLineLength:RepositoryHealthTest.kt$RepositoryHealthTest$repositoryHealth(emptyLoaded.detail.pushedAt, emptyLoaded.detail.archived, now, emptyLoaded.detail.confirmedEmpty).status</ID>
+    <ID>MaxLineLength:RepositoryHealthTest.kt$RepositoryHealthTest$repositoryHealth(falseZeroLoaded.detail.pushedAt, falseZeroLoaded.detail.archived, now, falseZeroLoaded.detail.confirmedEmpty).status</ID>
+    <ID>MaxLineLength:RepositorySortTest.kt$RepositorySortTest$assertEquals(listOf(2L, 4L, 1L, 3L), sortGitHubRepositories(repos, RepositorySort.MOST_STALE, now).map { it.id })</ID>
+    <ID>MaxLineLength:SecureSessionStore.kt$SecureSessionStore$private</ID>
+    <ID>MaxLineLength:SecureSessionStore.kt$SessionCredentials$override fun toString()</ID>
+    <ID>MaxLineLength:SecurityAndPrivacyAuditTest.kt$SecurityAndPrivacyAuditTest$assertEquals("Manifesto deve declarar somente permissões explicadas na política de privacidade", expectedPermissions, declaredPermissions)</ID>
+    <ID>MaxLineLength:SubmitPullRequestReviewTest.kt$SubmitPullRequestReviewTest$fun</ID>
+    <ID>NestedBlockDepth:GitHubCodeBrowser.kt$internal fun highlightCode(line: String, language: CodeLanguage): List&lt;CodeToken&gt;</ID>
+    <ID>NestedBlockDepth:GitHubHttpClient.kt$GitHubHttpCall$fun execute(): GitHubHttpResult</ID>
+    <ID>NestedBlockDepth:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$fun load(url: String): MarkdownImageLoadResult</ID>
+    <ID>NestedBlockDepth:GitHubPagination.kt$GitHubPaginator$@Synchronized fun loadNext(): GitHubPageResult&lt;T&gt;</ID>
+    <ID>NestedBlockDepth:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$override suspend fun doWork(): Result</ID>
+    <ID>NestedBlockDepth:GitHubReleaseDownloads.kt$GitHubReleaseAssetClient$fun download( repository: GitHubRepository, assetId: Long, accessToken: String, output: OutputStream, isCancelled: () -&gt; Boolean = { false }, onProgress: (downloaded: Long, total: Long?) -&gt; Unit = { _, _ -&gt; } ): DownloadedReleaseAsset</ID>
+    <ID>NestedBlockDepth:GitHubRepositoriesScreen.kt$@Composable internal fun GitHubRepositoriesScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession?, sessionRestoring: Boolean, sessionStorageError: Boolean, sessionExpired: Boolean, onConnected: suspend (GitHubSession) -&gt; Boolean, onSessionExpired: (GitHubSession) -&gt; Unit, onLogout: () -&gt; Unit, onAppearance: () -&gt; Unit, favoritesStore: RepositoryFavoritesStore? = null, favoriteCleanupError: Boolean = false, favoriteOperations: Mutex = remember { Mutex() }, cacheStore: GitHubCacheStore? = null, gridPreferences: RepositoryGridPreferences? = null )</ID>
+    <ID>NestedBlockDepth:GitHubSessionManager.kt$GitHubSessionManager$private suspend fun loadProfile(accessToken: String): ProfileOutcome</ID>
+    <ID>NestedBlockDepth:LocalAlerts.kt$LocalNotificationManager$fun notifyNewEvents(context: Context, items: List&lt;GitHubNotification&gt;): Int</ID>
+    <ID>ReturnCount:AppShortcuts.kt$internal fun resolveAppShortcutPage(action: String?, dataUri: String?): Int?</ID>
+    <ID>ReturnCount:BackgroundSync.kt$SyncScheduler$fun schedule( context: Context, enabled: Boolean, intervalMinutes: Long, wifiOnly: Boolean, requiresBatteryNotLow: Boolean ): Boolean</ID>
+    <ID>ReturnCount:DailySummaryLoader.kt$DailySummaryLoader$private fun &lt;T&gt; readFromCache( accountLogin: String, keys: List&lt;String&gt;, parse: (String) -&gt; List&lt;T&gt; ): DomainFetchResult&lt;T&gt;</ID>
+    <ID>ReturnCount:DailySummaryLoader.kt$DailySummaryLoader$private fun parseRepoIdentifier(owner: String, name: String): RepoIdentifier?</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$CancellableLogHostResolver$fun resolve(host: String, cancelled: AtomicBoolean): Array&lt;InetAddress&gt;?</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$GitHubActionJobLogsLoader$fun load(jobId: Long): GitHubActionJobLogsResult</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun exchangeLogHttpResponse( socket: Socket, uri: URI, cancelled: AtomicBoolean ): GitHubActionJobLogsResult</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun openPinnedLogSocket( uri: URI, addresses: List&lt;InetAddress&gt;, cancelled: AtomicBoolean, activeSocket: AtomicReference&lt;Socket?&gt;, connectRaw: (Socket, InetAddress, Int, Int) -&gt; Unit = { raw, address, port, timeout -&gt; raw.connect(InetSocketAddress(address, port), timeout) }, sslSocketFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory, peerAddressMatches: (Socket, InetAddress, Int) -&gt; Boolean = { raw, address, port -&gt; val remote = raw.remoteSocketAddress as? InetSocketAddress raw.isConnected &amp;&amp; remote?.port == port &amp;&amp; remote.address?.address?.contentEquals(address.address) == true } ): SSLSocket?</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun parseJobLogPayload( bytes: ByteArray, contentType: String?, contentEncoding: String?, maxBytes: Int = 1_048_576 ): GitHubActionJobLogsResult</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun parseLogDownloadUri(location: String): URI?</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun readHttpBody(input: BufferedInputStream, headers: Map&lt;String, String&gt;, byteLimit: Int): ByteArray</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$internal fun validateLogDownloadUri( location: String, resolveHost: (String) -&gt; Array&lt;InetAddress&gt; = InetAddress::getAllByName ): ValidatedLogDownloadTarget?</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$private fun incompleteUtf8SuffixLength(bytes: ByteArray): Int</ID>
+    <ID>ReturnCount:GitHubActionJobLogs.kt$private fun validLookaheadCompletesUtf8(bytes: ByteArray, limit: Int, incompleteSuffix: Int): Boolean</ID>
+    <ID>ReturnCount:GitHubCache.kt$internal fun isCacheableResource(resourceKey: String, payload: String): Boolean</ID>
+    <ID>ReturnCount:GitHubCodeBrowser.kt$private fun parseFile(item: JSONObject): CodeListing.File</ID>
+    <ID>ReturnCount:GitHubHttpClient.kt$GitHubHttpCall$fun execute(): GitHubHttpResult</ID>
+    <ID>ReturnCount:GitHubIssueDetail.kt$internal fun createIssueComment( client: GitHubHttpClient, accessToken: String, repository: String, issueNumber: Int, body: String, isOffline: Boolean = false ): CreateIssueCommentResult</ID>
+    <ID>ReturnCount:GitHubIssueDetail.kt$internal fun editGitHubIssue( client: GitHubHttpClient, accessToken: String, currentIssue: GitHubIssue, title: String, body: String?, labels: List&lt;String&gt;? = null, assignees: List&lt;String&gt;? = null, isOffline: Boolean = false ): EditIssueResult</ID>
+    <ID>ReturnCount:GitHubIssueDetail.kt$internal fun updateIssueState( client: GitHubHttpClient, accessToken: String, currentIssue: GitHubIssue, newState: GitHubIssueState, isOffline: Boolean = false ): MutateIssueStateResult</ID>
+    <ID>ReturnCount:GitHubIssues.kt$internal fun createGitHubIssue( client: GitHubHttpClient, accessToken: String, repository: String, title: String, body: String?, isOffline: Boolean = false ): CreateIssueResult</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$internal fun appendMarkdownRoute( stack: List&lt;GitHubMarkdownDestination&gt;, destination: GitHubMarkdownDestination ): List&lt;GitHubMarkdownDestination&gt;?</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$internal fun automaticReadmeImageUrl( rawSource: String, repository: GitHubMarkdownRepositoryImages? ): String?</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$internal fun classifyGitHubMarkdownLink(rawDestination: String): GitHubMarkdownLinkTarget?</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$internal fun resolveGitHubMarkdownImage( rawSource: String, repository: GitHubMarkdownRepositoryImages? ): String?</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$private fun isMalformedIssueOrPullPath(rawPath: String): Boolean</ID>
+    <ID>ReturnCount:GitHubMarkdown.kt$private fun parseGitHubPath(rawPath: String): GitHubMarkdownDestination?</ID>
+    <ID>ReturnCount:GitHubMarkdownImageLoader.kt$GitHubMarkdownImageLoader$fun load(url: String): MarkdownImageLoadResult</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$internal fun fetchNotificationThread( client: GitHubHttpClient, accessToken: String, threadId: String, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null ): GitHubNotification?</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$internal fun findCachedNotificationThread( cacheStore: GitHubCacheStore?, accountLogin: String?, threadId: String ): GitHubNotification?</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$internal fun notificationDestination(item: GitHubNotification): GitHubNotificationDestination</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$internal fun notificationRepository(item: GitHubNotification): GitHubRepository?</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$internal fun releaseDestinationFallbackReason(item: GitHubNotification): String?</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$private fun parseTrustedReleaseId(item: GitHubNotification): Long?</ID>
+    <ID>ReturnCount:GitHubNotifications.kt$private fun trustedGitHubApiUri(rawUrl: String?): URI?</ID>
+    <ID>ReturnCount:GitHubOAuthClient.kt$GitHubOAuthClient$private fun parseExpiry(values: Map&lt;String, String&gt;, field: String): Long?</ID>
+    <ID>ReturnCount:GitHubOAuthClient.kt$GitHubOAuthClient$private fun parseTokenResponse(response: String): OAuthTokenResult</ID>
+    <ID>ReturnCount:GitHubPagination.kt$GitHubLinkHeader$fun next(header: String?): NextPage</ID>
+    <ID>ReturnCount:GitHubPagination.kt$GitHubPaginator$@Synchronized fun loadNext(): GitHubPageResult&lt;T&gt;</ID>
+    <ID>ReturnCount:GitHubPagination.kt$GitHubPaginator$private fun addPage(path: String, response: GitHubHttpResult.Success): GitHubPageResult&lt;T&gt;</ID>
+    <ID>ReturnCount:GitHubPullRequests.kt$internal fun createPullRequestComment( client: GitHubHttpClient, accessToken: String, repository: String, pullNumber: Int, body: String, isOffline: Boolean = false ): CreatePullRequestCommentResult</ID>
+    <ID>ReturnCount:GitHubPullRequests.kt$internal fun submitPullRequestReview( client: GitHubHttpClient, accessToken: String, repository: String, pullNumber: Int, event: PullRequestReviewEvent, body: String?, commitId: String? = null, isOffline: Boolean = false ): SubmitPullRequestReviewResult</ID>
+    <ID>ReturnCount:GitHubPullRequests.kt$private fun JSONObject.optionalNonNegativeInt(key: String): Int?</ID>
+    <ID>ReturnCount:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker$override suspend fun doWork(): Result</ID>
+    <ID>ReturnCount:GitHubReleases.kt$internal fun fetchSingleRelease( client: GitHubHttpClient, accessToken: String, repository: GitHubRepository, releaseId: Long, cacheStore: GitHubCacheStore? = null, accountLogin: String? = null ): SingleReleaseLookupResult</ID>
+    <ID>ReturnCount:GitHubReleases.kt$internal fun findCachedSingleRelease( cacheStore: GitHubCacheStore?, accountLogin: String?, repository: GitHubRepository, releaseId: Long ): GitHubRelease?</ID>
+    <ID>ReturnCount:GitHubRepositoryBrowserUrl.kt$internal fun githubRepositoryBrowserUrl(fullName: String): String?</ID>
+    <ID>ReturnCount:GitHubRepositoryDetail.kt$GitHubRepositoryDetailLoader$fun load(repository: GitHubRepository): GitHubRepositoryDetailResult</ID>
+    <ID>ReturnCount:GitHubRepositoryDetailScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun GitHubRepositoryDetailScreen( modifier: Modifier, client: GitHubHttpClient, session: GitHubSession, repository: GitHubRepository, onBack: () -&gt; Unit, backContentDescription: String = "Voltar aos repositórios", onSessionExpired: (GitHubSession) -&gt; Unit, onAppearance: () -&gt; Unit, isOffline: Boolean = session.isOffline, cacheStore: GitHubCacheStore? = null, isActive: Boolean = true, initialReleasesOpen: Boolean = false, initialReleaseId: Long? = null, initialReleaseFallbackMessage: String? = null )</ID>
+    <ID>ReturnCount:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$fun loadState(owner: String, repo: String): GitHubRepositorySocialResult</ID>
+    <ID>ReturnCount:GitHubRepositorySocial.kt$GitHubRepositorySocialClient$fun setWatching( owner: String, repo: String, targetWatching: Boolean, currentStarred: Boolean = false ): GitHubRepositorySocialResult</ID>
+    <ID>ReturnCount:GitHubSessionManager.kt$GitHubSessionManager$private suspend fun refresh(current: SessionCredentials): RefreshOutcome</ID>
+    <ID>ReturnCount:GitHubSessionManager.kt$GitHubSessionManager$suspend fun restore(): SessionRestoreResult</ID>
+    <ID>ReturnCount:LocalAlerts.kt$LocalNotificationManager$fun notifyNewEvents(context: Context, items: List&lt;GitHubNotification&gt;): Int</ID>
+    <ID>ReturnCount:LocalAlerts.kt$internal fun planLocalAlerts(items: List&lt;GitHubNotification&gt;): List&lt;PlannedLocalAlert&gt;</ID>
+    <ID>ReturnCount:MarkdownEditor.kt$MentionLoginCache$fun get(key: String): List&lt;String&gt;?</ID>
+    <ID>ReturnCount:MarkdownEditor.kt$internal fun mentionQuery(text: String, cursor: Int): String?</ID>
+    <ID>ReturnCount:RecentRepositories.kt$DataStoreRecentRepositoriesStore$override suspend fun recordVisit( accountLogin: String, entry: RecentRepositoryEntry ): List&lt;RecentRepositoryEntry&gt;</ID>
+    <ID>ReturnCount:RecentRepositories.kt$internal fun decodeRecentRepositories(raw: String?): List&lt;RecentRepositoryEntry&gt;</ID>
+    <ID>ReturnCount:RecentRepositories.kt$internal fun isValidRecentRepositoryEntry(entry: RecentRepositoryEntry): Boolean</ID>
+    <ID>ReturnCount:RepositoryHealth.kt$internal fun checkEmptyRepositoryCandidates( repositories: List&lt;GitHubRepository&gt;, existingResults: Map&lt;Long, RepositoryEmptyStatus&gt;, maxChecks: Int = MAX_EMPTY_CANDIDATE_CHECKS_PER_BATCH, isCancelled: () -&gt; Boolean = { false }, probe: (GitHubRepository) -&gt; RepositoryEmptyProbeResult ): Map&lt;Long, RepositoryEmptyStatus&gt;</ID>
+    <ID>SwallowedException:KanbanStoreTest.kt$KanbanStoreTest$e: CancellationException</ID>
+    <ID>ThrowingExceptionsWithoutMessageOrCause:GitHubHttpClient.kt$GitHubHttpClient$IllegalArgumentException()</ID>
+    <ID>ThrowsCount:DeviceSignInFlow.kt$internal suspend fun authorizeDeviceFlow( requestCode: suspend () -&gt; DeviceAuthorization, poll: suspend (deviceCode: String, intervalSeconds: Long) -&gt; DevicePoll, loadProfile: suspend (accessToken: String) -&gt; GitHubUser?, onAuthorization: (DeviceAuthorization) -&gt; Unit, nowMillis: () -&gt; Long = System::currentTimeMillis, waitMillis: suspend (Long) -&gt; Unit = { delay(it) } ): GitHubSession</ID>
+    <ID>ThrowsCount:GitHubActionJobLogs.kt$internal fun openPinnedLogSocket( uri: URI, addresses: List&lt;InetAddress&gt;, cancelled: AtomicBoolean, activeSocket: AtomicReference&lt;Socket?&gt;, connectRaw: (Socket, InetAddress, Int, Int) -&gt; Unit = { raw, address, port, timeout -&gt; raw.connect(InetSocketAddress(address, port), timeout) }, sslSocketFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory, peerAddressMatches: (Socket, InetAddress, Int) -&gt; Boolean = { raw, address, port -&gt; val remote = raw.remoteSocketAddress as? InetSocketAddress raw.isConnected &amp;&amp; remote?.port == port &amp;&amp; remote.address?.address?.contentEquals(address.address) == true } ): SSLSocket?</ID>
+    <ID>ThrowsCount:GitHubActionJobLogs.kt$internal fun readHttpBody(input: BufferedInputStream, headers: Map&lt;String, String&gt;, byteLimit: Int): ByteArray</ID>
+    <ID>ThrowsCount:GitHubActionJobLogs.kt$private fun readHttpHeaders(input: BufferedInputStream): Map&lt;String, String&gt;</ID>
+    <ID>ThrowsCount:GitHubActionJobLogs.kt$private fun readHttpLine(input: BufferedInputStream, maxBytes: Int): String</ID>
+    <ID>ThrowsCount:GitHubIssueDetail.kt$internal fun parseGitHubIssueDetail(json: String, expected: GitHubIssue): GitHubIssueDetail</ID>
+    <ID>ThrowsCount:GitHubIssues.kt$private fun JSONObject.toGitHubIssue(fallbackRepository: String? = null): GitHubIssue</ID>
+    <ID>ThrowsCount:GitHubOAuthClient.kt$GitHubOAuthClient$private fun parseDeviceAuthorization(response: String): DeviceAuthorization</ID>
+    <ID>ThrowsCount:GitHubOAuthClient.kt$GitHubUser.Companion$fun parse(json: String): GitHubUser</ID>
+    <ID>ThrowsCount:GitHubOAuthClient.kt$OAuthHttpCall$fun execute(): T</ID>
+    <ID>ThrowsCount:GitHubPullRequestArtifacts.kt$internal fun parseGitHubCommitStatuses(json: String, expectedSha: String): GitHubCommitStatusSummary</ID>
+    <ID>ThrowsCount:GitHubPullRequests.kt$internal fun parseGitHubPullRequestDetail( json: String, repository: String, expectedNumber: Int ): GitHubPullRequestDetail</ID>
+    <ID>ThrowsCount:GitHubPullRequests.kt$internal fun parseGitHubPullRequestSearch( json: String, filter: GitHubPullRequestFilter ): GitHubPullRequestSearch</ID>
+    <ID>ThrowsCount:GitHubPullRequests.kt$private fun JSONObject.requiredRepositoryUrl(key: String): String</ID>
+    <ID>ThrowsCount:GitHubPullRequests.kt$private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): GitHubPullRequest</ID>
+    <ID>ThrowsCount:GitHubPullRequests.kt$private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRequest</ID>
+    <ID>ThrowsCount:GitHubReleaseDownloads.kt$GitHubReleaseAssetClient$fun download( repository: GitHubRepository, assetId: Long, accessToken: String, output: OutputStream, isCancelled: () -&gt; Boolean = { false }, onProgress: (downloaded: Long, total: Long?) -&gt; Unit = { _, _ -&gt; } ): DownloadedReleaseAsset</ID>
+    <ID>ThrowsCount:GitHubRepositories.kt$internal fun parseGitHubRepositories(json: String): List&lt;GitHubRepository&gt;</ID>
+    <ID>ThrowsCount:GitHubRepositoryDetail.kt$internal fun parseGitHubReadme(json: String): String</ID>
+    <ID>ThrowsCount:GitHubRepositoryDetail.kt$internal fun parseGitHubRepositoryDetail(json: String): GitHubRepositoryDetail</ID>
+    <ID>TooGenericExceptionCaught:GitHubActionJobLogs.kt$BoundedLegacyLogDnsQueries$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:GitHubHttpClient.kt$GitHubHttpCall$error: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:GitHubNotifications.kt$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:GitHubOAuthClient.kt$OAuthHttpCall$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:GitHubReleaseDownloadWorker.kt$failure: RuntimeException</ID>
+    <ID>TooManyFunctions:AccessibilityComponents.kt$com.playertwo.controlegithub.AccessibilityComponents.kt</ID>
+    <ID>TooManyFunctions:GitHubActionJobLogs.kt$com.playertwo.controlegithub.GitHubActionJobLogs.kt</ID>
+    <ID>TooManyFunctions:GitHubActions.kt$com.playertwo.controlegithub.GitHubActions.kt</ID>
+    <ID>TooManyFunctions:GitHubCodeBrowser.kt$com.playertwo.controlegithub.GitHubCodeBrowser.kt</ID>
+    <ID>TooManyFunctions:GitHubIssueDetail.kt$com.playertwo.controlegithub.GitHubIssueDetail.kt</ID>
+    <ID>TooManyFunctions:GitHubIssues.kt$com.playertwo.controlegithub.GitHubIssues.kt</ID>
+    <ID>TooManyFunctions:GitHubMarkdownContent.kt$com.playertwo.controlegithub.GitHubMarkdownContent.kt</ID>
+    <ID>TooManyFunctions:GitHubNotifications.kt$com.playertwo.controlegithub.GitHubNotifications.kt</ID>
+    <ID>TooManyFunctions:GitHubPullRequestArtifacts.kt$com.playertwo.controlegithub.GitHubPullRequestArtifacts.kt</ID>
+    <ID>TooManyFunctions:GitHubPullRequests.kt$com.playertwo.controlegithub.GitHubPullRequests.kt</ID>
+    <ID>TooManyFunctions:GitHubPullRequestsScreen.kt$com.playertwo.controlegithub.GitHubPullRequestsScreen.kt</ID>
+    <ID>TooManyFunctions:GitHubReleaseDownloadWorker.kt$GitHubReleaseDownloadWorker : CoroutineWorker</ID>
+    <ID>TooManyFunctions:GitHubReleases.kt$com.playertwo.controlegithub.GitHubReleases.kt</ID>
+    <ID>TooManyFunctions:MainActivity.kt$com.playertwo.controlegithub.MainActivity.kt</ID>
+    <ID>TooManyFunctions:MarkdownEditor.kt$com.playertwo.controlegithub.MarkdownEditor.kt</ID>
+    <ID>TooManyFunctions:SecureSessionStore.kt$SecureSessionStore : SessionCredentialStore</ID>
+    <ID>UseCheckOrError:KanbanStoreTest.kt$KanbanStoreTest.&lt;no name provided&gt;$throw IllegalStateException("disk error")</ID>
+    <ID>WildcardImport:MainActivity.kt$import androidx.compose.foundation.layout.*</ID>
+    <ID>WildcardImport:MainActivity.kt$import androidx.compose.material.icons.outlined.*</ID>
+    <ID>WildcardImport:MainActivity.kt$import androidx.compose.material3.*</ID>
+    <ID>WildcardImport:MainActivity.kt$import androidx.compose.runtime.*</ID>
+    <ID>WildcardImport:RepositorySearchTest.kt$import org.junit.Assert.*</ID>
+  </CurrentIssues>
+</SmellBaseline>
