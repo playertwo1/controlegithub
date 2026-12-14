@@ -1,0 +1,29 @@
+title = "ControleGitHub Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exclude Gradle build outputs"
+paths = [
+    '''(^|/)build/''',
+    '''^\.gradle/''',
+]
+
+[[allowlists]]
+description = "Exclude known synthetic test placeholders"
+regexes = [
+    '''gho_secret123''',
+    '''ghp_1234567890''',
+    '''sec_9876543210''',
+]
+
+[[allowlists]]
+description = "Exclude Mermaid sequence diagram ETag example in docs/ARCHITECTURE.md"
+paths = [
+    '''^docs/ARCHITECTURE\.md$''',
+]
+regexTarget = "line"
+regexes = [
+    '''Pager->>Client: get\(url, token, ifNoneMatch="\\"abc123\\""\)''',
+]

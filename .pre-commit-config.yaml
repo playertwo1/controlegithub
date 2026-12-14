@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+        exclude: (^docs/evidence/artifacts/|^docs/evidence/.*\.log$)
+      - id: trailing-whitespace
+        exclude: (^docs/evidence/artifacts/|^docs/evidence/.*\.log$)
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        exclude: (^docs/evidence/artifacts/|^docs/evidence/.*\.log$|\.bat$)
+      - id: detect-private-key
+      - id: check-added-large-files
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: check-plan
+        name: Validate execution plan (scripts/check_plan.py)
+        entry: python3 scripts/check_plan.py
+        language: system
+        files: ^plan/
+        pass_filenames: false

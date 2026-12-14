@@ -8,7 +8,9 @@ plan/tasks.json com python scripts/check_plan.py e abra o contrato selecionado.
 - Android nativo, Kotlin e Jetpack Compose; interface em português.
 - Não apresente dados de demonstração como dados reais.
 - Nunca versione tokens, chaves de assinatura ou configurações da máquina.
-- Rode `./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug` antes de concluir.
+- Instale os hooks locais uma vez com `pre-commit install` e valide manualmente com `pre-commit run --all-files`.
+- Formate arquivos Kotlin e scripts Gradle com `./gradlew spotlessApply` e verifique com `./gradlew spotlessCheck`.
+- Rode `python3 scripts/check_plan.py` e `./gradlew spotlessCheck assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug` antes de concluir.
 - Para navegação, rode `./gradlew connectedDebugAndroidTest` com emulador ativo.
 - Atualize `PROJECT_STATE.md` quando o estado real mudar; NOT_RUN não é PASS.
 - Mudanças relevantes devem receber auditoria independente pelo diff e evidências.
