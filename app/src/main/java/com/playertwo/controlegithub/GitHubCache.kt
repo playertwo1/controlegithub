@@ -37,6 +37,15 @@ internal data class CachedResponse(
     val etag: String? = null
 )
 
+internal data class CachePutEntry(
+    val accountLogin: String,
+    val resourceKey: String,
+    val payload: String,
+    val statusCode: Int = 200,
+    val ttlMillis: Long = GitHubCacheStore.DEFAULT_TTL_MILLIS,
+    val etag: String? = null
+)
+
 internal interface GitHubCacheStore {
     fun get(accountLogin: String, resourceKey: String): CachedResponse?
     fun put(
@@ -47,6 +56,23 @@ internal interface GitHubCacheStore {
         ttlMillis: Long = DEFAULT_TTL_MILLIS,
         etag: String? = null
     ): Boolean
+    fun putBatch(entries: List<CachePutEntry>): Int {
+        var written = 0
+        for (entry in entries) {
+            if (put(
+                    accountLogin = entry.accountLogin,
+                    resourceKey = entry.resourceKey,
+                    payload = entry.payload,
+                    statusCode = entry.statusCode,
+                    ttlMillis = entry.ttlMillis,
+                    etag = entry.etag
+                )
+            ) {
+                written++
+            }
+        }
+        return written
+    }
     fun updateTimestamp(
         accountLogin: String,
         resourceKey: String,
@@ -113,7 +139,9 @@ internal class SQLiteGitHubCacheStore(
             )
             """.trimIndent()
         )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_cache_account ON response_cache (account_login)")
+        db.execSQL(CREATE_IDX_ACCOUNT_SQL)
+        db.execSQL(CREATE_IDX_ACCOUNT_EXPIRES_SQL)
+        db.execSQL(CREATE_IDX_ACCOUNT_CREATED_SQL)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -123,7 +151,12 @@ internal class SQLiteGitHubCacheStore(
             } catch (_: Exception) {
                 db.execSQL("DROP TABLE IF EXISTS response_cache")
                 onCreate(db)
+                return
             }
+        }
+        if (oldVersion < 3) {
+            db.execSQL(CREATE_IDX_ACCOUNT_EXPIRES_SQL)
+            db.execSQL(CREATE_IDX_ACCOUNT_CREATED_SQL)
         }
     }
 
@@ -164,29 +197,63 @@ internal class SQLiteGitHubCacheStore(
         statusCode: Int,
         ttlMillis: Long,
         etag: String?
-    ): Boolean {
-        val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
-        val cleanKey = resourceKey.trim()
-        if (!isCacheableResource(cleanKey, payload)) return false
+    ): Boolean = putBatch(
+        listOf(
+            CachePutEntry(
+                accountLogin = accountLogin,
+                resourceKey = resourceKey,
+                payload = payload,
+                statusCode = statusCode,
+                ttlMillis = ttlMillis,
+                etag = etag
+            )
+        )
+    ) > 0
+
+    override fun putBatch(entries: List<CachePutEntry>): Int {
+        if (entries.isEmpty()) return 0
+        val cacheableEntries = entries.mapNotNull { entry ->
+            val cleanAccount = entry.accountLogin.trim().lowercase(Locale.ROOT)
+            val cleanKey = entry.resourceKey.trim()
+            if (!isCacheableResource(cleanKey, entry.payload)) {
+                null
+            } else {
+                entry.copy(accountLogin = cleanAccount, resourceKey = cleanKey)
+            }
+        }
+        if (cacheableEntries.isEmpty()) return 0
 
         val now = nowMillis()
-        val expires = now + ttlMillis
+        val affectedAccounts = LinkedHashSet<String>()
         return try {
             val db = writableDatabase
-            val values = ContentValues().apply {
-                put(COL_ACCOUNT, cleanAccount)
-                put(COL_KEY, cleanKey)
-                put(COL_PAYLOAD, payload)
-                put(COL_STATUS, statusCode)
-                put(COL_CREATED, now)
-                put(COL_EXPIRES, expires)
-                put(COL_ETAG, etag)
+            db.beginTransaction()
+            var written = 0
+            try {
+                for (entry in cacheableEntries) {
+                    val values = ContentValues().apply {
+                        put(COL_ACCOUNT, entry.accountLogin)
+                        put(COL_KEY, entry.resourceKey)
+                        put(COL_PAYLOAD, entry.payload)
+                        put(COL_STATUS, entry.statusCode)
+                        put(COL_CREATED, now)
+                        put(COL_EXPIRES, now + entry.ttlMillis)
+                        put(COL_ETAG, entry.etag)
+                    }
+                    db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                    affectedAccounts.add(entry.accountLogin)
+                    written++
+                }
+                for (account in affectedAccounts) {
+                    pruneAccount(db, account)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            pruneAccount(db, cleanAccount)
-            true
+            written
         } catch (_: Exception) {
-            false
+            0
         }
     }
 
@@ -254,8 +321,8 @@ internal class SQLiteGitHubCacheStore(
         }
     }
 
-    private companion object {
-        const val DATABASE_VERSION = 2
+    internal companion object {
+        const val DATABASE_VERSION = 3
         const val TABLE_NAME = "response_cache"
         const val COL_ACCOUNT = "account_login"
         const val COL_KEY = "resource_key"
@@ -264,6 +331,15 @@ internal class SQLiteGitHubCacheStore(
         const val COL_CREATED = "created_at"
         const val COL_EXPIRES = "expires_at"
         const val COL_ETAG = "etag"
+        const val IDX_ACCOUNT = "idx_cache_account"
+        const val IDX_ACCOUNT_EXPIRES = "idx_cache_account_expires"
+        const val IDX_ACCOUNT_CREATED = "idx_cache_account_created"
+        const val CREATE_IDX_ACCOUNT_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT ON $TABLE_NAME ($COL_ACCOUNT)"
+        const val CREATE_IDX_ACCOUNT_EXPIRES_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT_EXPIRES ON $TABLE_NAME ($COL_ACCOUNT, $COL_EXPIRES)"
+        const val CREATE_IDX_ACCOUNT_CREATED_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT_CREATED ON $TABLE_NAME ($COL_ACCOUNT, $COL_CREATED)"
     }
 }
 
