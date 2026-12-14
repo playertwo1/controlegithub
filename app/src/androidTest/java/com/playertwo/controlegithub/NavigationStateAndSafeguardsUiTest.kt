@@ -474,9 +474,9 @@ class NavigationStateAndSafeguardsUiTest {
                         firstLine.startsWith("GET /repos/owner/repo/pulls/7/reviews") -> "[]"
                         firstLine.startsWith("GET /repos/owner/repo/pulls/7/files") -> "[]"
                         firstLine.startsWith("GET /repos/owner/repo/pulls/7") ->
-                            """{"number":7,"title":"PR de teste","state":"open","merged_at":null,"body":"Descricao PR","user":{"login":"fixture-user"},"labels":[],"head":{"ref":"feat","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}}"""
+                            """{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","merged_at":null,"body":"Descricao PR","user":{"login":"fixture-user"},"labels":[],"head":{"ref":"feat","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}}"""
                         firstLine.startsWith("GET /repos/owner/repo/pulls") ->
-                            """[{"number":7,"title":"PR de teste","state":"open","user":{"login":"fixture-user"},"labels":[]}]"""
+                            """[{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","user":{"login":"fixture-user"},"labels":[]}]"""
                         firstLine.startsWith("GET /repos/owner/repo/commits/") ->
                             """{"total_count":0,"check_runs":[],"state":"pending","statuses":[]}"""
                         firstLine.startsWith("GET /repos/owner/repo/releases") ->

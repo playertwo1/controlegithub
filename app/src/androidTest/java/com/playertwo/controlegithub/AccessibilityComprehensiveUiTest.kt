@@ -480,13 +480,12 @@ class AccessibilityComprehensiveUiTest {
 
     @Test
     fun testGitHubActionsScreenHeadingsCardsAndLiveRegions() {
-        val truncatedLog = "x".repeat(1_048_600)
         A11yMockServer { path ->
             when {
                 path.contains("/actions/workflows?") -> 200 to """{"workflows":[{"id":1,"name":"Android CI","path":".github/workflows/android.yml","state":"active"}]}"""
-                path.contains("/actions/workflows/1/runs") -> 200 to """{"workflow_runs":[{"id":10,"run_number":7,"name":"Android CI","status":"completed","conclusion":"failure","head_branch":"main","event":"pull_request"}]}"""
-                path.contains("/actions/runs/10/jobs") -> 200 to """{"jobs":[{"id":100,"name":"build-and-test","status":"completed","conclusion":"failure"}]}"""
-                path.contains("/actions/jobs/100/logs") -> 200 to truncatedLog
+                path.contains("/actions/workflows/1/runs") -> 200 to """{"workflow_runs":[{"id":10,"workflow_id":1,"run_number":7,"name":"Android CI","status":"completed","conclusion":"failure","head_branch":"main","event":"pull_request"}]}"""
+                path.contains("/actions/runs/10/jobs") -> 200 to """{"jobs":[{"id":100,"run_id":10,"name":"build-and-test","status":"completed","conclusion":"failure"}]}"""
+                path.contains("/actions/jobs/100/logs") -> 200 to "log"
                 else -> 404 to "{}"
             }
         }.use { server ->
@@ -529,17 +528,18 @@ class AccessibilityComprehensiveUiTest {
             compose.onNodeWithText("Jobs").assertIsDisplayed().assert(isHeading())
 
             compose.onNodeWithText("Ver logs").performClick()
+            // O app só baixa logs por redirect 302 para host público, o que um mock local não simula:
+            // aqui a resposta 200 é recusada e a tela mostra o banner de erro.
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Prévia limitada a 1 MiB; o restante dos logs não é exibido.")
+                compose.onAllNodesWithText("O GitHub retornou um link de logs inválido.")
                     .fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Logs do job").assertIsDisplayed().assert(isHeading())
             compose.onNodeWithText("Os logs podem conter dados sensíveis. Evite compartilhá-los.")
                 .assertIsDisplayed()
                 .assert(isPoliteLiveRegion())
-            compose.onNodeWithText("Prévia limitada a 1 MiB; o restante dos logs não é exibido.")
+            compose.onNodeWithText("O GitHub retornou um link de logs inválido.")
                 .assertIsDisplayed()
-                .assert(isPoliteLiveRegion())
         }
     }
 
@@ -635,6 +635,7 @@ class AccessibilityComprehensiveUiTest {
               {
                 "number": 18,
                 "title": "Ajustar TalkBack",
+                "html_url": "https://github.com/octocat/controlegithub/issues/18",
                 "state": "open",
                 "user": {"login": "octocat"},
                 "assignees": [],
@@ -762,6 +763,7 @@ class AccessibilityComprehensiveUiTest {
             {
               "number": 18,
               "title": "Corrigir acessibilidade no fluxo",
+              "html_url": "https://github.com/octocat/controlegithub/issues/18",
               "state": "open",
               "body": "Detalhes da issue",
               "user": {"login": "octocat"},
@@ -813,7 +815,7 @@ class AccessibilityComprehensiveUiTest {
               "body": "Resumo do PR",
               "user": {"login": "reviewer"},
               "labels": [{"name": "a11y"}],
-              "head": {"ref": "feat/a11y", "sha": "abc123", "repo": {"full_name": "octocat/controlegithub"}},
+              "head": {"ref": "feat/a11y", "sha": "0123456789abcdef0123456789abcdef01234567", "repo": {"full_name": "octocat/controlegithub"}},
               "base": {"ref": "main", "repo": {"full_name": "octocat/controlegithub"}}
             }
         """.trimIndent()
@@ -961,6 +963,7 @@ class AccessibilityComprehensiveUiTest {
               {
                 "number": 18,
                 "title": "Cartão Kanban acessível",
+                "html_url": "https://github.com/octocat/controlegithub/issues/18",
                 "state": "open",
                 "repository": {"full_name": "octocat/controlegithub"},
                 "user": {"login": "octocat"},
