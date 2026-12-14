@@ -1,3 +1,4 @@
+import com.diffplug.spotless.LineEnding
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -5,6 +6,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("io.gitlab.arturbosch.detekt")
+    id("com.diffplug.spotless")
 }
 val githubOAuthClientId = providers.gradleProperty("GITHUB_OAUTH_CLIENT_ID").orElse("").get()
 val localSigningPropertiesFile = rootProject.file(".secrets/signing.properties")
@@ -122,4 +124,23 @@ tasks.withType<KotlinCompile>().configureEach {
 
 tasks.withType<Test> {
     jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
+}
+
+spotless {
+    encoding("UTF-8")
+    lineEndings = LineEnding.UNIX
+
+    kotlin {
+        target("src/**/*.kt")
+        ktlint().setEditorConfigPath(rootProject.file(".editorconfig"))
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
+    kotlinGradle {
+        target("*.gradle.kts")
+        ktlint().setEditorConfigPath(rootProject.file(".editorconfig"))
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
 }
