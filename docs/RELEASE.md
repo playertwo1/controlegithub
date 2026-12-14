@@ -82,7 +82,40 @@
 - Certificado SHA-256: `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec`
 - Assinatura: APK Signature Scheme v2
 
-## Assinatura de produção local
+## Release automatizada no GitHub Actions
+
+A publicação oficial de novas versões é automatizada pelo workflow `.github/workflows/release.yml`, disparado ao enviar uma tag semver (`v*.*.*`) correspondente ao `versionName` em `app/build.gradle.kts`, ou manualmente via `workflow_dispatch`.
+
+### Pré-requisitos de segurança e segredos
+
+Configure os segredos do repositório abaixo (sem nunca versionar keystores ou senhas no Git):
+
+- `RELEASE_KEYSTORE_BASE64`: conteúdo do keystore de produção v2.x codificado em Base64 (decodificado apenas em `$RUNNER_TEMP/release.keystore` e removido ao final do job).
+- `RELEASE_STORE_PASSWORD`: senha do keystore.
+- `RELEASE_KEY_ALIAS`: alias da chave de produção v2.x.
+- `RELEASE_KEY_PASSWORD`: senha da chave.
+- `GITHUB_OAUTH_CLIENT_ID` (opcional): Client ID do OAuth App para habilitar o Device Flow no build de produção.
+
+Configure também o ambiente protegido `release` em **Settings → Environments** (com aprovadores obrigatórios e política de tags `v*.*.*`). O job `build-and-attest` executa com permissão mínima (`contents: read`, `id-token: write`, `attestations: write`), valida a tag contra `versionName`, executa testes/lint, compila e verifica o APK (`apksigner` e `aapt`), gera `SHA256SUMS.txt` e cria atestações de proveniência com `actions/attest-build-provenance`. Somente após aprovação do ambiente `release`, o job `publish-release` (`contents: write`) publica os artefatos em [GitHub Releases](https://github.com/playertwo1/controlegithub/releases).
+
+### Fluxo de publicação e dry-run
+
+1. Atualize `versionCode` e `versionName` em `app/build.gradle.kts` e crie `docs/RELEASE_NOTES_v<versao>.md`.
+2. (Opcional) Execute `.github/workflows/release.yml` manualmente via **Actions → Release → Run workflow** com `dry_run = true` para validar build, assinatura, verificação e atestação sem publicar uma release pública.
+3. Crie e envie a tag `v<versao>` (`git tag v<versao> && git push origin v<versao>`) e aprove o ambiente `release` quando solicitado.
+
+## Verificar proveniência e integridade (usuários finais)
+
+Além de conferir o hash SHA-256 em `SHA256SUMS.txt`, confirme a proveniência criptográfica do APK e do arquivo de checksums usando a [GitHub CLI (`gh`)](https://cli.github.com/):
+
+```bash
+gh attestation verify ControleGitHub-v<versao>.apk --repo playertwo1/controlegithub
+gh attestation verify SHA256SUMS.txt --repo playertwo1/controlegithub
+```
+
+O comando confirma que os artefatos foram gerados pelo workflow `.github/workflows/release.yml` diretamente a partir do repositório `playertwo1/controlegithub`.
+
+## Assinatura de produção local (fallback)
 
 O Gradle lê os valores `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` e `RELEASE_KEY_PASSWORD` de `.secrets/signing.properties`, além de aceitar propriedades Gradle ou variáveis de ambiente. O arquivo e o keystore ficam no diretório `.secrets/`, que é ignorado pelo Git. Nunca adicione esses arquivos ao índice ou ao histórico.
 
