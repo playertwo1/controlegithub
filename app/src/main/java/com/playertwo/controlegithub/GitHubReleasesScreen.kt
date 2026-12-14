@@ -551,13 +551,9 @@ private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, 
         }
         item { AccessibleSectionHeading("Notas") }
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento.",
-                    modifier = Modifier.padding(18.dp),
-                    lineHeight = 22.sp
-                )
-            }
+            GitHubMarkdownContent(
+                markdown = release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento."
+            )
         }
     }
 

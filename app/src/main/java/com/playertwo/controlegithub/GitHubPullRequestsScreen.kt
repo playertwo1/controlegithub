@@ -30,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -354,6 +353,7 @@ internal fun GitHubPullRequestDetailScreen(
     var commentFieldError by remember { mutableStateOf<String?>(null) }
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")
+    val reviewDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-review")
     val mentionParticipants = buildList {
         pullRequest.author?.let(::add)
         addAll(comments.mapNotNull(GitHubPullRequestComment::author))
@@ -620,9 +620,9 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_checks_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Checks do commit")
-                        if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando checks…")
-                        if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AccessibleSectionHeading("Verificações do commit")
+                        if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando verificações…")
+                        if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhuma verificação informada neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 itemsIndexed(checks, key = { index, check -> "pr_check_${check.id}_$index" }) { _, check ->
@@ -635,21 +635,21 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreChecks && checksError == null) {
                     item(key = "pr_checks_more") {
-                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais checks") }
+                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais verificações") }
                     }
                 }
                 if (checksLimited) {
                     item(key = "pr_checks_limited") {
-                        Text("A lista de checks foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("A lista de verificações foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item(key = "pr_statuses_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Statuses do commit")
+                        AccessibleSectionHeading("Status do commit")
                         combinedStatus?.takeIf { statuses.isNotEmpty() || checks.isNotEmpty() }?.let {
                             Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando statuses…")
+                        if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando status…")
                         if (statusLoaded && statuses.isEmpty() && statusesError == null) Text("Nenhum status informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -663,12 +663,12 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreStatuses && statusesError == null) {
                     item(key = "pr_statuses_more") {
-                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais statuses") }
+                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais status") }
                     }
                 }
                 if (statusesLimited) {
                     item(key = "pr_statuses_limited") {
-                        Text("A lista de statuses foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("A lista de status foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item(key = "pr_comments_header") {
@@ -811,9 +811,9 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_reviews_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Reviews")
-                        if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando reviews…")
-                        if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AccessibleSectionHeading("Revisões")
+                        if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando revisões…")
+                        if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem revisões.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 itemsIndexed(reviews, key = { index, review -> "pr_review_${review.id}_$index" }) { _, review ->
@@ -827,7 +827,7 @@ internal fun GitHubPullRequestDetailScreen(
                 if (hasMoreReviews && reviewsError == null) {
                     item(key = "pr_reviews_more") {
                         TextButton(onClick = { scope.launch { loadReviews() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
-                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais reviews")
+                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais revisões")
                         }
                     }
                 }
@@ -873,30 +873,31 @@ internal fun GitHubPullRequestDetailScreen(
                                     )
                                 }
                             }
-                            OutlinedTextField(
+                            MarkdownEditor(
                                 value = reviewBodyText,
                                 onValueChange = {
                                     reviewBodyText = it
                                     if (reviewFieldError != null && it.isNotBlank()) reviewFieldError = null
                                 },
-                                label = {
-                                    Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Justificativa das alterações (obrigatório)…"
-                                        else "Parecer da revisão (opcional)…"
-                                    )
+                                label = if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                    "Justificativa das alterações (obrigatório)…"
+                                } else {
+                                    "Parecer da revisão (opcional)…"
                                 },
-                                placeholder = {
-                                    Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Explique as mudanças necessárias para aprovação"
-                                        else "Deixe considerações sobre o código revisado"
-                                    )
+                                placeholder = if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                    "Explique as mudanças necessárias para aprovação"
+                                } else {
+                                    "Deixe considerações sobre o código revisado"
                                 },
+                                fieldTag = "pr_review_input",
                                 isError = reviewFieldError != null,
-                                supportingText = reviewFieldError?.let { error -> { Text(error, color = MaterialTheme.colorScheme.error) } },
+                                supportingText = reviewFieldError,
                                 enabled = !reviewSubmitting,
                                 minLines = 3,
                                 maxLines = 8,
-                                modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
+                                draftKey = reviewDraftKey,
+                                mentionLogins = mentions.logins,
+                                mentionsLoading = mentions.loading
                             )
                             if (reviewError != null) {
                                 AccessibleStatusBanner(
@@ -943,6 +944,7 @@ internal fun GitHubPullRequestDetailScreen(
                                             }
                                             when (result) {
                                                 is SubmitPullRequestReviewResult.Success -> {
+                                                    drafts?.delete(reviewDraftKey)
                                                     reviews = reviews + result.review
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false
@@ -1007,11 +1009,11 @@ private fun PullRequestCommentCard(comment: GitHubPullRequestComment) {
 
 @Composable
 private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
-    val label = if (review.state == "PENDING" && review.submittedAt == null) "Review pendente" else when (review.state) {
+    val label = if (review.state == "PENDING" && review.submittedAt == null) "Revisão pendente" else when (review.state) {
         "APPROVED" -> "Aprovou"
         "CHANGES_REQUESTED" -> "Solicitou alterações"
-        "DISMISSED" -> "Review dispensada"
-        "PENDING" -> "Review pendente"
+        "DISMISSED" -> "Revisão dispensada"
+        "PENDING" -> "Revisão pendente"
         else -> "Comentou"
     }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {

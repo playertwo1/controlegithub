@@ -441,7 +441,7 @@ internal fun GitHubRepositoryDetailScreen(
                                     enabled = !isOffline && !socialBusy && socialState != null,
                                     label = {
                                         Text(
-                                            if (socialState?.watching == true) "Acompanhando (Watch)" else "Acompanhar (Watch)",
+                                            if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
                                             fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis

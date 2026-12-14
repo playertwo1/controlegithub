@@ -853,8 +853,8 @@ class AccessibilityComprehensiveUiTest {
             compose.onNodeWithText("Destino").assertIsDisplayed().assert(isHeading())
             compose.onNodeWithText("Descrição").assertIsDisplayed().assert(isHeading())
 
-            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Checks do commit"))
-            compose.onNodeWithText("Checks do commit").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Verificações do commit"))
+            compose.onNodeWithText("Verificações do commit").assertIsDisplayed().assert(isHeading())
 
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
             compose.onNodeWithTag("pr_comment_offline_banner")
