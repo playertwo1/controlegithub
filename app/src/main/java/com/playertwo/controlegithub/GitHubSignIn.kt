@@ -36,6 +36,7 @@ internal fun GitHubSignIn(
     enabled: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
+    @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     var job by remember { mutableStateOf<Job?>(null) }

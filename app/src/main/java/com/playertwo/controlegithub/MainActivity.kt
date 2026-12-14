@@ -400,7 +400,7 @@ internal fun ControleApp(
             ) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
                     val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
-                    val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
+                    val icons = listOf(Icons.Outlined.Home, AppIcons.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
                     labels.forEachIndexed { index, label ->
                         NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false; workAreaKanban = false },
                             icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
@@ -748,7 +748,7 @@ internal fun Welcome(
             }
         }
         Column {
-            Icon(Icons.Outlined.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
+            Icon(AppIcons.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
             Spacer(Modifier.height(28.dp))
             Text("Seu código.\nSua visão.\nSeu controle.", fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(20.dp))
