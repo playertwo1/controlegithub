@@ -253,9 +253,9 @@ class DailySummaryUiTest {
             }
 
             compose.onNodeWithTag("daily_summary_source").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Ao vivo do GitHub").assertIsDisplayed()
-            compose.onNodeWithText("1 / 1").assertIsDisplayed()
-            compose.onNodeWithText("CI em 3 repositórios ativos").assertIsDisplayed()
+            compose.onNodeWithText("Ao vivo do GitHub").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("1 / 1").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("CI em 3 repositórios ativos").performScrollTo().assertIsDisplayed()
 
             compose.onNodeWithTag("daily_summary_export_button").performScrollTo().performClick()
             val exported = clipboard.lastText.orEmpty()
@@ -339,8 +339,8 @@ class DailySummaryUiTest {
             }
 
             compose.onNodeWithText("Cobertura parcial").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("—").assertIsDisplayed()
-            compose.onNodeWithText("indisponível").assertIsDisplayed()
+            compose.onNodeWithText("—").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("indisponível").performScrollTo().assertIsDisplayed()
 
             compose.onNodeWithTag("daily_summary_export_button").performScrollTo().performClick()
             val partialMarkdown = clipboard.lastText.orEmpty()
@@ -352,7 +352,7 @@ class DailySummaryUiTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Ao vivo do GitHub").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Ao vivo do GitHub").assertIsDisplayed()
+            compose.onNodeWithText("Ao vivo do GitHub").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -418,7 +418,7 @@ class DailySummaryUiTest {
             }
 
             compose.onNodeWithText("Cache local").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("1 / 0").assertIsDisplayed()
+            compose.onNodeWithText("1 / 0").performScrollTo().assertIsDisplayed()
         }
     }
 }
