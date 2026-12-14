@@ -8,7 +8,6 @@ import java.io.File
 import java.security.MessageDigest
 
 class ReleaseUpgradePersistenceTest {
-
     private fun findProjectRoot(): File {
         var current = File(System.getProperty("user.dir") ?: ".")
         while (!File(current, "docs").exists() && current.parentFile != null) {
@@ -28,19 +27,22 @@ class ReleaseUpgradePersistenceTest {
         assertTrue(".gitignore deve ignorar *.jks", gitignoreText.contains("*.jks"))
         assertTrue(".gitignore deve ignorar as secrets locais", gitignoreText.contains(".secrets/"))
 
-        val gitFiles = ProcessBuilder("git", "ls-files", "--", ".secrets")
-            .directory(root)
-            .redirectErrorStream(true)
-            .start()
+        val gitFiles =
+            ProcessBuilder("git", "ls-files", "--", ".secrets")
+                .directory(root)
+                .redirectErrorStream(true)
+                .start()
         val trackedSecrets = gitFiles.inputStream.bufferedReader().use { it.readText() }
         assertEquals("git ls-files deve executar com sucesso", 0, gitFiles.waitFor())
         assertTrue("Nenhum arquivo local de assinatura pode estar versionado", trackedSecrets.isBlank())
 
         // Varre a árvore de arquivos garantindo que nenhum keystore foi acidentalmente commitado
-        val trackedKeystores = root.walkTopDown()
-            .filter { it.isFile && (it.name.endsWith(".jks") || it.name.endsWith(".keystore")) }
-            .filterNot { it.path.contains(".gradle") || it.path.contains("build") || it.path.contains(".secrets") }
-            .toList()
+        val trackedKeystores =
+            root
+                .walkTopDown()
+                .filter { it.isFile && (it.name.endsWith(".jks") || it.name.endsWith(".keystore")) }
+                .filterNot { it.path.contains(".gradle") || it.path.contains("build") || it.path.contains(".secrets") }
+                .toList()
         assertTrue("Nenhum arquivo de keystore pode existir versionado no repositório", trackedKeystores.isEmpty())
 
         // Inspeciona app/build.gradle.kts
@@ -52,8 +54,10 @@ class ReleaseUpgradePersistenceTest {
         assertTrue(gradleText.contains("RELEASE_KEY_PASSWORD"))
         assertTrue("Build deve ler secrets locais ignoradas em .secrets", gradleText.contains(".secrets/signing.properties"))
         assertTrue("Build deve resolver o caminho do keystore a partir da raiz", gradleText.contains("rootProject.file(it)"))
-        assertFalse("Senhas de release não podem estar hardcoded no build.gradle.kts",
-            gradleText.contains("password = \"123") || gradleText.contains("storePassword = \""))
+        assertFalse(
+            "Senhas de release não podem estar hardcoded no build.gradle.kts",
+            gradleText.contains("password = \"123") || gradleText.contains("storePassword = \""),
+        )
     }
 
     @Test

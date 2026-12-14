@@ -8,16 +8,16 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class NavigationTest {
     @get:Rule val compose = createAndroidComposeRule<NavigationTestActivity>()
@@ -25,7 +25,8 @@ class NavigationTest {
     @Test fun missingOAuthConfigurationIsDisclosed() {
         if (BuildConfig.GITHUB_OAUTH_CLIENT_ID.isBlank()) {
             compose.onNodeWithText("Conectar ao GitHub").performClick()
-            compose.onNodeWithText("Integração GitHub indisponível · app OAuth não configurado")
+            compose
+                .onNodeWithText("Integração GitHub indisponível · app OAuth não configurado")
                 .assertIsDisplayed()
         }
     }
@@ -34,7 +35,8 @@ class NavigationTest {
         compose.onNodeWithText("Explorar demonstração").performClick()
         compose.onNodeWithText("Repos").performClick()
         compose.onNodeWithText("Seus repositórios").assertIsDisplayed()
-        compose.onNodeWithText("Conecte sua conta GitHub para ver os repositórios que ela pode acessar.")
+        compose
+            .onNodeWithText("Conecte sua conta GitHub para ver os repositórios que ela pode acessar.")
             .assertIsDisplayed()
         compose.onNodeWithText("ideias_standard").assertDoesNotExist()
     }
@@ -42,12 +44,13 @@ class NavigationTest {
     @Test fun eachFloatingDestinationSelectsItsPage() {
         compose.onNodeWithText("Explorar demonstração").performClick()
 
-        val destinations = listOf(
-            "Início" to "Seu centro de comando",
-            "Repos" to "Seus repositórios",
-            "Trabalho" to "Seu trabalho",
-            "Avisos" to "Notificações"
-        )
+        val destinations =
+            listOf(
+                "Início" to "Seu centro de comando",
+                "Repos" to "Seus repositórios",
+                "Trabalho" to "Seu trabalho",
+                "Avisos" to "Notificações",
+            )
         destinations.forEach { (destination, heading) ->
             compose.onNodeWithText(destination).performClick()
             compose.onNodeWithText(destination).assertIsSelected()
@@ -60,24 +63,28 @@ class NavigationTest {
 
         val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
         val density = compose.activity.resources.displayMetrics.density
-        val centers = labels.map { label ->
-            val node = compose.onNodeWithText(label)
-            node.assertIsDisplayed()
-            node.assertHasClickAction()
-            node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        val centers =
+            labels.map { label ->
+                val node = compose.onNodeWithText(label)
+                node.assertIsDisplayed()
+                node.assertHasClickAction()
+                node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
 
-            val bounds = node.fetchSemanticsNode().boundsInRoot
-            assertTrue("$label target is narrower than 48dp", bounds.width / density >= 48f)
-            assertTrue("$label target is shorter than 48dp", bounds.height / density >= 48f)
-            bounds.center.x
-        }
+                val bounds = node.fetchSemanticsNode().boundsInRoot
+                assertTrue("$label target is narrower than 48dp", bounds.width / density >= 48f)
+                assertTrue("$label target is shorter than 48dp", bounds.height / density >= 48f)
+                bounds.center.x
+            }
         assertTrue("Dock destinations are not in visual order", centers.zipWithNext().all { (left, right) -> left < right })
 
         labels.forEach { selected ->
             compose.onNodeWithText(selected).performClick()
             labels.forEach { label ->
-                if (label == selected) compose.onNodeWithText(label).assertIsSelected()
-                else compose.onNodeWithText(label).assertIsNotSelected()
+                if (label == selected) {
+                    compose.onNodeWithText(label).assertIsSelected()
+                } else {
+                    compose.onNodeWithText(label).assertIsNotSelected()
+                }
             }
         }
     }
@@ -112,8 +119,7 @@ class NavigationTest {
 class AuthenticatedNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun tabMatcher(label: String): SemanticsMatcher =
-        hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private fun tabMatcher(label: String): SemanticsMatcher = hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     @Test fun signedInSessionOpensDashboardDirectlyAndScopesBackToTabs() {
         NavigationFixtureApi().use { api ->
@@ -121,10 +127,11 @@ class AuthenticatedNavigationTest {
             val apiClient = GitHubHttpClient(api.baseUri)
             val favoritesStore = DataStoreRepositoryFavoritesStore(context)
             val favoriteOperations = kotlinx.coroutines.sync.Mutex()
-            val session = GitHubSession(
-                GitHubUser("fixture-user", "https://github.com/fixture-user"),
-                SessionCredentials("fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("fixture-token"),
+                )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     ControleApp(
@@ -143,7 +150,7 @@ class AuthenticatedNavigationTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onLogout = {},
-                        onThemeModeChange = {}
+                        onThemeModeChange = {},
                     )
                 }
             }
@@ -155,7 +162,7 @@ class AuthenticatedNavigationTest {
             compose.runOnUiThread {
                 assertFalse(
                     "Root BackHandler must be disabled on signed-in Início tab",
-                    compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                    compose.activity.onBackPressedDispatcher.hasEnabledCallbacks(),
                 )
             }
 
@@ -166,7 +173,7 @@ class AuthenticatedNavigationTest {
                 compose.runOnUiThread {
                     assertTrue(
                         "Root BackHandler should be enabled on $tab",
-                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks(),
                     )
                     compose.activity.onBackPressedDispatcher.onBackPressed()
                 }
@@ -176,7 +183,7 @@ class AuthenticatedNavigationTest {
                 compose.runOnUiThread {
                     assertFalse(
                         "Root BackHandler must be disabled after returning to Início from $tab",
-                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks(),
                     )
                 }
             }
@@ -189,10 +196,11 @@ class AuthenticatedNavigationTest {
             val apiClient = GitHubHttpClient(api.baseUri)
             val favoritesStore = DataStoreRepositoryFavoritesStore(context)
             val favoriteOperations = kotlinx.coroutines.sync.Mutex()
-            val session = GitHubSession(
-                GitHubUser("fixture-user", "https://github.com/fixture-user"),
-                SessionCredentials("fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("fixture-token"),
+                )
             val sessionState = mutableStateOf<GitHubSession?>(session)
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
@@ -215,7 +223,7 @@ class AuthenticatedNavigationTest {
                         },
                         onSessionExpired = { sessionState.value = null },
                         onLogout = { sessionState.value = null },
-                        onThemeModeChange = {}
+                        onThemeModeChange = {},
                     )
                 }
             }
@@ -240,31 +248,36 @@ class AuthenticatedNavigationTest {
 private class NavigationFixtureApi : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
-    private val worker = Thread {
-        while (!server.isClosed) {
-            runCatching {
-                server.accept().use { socket ->
-                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                    val line = reader.readLine().orEmpty()
-                    while (reader.readLine()?.isNotEmpty() == true) Unit
-                    val body = if (line.startsWith("GET /user ")) {
-                        """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":0,"owned_private_repos":0,"followers":0}"""
-                    } else {
-                        "[]"
-                    }
-                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                    socket.getOutputStream().apply {
-                        write(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-                                .toByteArray(StandardCharsets.US_ASCII)
-                        )
-                        write(bytes)
-                        flush()
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val line = reader.readLine().orEmpty()
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val body =
+                            if (line.startsWith("GET /user ")) {
+                                """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":0,"owned_private_repos":0,"followers":0}"""
+                            } else {
+                                "[]"
+                            }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                                    .toByteArray(StandardCharsets.US_ASCII),
+                            )
+                            write(bytes)
+                            flush()
+                        }
                     }
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()

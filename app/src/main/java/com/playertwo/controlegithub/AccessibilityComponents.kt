@@ -51,73 +51,71 @@ internal val MinTouchTargetSize = 48.dp
 internal const val ACCESSIBILITY_STATE_EXPANDED = "Expandido"
 internal const val ACCESSIBILITY_STATE_COLLAPSED = "Recolhido"
 
-internal fun expandableStateLabel(expanded: Boolean): String =
-    if (expanded) ACCESSIBILITY_STATE_EXPANDED else ACCESSIBILITY_STATE_COLLAPSED
+internal fun expandableStateLabel(expanded: Boolean): String = if (expanded) ACCESSIBILITY_STATE_EXPANDED else ACCESSIBILITY_STATE_COLLAPSED
 
-internal fun Modifier.minTouchTarget(): Modifier =
-    defaultMinSize(minWidth = MinTouchTargetSize, minHeight = MinTouchTargetSize)
+internal fun Modifier.minTouchTarget(): Modifier = defaultMinSize(minWidth = MinTouchTargetSize, minHeight = MinTouchTargetSize)
 
-internal fun Modifier.minTouchTargetHeight(): Modifier =
-    heightIn(min = MinTouchTargetSize)
+internal fun Modifier.minTouchTargetHeight(): Modifier = heightIn(min = MinTouchTargetSize)
 
-internal fun Modifier.accessibleHeading(): Modifier =
-    semantics { heading() }
+internal fun Modifier.accessibleHeading(): Modifier = semantics { heading() }
 
-internal fun Modifier.politeLiveRegion(): Modifier =
-    semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+internal fun Modifier.politeLiveRegion(): Modifier = semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
 
-internal fun Modifier.expandableState(expanded: Boolean): Modifier =
-    semantics { stateDescription = expandableStateLabel(expanded) }
+internal fun Modifier.expandableState(expanded: Boolean): Modifier = semantics { stateDescription = expandableStateLabel(expanded) }
 
-internal fun Modifier.expandableButton(expanded: Boolean, onClick: () -> Unit): Modifier =
-    expandableState(expanded).clickable(role = Role.Button, onClick = onClick)
+internal fun Modifier.expandableButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+): Modifier = expandableState(expanded).clickable(role = Role.Button, onClick = onClick)
 
-internal fun Modifier.accessibleModeToggle(selected: Boolean): Modifier =
-    minTouchTargetHeight().semantics { this.selected = selected }
+internal fun Modifier.accessibleModeToggle(selected: Boolean): Modifier = minTouchTargetHeight().semantics { this.selected = selected }
 
 @Composable
 internal fun AccessibleStatusBanner(
     text: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
 ) {
-    val containerColor = if (isError) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer
-    }
-    val contentColor = if (isError) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
+    val containerColor =
+        if (isError) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        }
+    val contentColor =
+        if (isError) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        modifier = modifier
-            .fillMaxWidth()
-            .politeLiveRegion()
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .politeLiveRegion(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Text(
                 text = text,
                 color = contentColor,
                 fontSize = 13.sp,
-                fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium
+                fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium,
             )
         }
     }
@@ -132,11 +130,11 @@ internal fun AccessibleScreenHeader(
     backContentDescription: String = "Voltar",
     titleFontSize: TextUnit = 22.sp,
     titleStyle: TextStyle? = null,
-    actions: @Composable RowScope.() -> Unit = {}
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack) {
@@ -148,21 +146,21 @@ internal fun AccessibleScreenHeader(
                 Text(
                     text = title,
                     style = titleStyle,
-                    modifier = Modifier.accessibleHeading()
+                    modifier = Modifier.accessibleHeading(),
                 )
             } else {
                 Text(
                     text = title,
                     fontSize = titleFontSize,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.accessibleHeading()
+                    modifier = Modifier.accessibleHeading(),
                 )
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
                 )
             }
         }
@@ -176,14 +174,14 @@ internal fun AccessibleSectionHeading(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 20.sp,
     fontWeight: FontWeight = FontWeight.SemiBold,
-    color: Color = Color.Unspecified
+    color: Color = Color.Unspecified,
 ) {
     Text(
         text = text,
         fontSize = fontSize,
         fontWeight = fontWeight,
         color = color,
-        modifier = modifier.accessibleHeading()
+        modifier = modifier.accessibleHeading(),
     )
 }
 
@@ -196,28 +194,30 @@ internal fun AccessibleClickableCard(
     tonalElevation: Dp = 0.dp,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                }
-            ),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(role = Role.Button, onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                ),
         shape = shape,
         color = color,
-        tonalElevation = tonalElevation
+        tonalElevation = tonalElevation,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(contentPadding),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
             verticalArrangement = verticalArrangement,
-            content = content
+            content = content,
         )
     }
 }
@@ -225,38 +225,39 @@ internal fun AccessibleClickableCard(
 internal data class BreadcrumbSegment(
     val label: String,
     val onClick: () -> Unit,
-    val testTag: String? = null
+    val testTag: String? = null,
 )
 
 @Composable
 internal fun AccessibleBreadcrumbBar(
     segments: List<BreadcrumbSegment>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         segments.forEachIndexed { index, segment ->
             if (index > 0) {
                 Text(
                     text = "/",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
             }
             val isCurrent = index == segments.lastIndex
             TextButton(
                 onClick = segment.onClick,
-                modifier = Modifier
-                    .minTouchTargetHeight()
-                    .semantics { selected = isCurrent }
-                    .then(segment.testTag?.let(Modifier::testTag) ?: Modifier)
+                modifier =
+                    Modifier
+                        .minTouchTargetHeight()
+                        .semantics { selected = isCurrent }
+                        .then(segment.testTag?.let(Modifier::testTag) ?: Modifier),
             ) {
                 Text(
                     text = segment.label,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
         }
@@ -272,32 +273,33 @@ internal fun AccessibleErrorBanner(
     retryEnabled: Boolean = true,
     retryTestTag: String? = null,
     bannerModifier: Modifier = Modifier,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         AccessibleStatusBanner(
             text = message,
             isError = true,
-            modifier = bannerModifier
+            modifier = bannerModifier,
         )
         if (!detail.isNullOrBlank()) {
             Text(
                 text = detail,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
-                modifier = Modifier.politeLiveRegion()
+                modifier = Modifier.politeLiveRegion(),
             )
         }
         if (onRetry != null) {
             TextButton(
                 onClick = onRetry,
                 enabled = retryEnabled,
-                modifier = Modifier
-                    .minTouchTargetHeight()
-                    .then(retryTestTag?.let(Modifier::testTag) ?: Modifier)
+                modifier =
+                    Modifier
+                        .minTouchTargetHeight()
+                        .then(retryTestTag?.let(Modifier::testTag) ?: Modifier),
             ) {
                 Text(retryLabel)
             }
@@ -311,45 +313,48 @@ internal fun RecentRepositoriesSection(
     onClearHistory: () -> Unit,
     onSelectEntry: (RecentRepositoryEntry) -> Unit,
     modifier: Modifier = Modifier,
-    useCardContainer: Boolean = false
+    useCardContainer: Boolean = false,
 ) {
     if (entries.isEmpty()) return
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (useCardContainer) Modifier.padding(16.dp) else Modifier),
-            verticalArrangement = Arrangement.spacedBy(if (useCardContainer) 8.dp else 4.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (useCardContainer) Modifier.padding(16.dp) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(if (useCardContainer) 8.dp else 4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Visitados recentemente", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 TextButton(
                     onClick = onClearHistory,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .minTouchTargetHeight()
-                        .testTag("clear_recent_repositories_button")
+                    modifier =
+                        Modifier
+                            .minTouchTargetHeight()
+                            .testTag("clear_recent_repositories_button"),
                 ) {
                     Text("Limpar histórico", fontSize = 12.sp)
                 }
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 entries.forEach { entry ->
                     FilterChip(
                         selected = false,
                         onClick = { onSelectEntry(entry) },
                         label = { Text("↺ ${entry.fullName}", fontSize = 12.sp) },
-                        modifier = Modifier.testTag("recent_repo_chip_${entry.fullName}")
+                        modifier = Modifier.testTag("recent_repo_chip_${entry.fullName}"),
                     )
                 }
             }
@@ -360,7 +365,7 @@ internal fun RecentRepositoriesSection(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = modifier.fillMaxWidth()
+            modifier = modifier.fillMaxWidth(),
         ) {
             content()
         }

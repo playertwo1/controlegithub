@@ -1,6 +1,7 @@
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -13,13 +14,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
@@ -46,16 +46,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -70,21 +70,22 @@ internal fun GitHubPullRequestsScreen(
     onAppearance: () -> Unit,
     onShowIssues: () -> Unit,
     onShowKanban: () -> Unit = {},
-    cacheStore: GitHubCacheStore? = null
+    cacheStore: GitHubCacheStore? = null,
 ) {
     var selectedFilter by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubPullRequestFilter.OPEN) }
     var refreshVersion by rememberSaveable(session?.user?.login) { mutableIntStateOf(0) }
-    val pager = remember(client, session?.accessToken, selectedFilter, refreshVersion, cacheStore) {
-        session?.let {
-            GitHubPullRequestPager(
-                client = client,
-                accessToken = it.accessToken,
-                filter = selectedFilter,
-                cacheStore = cacheStore,
-                accountLogin = it.user.login
-            )
+    val pager =
+        remember(client, session?.accessToken, selectedFilter, refreshVersion, cacheStore) {
+            session?.let {
+                GitHubPullRequestPager(
+                    client = client,
+                    accessToken = it.accessToken,
+                    filter = selectedFilter,
+                    cacheStore = cacheStore,
+                    accountLogin = it.user.login,
+                )
+            }
         }
-    }
     val scope = rememberCoroutineScope()
     var pullRequests by remember(client, session?.user?.login, selectedFilter) { mutableStateOf(emptyList<GitHubPullRequest>()) }
     var hasNext by remember(pager) { mutableStateOf(false) }
@@ -128,6 +129,7 @@ internal fun GitHubPullRequestsScreen(
                         isOfflineCache = result.page.isOfflineCache
                         cachedAtMillis = result.page.cachedAtMillis
                     }
+
                     is GitHubPullRequestPageResult.RateLimited -> {
                         if (result.page.items.isNotEmpty() || pullRequests.isEmpty()) {
                             pullRequests = result.page.items
@@ -136,6 +138,7 @@ internal fun GitHubPullRequestsScreen(
                         retryAt = result.retryAtEpochMillis
                         errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
                     }
+
                     is GitHubPullRequestPageResult.Failed -> {
                         if (result.page.items.isNotEmpty() || pullRequests.isEmpty()) {
                             pullRequests = result.page.items
@@ -166,7 +169,7 @@ internal fun GitHubPullRequestsScreen(
             onBack = { selectedPullRequest = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
-            isOffline = session.isOffline
+            isOffline = session.isOffline,
         )
         return
     }
@@ -175,7 +178,7 @@ internal fun GitHubPullRequestsScreen(
         modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "pull-requests-header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +188,7 @@ internal fun GitHubPullRequestsScreen(
                     fontSize = 12.sp,
                     letterSpacing = 2.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onAppearance) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
@@ -203,27 +206,33 @@ internal fun GitHubPullRequestsScreen(
                         selected = false,
                         onClick = onShowKanban,
                         label = { Text("Quadro") },
-                        modifier = Modifier.testTag("filter_chip_kanban")
+                        modifier = Modifier.testTag("filter_chip_kanban"),
                     )
                 }
             }
         }
         when {
-            sessionRestoring -> item(key = "pull-requests-restoring") {
-                LoadingPullRequests("Restaurando sessão segura…")
-            }
-            session == null -> item(key = "pull-requests-sign-in") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Conecte sua conta GitHub para consultar pull requests que envolvem você.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (sessionStorageError) {
-                        Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)
-                    }
-                    GitHubSignIn(onConnected)
+            sessionRestoring -> {
+                item(key = "pull-requests-restoring") {
+                    LoadingPullRequests("Restaurando sessão segura…")
                 }
             }
+
+            session == null -> {
+                item(key = "pull-requests-sign-in") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Conecte sua conta GitHub para consultar pull requests que envolvem você.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (sessionStorageError) {
+                            Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)
+                        }
+                        GitHubSignIn(onConnected)
+                    }
+                }
+            }
+
             else -> {
                 item(key = "pull-requests-account") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,17 +258,19 @@ internal fun GitHubPullRequestsScreen(
                                 FilterChip(
                                     selected = selectedFilter == choice,
                                     onClick = { selectedFilter = choice },
-                                    label = { Text(choice.label) }
+                                    label = { Text(choice.label) },
                                 )
                             }
                         }
                     }
                 }
-                if (incomplete) item(key = "pull-requests-incomplete") {
-                    Text(
-                        "A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (incomplete) {
+                    item(key = "pull-requests-incomplete") {
+                        Text(
+                            "A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 item(key = "pull-requests-loading") {
                     if (loading && pullRequests.isEmpty()) LoadingPullRequests("Carregando pull requests…")
@@ -270,7 +281,7 @@ internal fun GitHubPullRequestsScreen(
                             message = message,
                             retryAtEpochMillis = retryAt,
                             retryEnabled = !loading,
-                            onRetry = { scope.launch { loadNextPage() } }
+                            onRetry = { scope.launch { loadNextPage() } },
                         )
                     }
                 }
@@ -285,8 +296,11 @@ internal fun GitHubPullRequestsScreen(
                 item(key = "pull-requests-more") {
                     if (hasNext && errorMessage == null) {
                         TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-                            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Text("Carregar mais pull requests")
+                            if (loading) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Carregar mais pull requests")
+                            }
                         }
                     }
                 }
@@ -296,21 +310,24 @@ internal fun GitHubPullRequestsScreen(
 }
 
 @Composable
-private fun PullRequestCard(pullRequest: GitHubPullRequest, onClick: () -> Unit) {
+private fun PullRequestCard(
+    pullRequest: GitHubPullRequest,
+    onClick: () -> Unit,
+) {
     AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
         Text("${pullRequest.repository} · #${pullRequest.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
         Text(
             "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         if (pullRequest.labels.isNotEmpty()) {
             Text(pullRequest.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
@@ -329,18 +346,21 @@ internal fun GitHubPullRequestDetailScreen(
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
     isOffline: Boolean = session.isOffline,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var refreshVersion by remember(pullRequest.identity, session.accessToken) { mutableIntStateOf(0) }
-    val loader = remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-        GitHubPullRequestLoader(client, session.accessToken)
-    }
-    val commentsPager = remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-        GitHubPullRequestCommentPager(client, session.accessToken, pullRequest)
-    }
-    val reviewsPager = remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-        GitHubPullRequestReviewPager(client, session.accessToken, pullRequest)
-    }
+    val loader =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
+            GitHubPullRequestLoader(client, session.accessToken)
+        }
+    val commentsPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
+            GitHubPullRequestCommentPager(client, session.accessToken, pullRequest)
+        }
+    val reviewsPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
+            GitHubPullRequestReviewPager(client, session.accessToken, pullRequest)
+        }
     var detail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<GitHubPullRequestDetailResult?>(null) }
     var loadingDetail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var comments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestComment>()) }
@@ -354,19 +374,21 @@ internal fun GitHubPullRequestDetailScreen(
     var commentFieldError by remember { mutableStateOf<String?>(null) }
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")
-    val mentionParticipants = buildList {
-        pullRequest.author?.let(::add)
-        addAll(comments.mapNotNull(GitHubPullRequestComment::author))
-    }
-    val mentions = rememberMentionLogins(
-        client = client,
-        accessToken = session.accessToken,
-        accountLogin = session.user.login,
-        repository = pullRequest.repository,
-        participants = mentionParticipants,
-        enabled = !isOffline,
-        onUnauthorized = { onSessionExpired(session) }
-    )
+    val mentionParticipants =
+        buildList {
+            pullRequest.author?.let(::add)
+            addAll(comments.mapNotNull(GitHubPullRequestComment::author))
+        }
+    val mentions =
+        rememberMentionLogins(
+            client = client,
+            accessToken = session.accessToken,
+            accountLogin = session.user.login,
+            repository = pullRequest.repository,
+            participants = mentionParticipants,
+            enabled = !isOffline,
+            onUnauthorized = { onSessionExpired(session) },
+        )
     var reviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestReview>()) }
     var reviewsLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var hasMoreReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
@@ -382,16 +404,19 @@ internal fun GitHubPullRequestDetailScreen(
     var reviewFieldError by remember { mutableStateOf<String?>(null) }
     var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val filesPager = remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-        GitHubPullRequestFilesPager(client, session.accessToken, pullRequest)
-    }
+    val filesPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
+            GitHubPullRequestFilesPager(client, session.accessToken, pullRequest)
+        }
     val headSha = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.headSha
-    val checkPager = remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
-        headSha?.let { GitHubPullRequestCheckPager(client, session.accessToken, pullRequest, it) }
-    }
-    val statusPager = remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
-        headSha?.let { GitHubCommitStatusPager(client, session.accessToken, pullRequest, it) }
-    }
+    val checkPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
+            headSha?.let { GitHubPullRequestCheckPager(client, session.accessToken, pullRequest, it) }
+        }
+    val statusPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
+            headSha?.let { GitHubCommitStatusPager(client, session.accessToken, pullRequest, it) }
+        }
     var files by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestFile>()) }
     var filesLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var hasMoreFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
@@ -426,15 +451,26 @@ internal fun GitHubPullRequestDetailScreen(
         commentsError = null
         try {
             when (val result = withContext(Dispatchers.IO) { commentsPager.loadNext() }) {
-                is GitHubPageResult.Loaded -> { comments = result.items; hasMoreComments = result.hasNext; commentsLoaded = true }
-                is GitHubPageResult.RateLimited -> { comments = result.items; commentsError = GitHubHttpError.RATE_LIMITED.userMessage }
+                is GitHubPageResult.Loaded -> {
+                    comments = result.items
+                    hasMoreComments = result.hasNext
+                    commentsLoaded = true
+                }
+
+                is GitHubPageResult.RateLimited -> {
+                    comments = result.items
+                    commentsError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
+
                 is GitHubPageResult.Failed -> {
                     comments = result.items
                     commentsError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
                 }
             }
-        } finally { loadingComments = false }
+        } finally {
+            loadingComments = false
+        }
     }
 
     suspend fun loadReviews() {
@@ -443,67 +479,113 @@ internal fun GitHubPullRequestDetailScreen(
         reviewsError = null
         try {
             when (val result = withContext(Dispatchers.IO) { reviewsPager.loadNext() }) {
-                is GitHubPageResult.Loaded -> { reviews = result.items; hasMoreReviews = result.hasNext; reviewsLoaded = true }
-                is GitHubPageResult.RateLimited -> { reviews = result.items; reviewsError = GitHubHttpError.RATE_LIMITED.userMessage }
+                is GitHubPageResult.Loaded -> {
+                    reviews = result.items
+                    hasMoreReviews = result.hasNext
+                    reviewsLoaded = true
+                }
+
+                is GitHubPageResult.RateLimited -> {
+                    reviews = result.items
+                    reviewsError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
+
                 is GitHubPageResult.Failed -> {
                     reviews = result.items
                     reviewsError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
                 }
             }
-        } finally { loadingReviews = false }
+        } finally {
+            loadingReviews = false
+        }
     }
 
     suspend fun loadFiles() {
         if (loadingFiles || (filesLoaded && !hasMoreFiles && filesError == null)) return
-        loadingFiles = true; filesError = null
+        loadingFiles = true
+        filesError = null
         try {
             when (val result = withContext(Dispatchers.IO) { filesPager.loadNext() }) {
                 is GitHubPullRequestFilesPageResult.Loaded -> {
-                    files = result.page.files; hasMoreFiles = result.page.hasNext; filesLimited = result.page.limited; filesLoaded = true
+                    files = result.page.files
+                    hasMoreFiles = result.page.hasNext
+                    filesLimited = result.page.limited
+                    filesLoaded = true
                 }
-                is GitHubPullRequestFilesPageResult.RateLimited -> filesError = GitHubHttpError.RATE_LIMITED.userMessage
+
+                is GitHubPullRequestFilesPageResult.RateLimited -> {
+                    filesError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
+
                 is GitHubPullRequestFilesPageResult.Failed -> {
-                    files = result.items; filesError = result.message
+                    files = result.items
+                    filesError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
                 }
             }
-        } finally { loadingFiles = false }
+        } finally {
+            loadingFiles = false
+        }
     }
 
     suspend fun loadChecks() {
         val pager = checkPager ?: return
         if (loadingChecks || (checksLoaded && !hasMoreChecks && checksError == null)) return
-        loadingChecks = true; checksError = null
+        loadingChecks = true
+        checksError = null
         try {
             when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
-                is GitHubLimitedPageResult.Loaded -> { checks = result.page.items; hasMoreChecks = result.page.hasNext; checksLimited = result.page.limited; checksLoaded = true }
-                is GitHubLimitedPageResult.RateLimited -> checksError = GitHubHttpError.RATE_LIMITED.userMessage
+                is GitHubLimitedPageResult.Loaded -> {
+                    checks = result.page.items
+                    hasMoreChecks = result.page.hasNext
+                    checksLimited = result.page.limited
+                    checksLoaded = true
+                }
+
+                is GitHubLimitedPageResult.RateLimited -> {
+                    checksError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
+
                 is GitHubLimitedPageResult.Failed -> {
-                    checks = result.items; checksError = result.message
+                    checks = result.items
+                    checksError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
                 }
             }
-        } finally { loadingChecks = false }
+        } finally {
+            loadingChecks = false
+        }
     }
 
     suspend fun loadStatuses() {
         val pager = statusPager ?: return
         if (loadingStatuses || (statusLoaded && !hasMoreStatuses && statusesError == null)) return
-        loadingStatuses = true; statusesError = null
+        loadingStatuses = true
+        statusesError = null
         try {
             when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
                 is GitHubLimitedPageResult.Loaded -> {
-                    statuses = result.page.items; hasMoreStatuses = result.page.hasNext; statusesLimited = result.page.limited; statusLoaded = true
+                    statuses = result.page.items
+                    hasMoreStatuses = result.page.hasNext
+                    statusesLimited = result.page.limited
+                    statusLoaded = true
                     combinedStatus = pager.summaryState
                 }
-                is GitHubLimitedPageResult.RateLimited -> statusesError = GitHubHttpError.RATE_LIMITED.userMessage
+
+                is GitHubLimitedPageResult.RateLimited -> {
+                    statusesError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
+
                 is GitHubLimitedPageResult.Failed -> {
-                    statuses = result.items; statusesError = result.message
+                    statuses = result.items
+                    statusesError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
                 }
             }
-        } finally { loadingStatuses = false }
+        } finally {
+            loadingStatuses = false
+        }
     }
 
     BackHandler(enabled = isActive, onBack = {
@@ -536,37 +618,53 @@ internal fun GitHubPullRequestDetailScreen(
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
-            .testTag("pr_detail_list"),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .imePadding()
+                .testTag("pr_detail_list"),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "pr_top_bar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onAppearance, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
-                IconButton(onClick = { refreshVersion++; detail = null }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
+                IconButton(onClick = {
+                    refreshVersion++
+                    detail = null
+                }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull request")
                 }
             }
         }
         when (val current = detail) {
-            null -> if (loadingDetail) {
-                item(key = "pr_loading") { LoadingPullRequests("Carregando pull request…") }
+            null -> {
+                if (loadingDetail) {
+                    item(key = "pr_loading") { LoadingPullRequests("Carregando pull request…") }
+                }
             }
-            GitHubPullRequestDetailResult.Unavailable -> item(key = "pr_unavailable") {
-                Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            GitHubPullRequestDetailResult.Unavailable -> {
+                item(key = "pr_unavailable") {
+                    Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            is GitHubPullRequestDetailResult.Failed -> item(key = "pr_failed") {
-                AccessibleErrorBanner(
-                    message = current.error.userMessage,
-                    retryEnabled = !loadingDetail,
-                    onRetry = { refreshVersion++; detail = null }
-                )
+
+            is GitHubPullRequestDetailResult.Failed -> {
+                item(key = "pr_failed") {
+                    AccessibleErrorBanner(
+                        message = current.error.userMessage,
+                        retryEnabled = !loadingDetail,
+                        onRetry = {
+                            refreshVersion++
+                            detail = null
+                        },
+                    )
+                }
             }
+
             is GitHubPullRequestDetailResult.Loaded -> {
                 val value = current.detail
                 item(key = "pr_header") {
@@ -576,7 +674,7 @@ internal fun GitHubPullRequestDetailScreen(
                             fontSize = 26.sp,
                             lineHeight = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.accessibleHeading()
+                            modifier = Modifier.accessibleHeading(),
                         )
                         Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
                         Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -699,7 +797,7 @@ internal fun GitHubPullRequestDetailScreen(
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para comentar em pull requests.",
                             isError = true,
-                            modifier = Modifier.testTag("pr_comment_offline_banner")
+                            modifier = Modifier.testTag("pr_comment_offline_banner"),
                         )
                     }
                 } else {
@@ -721,7 +819,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 minLines = 3,
                                 draftKey = commentDraftKey,
                                 mentionLogins = mentions.logins,
-                                mentionsLoading = mentions.loading
+                                mentionsLoading = mentions.loading,
                             )
                         }
                     }
@@ -730,14 +828,14 @@ internal fun GitHubPullRequestDetailScreen(
                             AccessibleStatusBanner(
                                 text = commentError.orEmpty(),
                                 isError = true,
-                                modifier = Modifier.testTag("pr_comment_error")
+                                modifier = Modifier.testTag("pr_comment_error"),
                             )
                         }
                     }
                     item(key = "pr_comment_submit") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.End,
                         ) {
                             Button(
                                 onClick = {
@@ -754,16 +852,17 @@ internal fun GitHubPullRequestDetailScreen(
                                     commentError = null
                                     commentSubmitting = true
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            createPullRequestComment(
-                                                client = client,
-                                                accessToken = session.accessToken,
-                                                repository = value.repository,
-                                                pullNumber = value.number,
-                                                body = trimmed,
-                                                isOffline = isOffline
-                                            )
-                                        }
+                                        val result =
+                                            withContext(Dispatchers.IO) {
+                                                createPullRequestComment(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    repository = value.repository,
+                                                    pullNumber = value.number,
+                                                    body = trimmed,
+                                                    isOffline = isOffline,
+                                                )
+                                            }
                                         when (result) {
                                             is CreatePullRequestCommentResult.Success -> {
                                                 drafts?.delete(commentDraftKey)
@@ -771,14 +870,17 @@ internal fun GitHubPullRequestDetailScreen(
                                                 newCommentText = ""
                                                 commentSubmitting = false
                                             }
+
                                             CreatePullRequestCommentResult.EmptyBody -> {
                                                 commentFieldError = "O comentário não pode ficar em branco."
                                                 commentSubmitting = false
                                             }
+
                                             CreatePullRequestCommentResult.Offline -> {
                                                 commentError = "Não é possível comentar no modo offline."
                                                 commentSubmitting = false
                                             }
+
                                             is CreatePullRequestCommentResult.Failure -> {
                                                 commentSubmitting = false
                                                 if (result.statusCode == 403) {
@@ -794,13 +896,13 @@ internal fun GitHubPullRequestDetailScreen(
                                     }
                                 },
                                 enabled = !commentSubmitting,
-                                modifier = Modifier.testTag("pr_comment_submit_button")
+                                modifier = Modifier.testTag("pr_comment_submit_button"),
                             ) {
                                 if (commentSubmitting) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp).testTag("pr_comment_progress"),
                                         strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                     )
                                 } else {
                                     Text("Comentar")
@@ -843,7 +945,7 @@ internal fun GitHubPullRequestDetailScreen(
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
                             isError = true,
-                            modifier = Modifier.testTag("pr_review_offline_banner")
+                            modifier = Modifier.testTag("pr_review_offline_banner"),
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -852,7 +954,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 AccessibleStatusBanner(
                                     text = "Você é o autor deste pull request. O GitHub permite apenas pareceres de comentário para o próprio autor.",
                                     isError = false,
-                                    modifier = Modifier.testTag("pr_review_author_warning")
+                                    modifier = Modifier.testTag("pr_review_author_warning"),
                                 )
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("pr_review_event_selector")) {
@@ -869,7 +971,7 @@ internal fun GitHubPullRequestDetailScreen(
                                         },
                                         label = { Text(eventChoice.label) },
                                         enabled = !reviewSubmitting && !forbiddenForAuthor,
-                                        modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}")
+                                        modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}"),
                                     )
                                 }
                             }
@@ -881,14 +983,20 @@ internal fun GitHubPullRequestDetailScreen(
                                 },
                                 label = {
                                     Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Justificativa das alterações (obrigatório)…"
-                                        else "Parecer da revisão (opcional)…"
+                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                            "Justificativa das alterações (obrigatório)…"
+                                        } else {
+                                            "Parecer da revisão (opcional)…"
+                                        },
                                     )
                                 },
                                 placeholder = {
                                     Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Explique as mudanças necessárias para aprovação"
-                                        else "Deixe considerações sobre o código revisado"
+                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                            "Explique as mudanças necessárias para aprovação"
+                                        } else {
+                                            "Deixe considerações sobre o código revisado"
+                                        },
                                     )
                                 },
                                 isError = reviewFieldError != null,
@@ -896,18 +1004,18 @@ internal fun GitHubPullRequestDetailScreen(
                                 enabled = !reviewSubmitting,
                                 minLines = 3,
                                 maxLines = 8,
-                                modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
+                                modifier = Modifier.fillMaxWidth().testTag("pr_review_input"),
                             )
                             if (reviewError != null) {
                                 AccessibleStatusBanner(
                                     text = reviewError.orEmpty(),
                                     isError = true,
-                                    modifier = Modifier.testTag("pr_review_error")
+                                    modifier = Modifier.testTag("pr_review_error"),
                                 )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                                horizontalArrangement = Arrangement.End,
                             ) {
                                 Button(
                                     onClick = {
@@ -929,36 +1037,41 @@ internal fun GitHubPullRequestDetailScreen(
                                         reviewError = null
                                         reviewSubmitting = true
                                         scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                submitPullRequestReview(
-                                                    client = client,
-                                                    accessToken = session.accessToken,
-                                                    repository = value.repository,
-                                                    pullNumber = value.number,
-                                                    event = reviewEvent,
-                                                    body = trimmed.takeIf(String::isNotBlank),
-                                                    commitId = value.headSha,
-                                                    isOffline = isOffline
-                                                )
-                                            }
+                                            val result =
+                                                withContext(Dispatchers.IO) {
+                                                    submitPullRequestReview(
+                                                        client = client,
+                                                        accessToken = session.accessToken,
+                                                        repository = value.repository,
+                                                        pullNumber = value.number,
+                                                        event = reviewEvent,
+                                                        body = trimmed.takeIf(String::isNotBlank),
+                                                        commitId = value.headSha,
+                                                        isOffline = isOffline,
+                                                    )
+                                                }
                                             when (result) {
                                                 is SubmitPullRequestReviewResult.Success -> {
                                                     reviews = reviews + result.review
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false
                                                 }
+
                                                 SubmitPullRequestReviewResult.EmptyChangesBody -> {
                                                     reviewFieldError = "É obrigatório justificar as alterações solicitadas."
                                                     reviewSubmitting = false
                                                 }
+
                                                 SubmitPullRequestReviewResult.SelfReviewForbidden -> {
                                                     reviewError = "Você não pode aprovar ou solicitar alterações no seu próprio pull request."
                                                     reviewSubmitting = false
                                                 }
+
                                                 SubmitPullRequestReviewResult.Offline -> {
                                                     reviewError = "Não é possível enviar revisão no modo offline."
                                                     reviewSubmitting = false
                                                 }
+
                                                 is SubmitPullRequestReviewResult.Failure -> {
                                                     reviewSubmitting = false
                                                     if (result.statusCode == 403) {
@@ -974,13 +1087,13 @@ internal fun GitHubPullRequestDetailScreen(
                                         }
                                     },
                                     enabled = !reviewSubmitting,
-                                    modifier = Modifier.testTag("pr_review_submit_button")
+                                    modifier = Modifier.testTag("pr_review_submit_button"),
                                 ) {
                                     if (reviewSubmitting) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(18.dp).testTag("pr_review_progress"),
                                             strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = MaterialTheme.colorScheme.onPrimary,
                                         )
                                     } else {
                                         Text("Enviar revisão")
@@ -1007,13 +1120,18 @@ private fun PullRequestCommentCard(comment: GitHubPullRequestComment) {
 
 @Composable
 private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
-    val label = if (review.state == "PENDING" && review.submittedAt == null) "Review pendente" else when (review.state) {
-        "APPROVED" -> "Aprovou"
-        "CHANGES_REQUESTED" -> "Solicitou alterações"
-        "DISMISSED" -> "Review dispensada"
-        "PENDING" -> "Review pendente"
-        else -> "Comentou"
-    }
+    val label =
+        if (review.state == "PENDING" && review.submittedAt == null) {
+            "Review pendente"
+        } else {
+            when (review.state) {
+                "APPROVED" -> "Aprovou"
+                "CHANGES_REQUESTED" -> "Solicitou alterações"
+                "DISMISSED" -> "Review dispensada"
+                "PENDING" -> "Review pendente"
+                else -> "Comentou"
+            }
+        }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("$label · ${review.author?.let { "@$it" } ?: "autor indisponível"}", fontWeight = FontWeight.SemiBold)
@@ -1027,11 +1145,15 @@ private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
 }
 
 @Composable
-internal fun PullRequestFileCard(file: GitHubPullRequestFile, expanded: Boolean, onToggle: () -> Unit) {
+internal fun PullRequestFileCard(
+    file: GitHubPullRequestFile,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle)
+        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
@@ -1046,12 +1168,14 @@ internal fun PullRequestFileCard(file: GitHubPullRequestFile, expanded: Boolean,
                             file.patch.take(MAX_VISIBLE_PATCH_LENGTH),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
                         )
                     }
                     if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else Text("Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.", color = MaterialTheme.colorScheme.primary)
+            } else {
+                Text("Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.", color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -1076,54 +1200,63 @@ private fun PullRequestCommitStatusCard(status: GitHubCommitStatus) {
     }
 }
 
-private fun fileStatusLabel(state: String) = when (state) {
-    "added" -> "Adicionado"
-    "removed" -> "Removido"
-    "modified" -> "Alterado"
-    "renamed" -> "Renomeado"
-    "copied" -> "Copiado"
-    "changed" -> "Alterado"
-    "unchanged" -> "Sem alterações"
-    else -> "Estado indisponível"
-}
+private fun fileStatusLabel(state: String) =
+    when (state) {
+        "added" -> "Adicionado"
+        "removed" -> "Removido"
+        "modified" -> "Alterado"
+        "renamed" -> "Renomeado"
+        "copied" -> "Copiado"
+        "changed" -> "Alterado"
+        "unchanged" -> "Sem alterações"
+        else -> "Estado indisponível"
+    }
 
-private fun checkStatusLabel(state: String) = when (state) {
-    "queued" -> "Na fila"
-    "in_progress" -> "Em andamento"
-    "completed" -> "Concluído"
-    else -> "Estado indisponível"
-}
+private fun checkStatusLabel(state: String) =
+    when (state) {
+        "queued" -> "Na fila"
+        "in_progress" -> "Em andamento"
+        "completed" -> "Concluído"
+        else -> "Estado indisponível"
+    }
 
-private fun checkConclusionLabel(state: String) = when (state) {
-    "success" -> "Sucesso"
-    "failure" -> "Falhou"
-    "neutral" -> "Neutro"
-    "cancelled" -> "Cancelado"
-    "skipped" -> "Ignorado"
-    "timed_out" -> "Tempo esgotado"
-    "action_required" -> "Ação necessária"
-    "stale" -> "Desatualizado"
-    "startup_failure" -> "Falha ao iniciar"
-    else -> "Conclusão indisponível"
-}
+private fun checkConclusionLabel(state: String) =
+    when (state) {
+        "success" -> "Sucesso"
+        "failure" -> "Falhou"
+        "neutral" -> "Neutro"
+        "cancelled" -> "Cancelado"
+        "skipped" -> "Ignorado"
+        "timed_out" -> "Tempo esgotado"
+        "action_required" -> "Ação necessária"
+        "stale" -> "Desatualizado"
+        "startup_failure" -> "Falha ao iniciar"
+        else -> "Conclusão indisponível"
+    }
 
-private fun commitStateLabel(state: String) = when (state) {
-    "success" -> "Sucesso"
-    "failure" -> "Falha"
-    "error" -> "Erro"
-    "pending" -> "Pendente"
-    else -> "Estado indisponível"
-}
+private fun commitStateLabel(state: String) =
+    when (state) {
+        "success" -> "Sucesso"
+        "failure" -> "Falha"
+        "error" -> "Erro"
+        "pending" -> "Pendente"
+        else -> "Estado indisponível"
+    }
 
 private const val MAX_VISIBLE_PATCH_LENGTH = 20_000
 
 @Composable
-private fun PullRequestLoadError(message: String, loading: Boolean, retryTestTag: String? = null, onRetry: () -> Unit) {
+private fun PullRequestLoadError(
+    message: String,
+    loading: Boolean,
+    retryTestTag: String? = null,
+    onRetry: () -> Unit,
+) {
     AccessibleErrorBanner(
         message = message,
         retryEnabled = !loading,
         retryTestTag = retryTestTag,
-        onRetry = onRetry
+        onRetry = onRetry,
     )
 }
 

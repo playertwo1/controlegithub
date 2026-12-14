@@ -4,17 +4,19 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-internal enum class DailySummaryDataSource(val label: String) {
+internal enum class DailySummaryDataSource(
+    val label: String,
+) {
     ONLINE("Ao vivo do GitHub"),
     CACHED("Cache local"),
-    PARTIAL("Cobertura parcial")
+    PARTIAL("Cobertura parcial"),
 }
 
 internal enum class DailySummarySourceStatus {
     LIVE,
     CACHED,
     UNAVAILABLE,
-    NO_REPOSITORIES
+    NO_REPOSITORIES,
 }
 
 internal data class DailySummaryMetrics(
@@ -28,7 +30,7 @@ internal data class DailySummaryMetrics(
     val notificationsStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
     val workflowsStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
     val issuesStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
-    val monitoredCiRepositories: Int = 0
+    val monitoredCiRepositories: Int = 0,
 )
 
 internal data class DailySummaryItem(
@@ -36,7 +38,7 @@ internal data class DailySummaryItem(
     val title: String,
     val subtitle: String,
     val category: String,
-    val timestamp: Instant
+    val timestamp: Instant,
 )
 
 internal data class DailySummary(
@@ -50,19 +52,20 @@ internal data class DailySummary(
     val notificationsStatus: DailySummarySourceStatus = metrics.notificationsStatus,
     val workflowsStatus: DailySummarySourceStatus = metrics.workflowsStatus,
     val issuesStatus: DailySummarySourceStatus = metrics.issuesStatus,
-    val monitoredCiRepositories: Int = metrics.monitoredCiRepositories
+    val monitoredCiRepositories: Int = metrics.monitoredCiRepositories,
 )
 
 internal fun formatDailySummaryCiScope(
     status: DailySummarySourceStatus,
-    monitoredRepositories: Int
-): String? = when {
-    status == DailySummarySourceStatus.UNAVAILABLE -> "CI indisponível no momento"
-    status == DailySummarySourceStatus.NO_REPOSITORIES -> "CI sem repositórios ativos no período"
-    monitoredRepositories == 1 -> "CI em 1 repositório ativo"
-    monitoredRepositories > 1 -> "CI em $monitoredRepositories repositórios ativos"
-    else -> null
-}
+    monitoredRepositories: Int,
+): String? =
+    when {
+        status == DailySummarySourceStatus.UNAVAILABLE -> "CI indisponível no momento"
+        status == DailySummarySourceStatus.NO_REPOSITORIES -> "CI sem repositórios ativos no período"
+        monitoredRepositories == 1 -> "CI em 1 repositório ativo"
+        monitoredRepositories > 1 -> "CI em $monitoredRepositories repositórios ativos"
+        else -> null
+    }
 
 internal fun buildDailySummary(
     notifications: List<GitHubNotification> = emptyList(),
@@ -78,7 +81,7 @@ internal fun buildDailySummary(
     workflowsStatus: DailySummarySourceStatus? = null,
     issuesStatus: DailySummarySourceStatus? = null,
     monitoredCiRepositories: Int = 0,
-    hasPartialCiCoverage: Boolean = false
+    hasPartialCiCoverage: Boolean = false,
 ): DailySummary {
     val defaultStatus = if (isOfflineCache) DailySummarySourceStatus.CACHED else DailySummarySourceStatus.LIVE
     val resolvedNotificationsStatus = notificationsStatus ?: defaultStatus
@@ -86,96 +89,113 @@ internal fun buildDailySummary(
     val resolvedIssuesStatus = issuesStatus ?: defaultStatus
     val resolvedMonitoredCiRepositories = monitoredCiRepositories.coerceAtLeast(0)
 
-    val uniqueNotifications = if (resolvedNotificationsStatus == DailySummarySourceStatus.UNAVAILABLE) {
-        emptyList()
-    } else {
-        notifications.distinctBy { it.id }
-            .filter { it.updatedAt != null && it.updatedAt in windowStart..windowEnd }
-    }
+    val uniqueNotifications =
+        if (resolvedNotificationsStatus == DailySummarySourceStatus.UNAVAILABLE) {
+            emptyList()
+        } else {
+            notifications
+                .distinctBy { it.id }
+                .filter { it.updatedAt != null && it.updatedAt in windowStart..windowEnd }
+        }
 
-    val uniqueWorkflowRuns = if (resolvedWorkflowsStatus == DailySummarySourceStatus.UNAVAILABLE) {
-        emptyList()
-    } else {
-        workflowRuns.distinctBy { it.id }
-            .filter { it.createdAt != null && it.createdAt in windowStart..windowEnd }
-    }
+    val uniqueWorkflowRuns =
+        if (resolvedWorkflowsStatus == DailySummarySourceStatus.UNAVAILABLE) {
+            emptyList()
+        } else {
+            workflowRuns
+                .distinctBy { it.id }
+                .filter { it.createdAt != null && it.createdAt in windowStart..windowEnd }
+        }
 
-    val uniqueIssues = if (resolvedIssuesStatus == DailySummarySourceStatus.UNAVAILABLE) {
-        emptyList()
-    } else {
-        issues.distinctBy { it.identity }
-            .filter { it.updatedAt != null && it.updatedAt in windowStart..windowEnd }
-    }
+    val uniqueIssues =
+        if (resolvedIssuesStatus == DailySummarySourceStatus.UNAVAILABLE) {
+            emptyList()
+        } else {
+            issues
+                .distinctBy { it.identity }
+                .filter { it.updatedAt != null && it.updatedAt in windowStart..windowEnd }
+        }
 
     val unread = uniqueNotifications.count { it.unread }
     val reviewRequests = uniqueNotifications.count { it.reason.equals("review_requested", ignoreCase = true) }
-    val mentions = uniqueNotifications.count {
-        it.reason.equals("mention", ignoreCase = true) || it.reason.equals("team_mention", ignoreCase = true)
-    }
+    val mentions =
+        uniqueNotifications.count {
+            it.reason.equals("mention", ignoreCase = true) || it.reason.equals("team_mention", ignoreCase = true)
+        }
     val successWorkflows = uniqueWorkflowRuns.count { it.conclusion.equals("success", ignoreCase = true) }
-    val failWorkflows = uniqueWorkflowRuns.count {
-        it.conclusion.equals("failure", ignoreCase = true) || it.conclusion.equals("timed_out", ignoreCase = true)
-    }
+    val failWorkflows =
+        uniqueWorkflowRuns.count {
+            it.conclusion.equals("failure", ignoreCase = true) || it.conclusion.equals("timed_out", ignoreCase = true)
+        }
     val activeIssues = uniqueIssues.size
 
-    val metrics = DailySummaryMetrics(
-        totalNotifications = uniqueNotifications.size,
-        unreadNotifications = unread,
-        reviewRequests = reviewRequests,
-        mentions = mentions,
-        successfulWorkflows = successWorkflows,
-        failedWorkflows = failWorkflows,
-        activeIssues = activeIssues,
-        notificationsStatus = resolvedNotificationsStatus,
-        workflowsStatus = resolvedWorkflowsStatus,
-        issuesStatus = resolvedIssuesStatus,
-        monitoredCiRepositories = resolvedMonitoredCiRepositories
-    )
+    val metrics =
+        DailySummaryMetrics(
+            totalNotifications = uniqueNotifications.size,
+            unreadNotifications = unread,
+            reviewRequests = reviewRequests,
+            mentions = mentions,
+            successfulWorkflows = successWorkflows,
+            failedWorkflows = failWorkflows,
+            activeIssues = activeIssues,
+            notificationsStatus = resolvedNotificationsStatus,
+            workflowsStatus = resolvedWorkflowsStatus,
+            issuesStatus = resolvedIssuesStatus,
+            monitoredCiRepositories = resolvedMonitoredCiRepositories,
+        )
 
-    val items = buildList {
-        uniqueNotifications.forEach { n ->
-            add(
-                DailySummaryItem(
-                    id = "notif_${n.id}",
-                    title = n.title ?: "Sem título",
-                    subtitle = "${n.repositoryFullName} · ${n.reason}",
-                    category = "Notificação",
-                    timestamp = n.updatedAt ?: windowStart
+    val items =
+        buildList {
+            uniqueNotifications.forEach { n ->
+                add(
+                    DailySummaryItem(
+                        id = "notif_${n.id}",
+                        title = n.title ?: "Sem título",
+                        subtitle = "${n.repositoryFullName} · ${n.reason}",
+                        category = "Notificação",
+                        timestamp = n.updatedAt ?: windowStart,
+                    ),
                 )
-            )
-        }
-        uniqueWorkflowRuns.forEach { run ->
-            add(
-                DailySummaryItem(
-                    id = "run_${run.id}",
-                    title = run.workflowName ?: "Execução #${run.runNumber}",
-                    subtitle = "Execução #${run.runNumber} · ${run.conclusion ?: run.status}",
-                    category = "CI/CD",
-                    timestamp = run.createdAt ?: windowStart
+            }
+            uniqueWorkflowRuns.forEach { run ->
+                add(
+                    DailySummaryItem(
+                        id = "run_${run.id}",
+                        title = run.workflowName ?: "Execução #${run.runNumber}",
+                        subtitle = "Execução #${run.runNumber} · ${run.conclusion ?: run.status}",
+                        category = "CI/CD",
+                        timestamp = run.createdAt ?: windowStart,
+                    ),
                 )
-            )
-        }
-        uniqueIssues.forEach { issue ->
-            add(
-                DailySummaryItem(
-                    id = "issue_${issue.identity}",
-                    title = issue.title,
-                    subtitle = "${issue.repository} · #${issue.number}",
-                    category = "Issue",
-                    timestamp = issue.updatedAt ?: windowStart
+            }
+            uniqueIssues.forEach { issue ->
+                add(
+                    DailySummaryItem(
+                        id = "issue_${issue.identity}",
+                        title = issue.title,
+                        subtitle = "${issue.repository} · #${issue.number}",
+                        category = "Issue",
+                        timestamp = issue.updatedAt ?: windowStart,
+                    ),
                 )
-            )
-        }
-    }.sortedByDescending { it.timestamp }
+            }
+        }.sortedByDescending { it.timestamp }
 
     val domainStatuses = listOf(resolvedNotificationsStatus, resolvedWorkflowsStatus, resolvedIssuesStatus)
-    val dataSource = when {
-        hasPartialFailure || hasPartialCiCoverage || domainStatuses.any { it == DailySummarySourceStatus.UNAVAILABLE } ->
-            DailySummaryDataSource.PARTIAL
-        isOfflineCache || domainStatuses.any { it == DailySummarySourceStatus.CACHED } ->
-            DailySummaryDataSource.CACHED
-        else -> DailySummaryDataSource.ONLINE
-    }
+    val dataSource =
+        when {
+            hasPartialFailure || hasPartialCiCoverage || domainStatuses.any { it == DailySummarySourceStatus.UNAVAILABLE } -> {
+                DailySummaryDataSource.PARTIAL
+            }
+
+            isOfflineCache || domainStatuses.any { it == DailySummarySourceStatus.CACHED } -> {
+                DailySummaryDataSource.CACHED
+            }
+
+            else -> {
+                DailySummaryDataSource.ONLINE
+            }
+        }
 
     return DailySummary(
         windowStart = windowStart,
@@ -188,7 +208,7 @@ internal fun buildDailySummary(
         notificationsStatus = resolvedNotificationsStatus,
         workflowsStatus = resolvedWorkflowsStatus,
         issuesStatus = resolvedIssuesStatus,
-        monitoredCiRepositories = resolvedMonitoredCiRepositories
+        monitoredCiRepositories = resolvedMonitoredCiRepositories,
     )
 }
 
@@ -198,24 +218,34 @@ internal fun exportDailySummaryToMarkdown(summary: DailySummary): String {
     val endStr = dateFormatter.format(summary.windowEnd)
     val zoneStr = summary.zoneId.id
 
-    val cacheNote = when (summary.dataSource) {
-        DailySummaryDataSource.ONLINE -> "Fonte: Dados ao vivo do GitHub"
-        DailySummaryDataSource.CACHED -> {
-            val cacheDate = summary.cachedAtMillis?.let {
-                dateFormatter.format(Instant.ofEpochMilli(it))
-            } ?: "Data não disponível"
-            "Fonte: Cache local (atualizado em $cacheDate)"
+    val cacheNote =
+        when (summary.dataSource) {
+            DailySummaryDataSource.ONLINE -> {
+                "Fonte: Dados ao vivo do GitHub"
+            }
+
+            DailySummaryDataSource.CACHED -> {
+                val cacheDate =
+                    summary.cachedAtMillis?.let {
+                        dateFormatter.format(Instant.ofEpochMilli(it))
+                    } ?: "Data não disponível"
+                "Fonte: Cache local (atualizado em $cacheDate)"
+            }
+
+            DailySummaryDataSource.PARTIAL -> {
+                "Fonte: Cobertura parcial (algumas fontes offline ou indisponíveis)"
+            }
         }
-        DailySummaryDataSource.PARTIAL -> "Fonte: Cobertura parcial (algumas fontes offline ou indisponíveis)"
-    }
 
     val ciScopeNote = formatDailySummaryCiScope(summary.workflowsStatus, summary.monitoredCiRepositories)
     val notificationsUnavailable = summary.notificationsStatus == DailySummarySourceStatus.UNAVAILABLE
     val workflowsUnavailable = summary.workflowsStatus == DailySummarySourceStatus.UNAVAILABLE
     val issuesUnavailable = summary.issuesStatus == DailySummarySourceStatus.UNAVAILABLE
 
-    fun metricValue(unavailable: Boolean, value: Int): String =
-        if (unavailable) "Indisponível" else value.toString()
+    fun metricValue(
+        unavailable: Boolean,
+        value: Int,
+    ): String = if (unavailable) "Indisponível" else value.toString()
 
     return buildString {
         appendLine("# Resumo Diário de Atividades")

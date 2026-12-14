@@ -6,10 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootNavigationStateTest {
-    private val activeSession = GitHubSession(
-        GitHubUser("playertwo1", "https://github.com/playertwo1"),
-        SessionCredentials("fixture-token")
-    )
+    private val activeSession =
+        GitHubSession(
+            GitHubUser("playertwo1", "https://github.com/playertwo1"),
+            SessionCredentials("fixture-token"),
+        )
 
     @Test
     fun shouldAutoEnterDashboardOnlyWhenSessionIsActiveAndNotRestoring() {
@@ -25,29 +26,29 @@ class RootNavigationStateTest {
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = true
-            )
+                sessionRestoring = true,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = false,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = activeSession,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
     }
 
@@ -61,8 +62,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasMarkdownRoutes = false,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
     }
 
@@ -77,8 +78,8 @@ class RootNavigationStateTest {
                     hasDemoSelection = false,
                     page = tab,
                     hasMarkdownRoutes = false,
-                    hasActiveSession = true
-                )
+                    hasActiveSession = true,
+                ),
             )
             assertEquals(
                 RootBackAction.RETURN_TO_HOME_TAB,
@@ -88,8 +89,8 @@ class RootNavigationStateTest {
                     hasDemoSelection = false,
                     page = tab,
                     hasMarkdownRoutes = false,
-                    hasActiveSession = false
-                )
+                    hasActiveSession = false,
+                ),
             )
         }
     }
@@ -104,8 +105,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasMarkdownRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
     }
 
@@ -119,8 +120,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = true,
                 page = 2,
                 hasMarkdownRoutes = true,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
         assertEquals(
             RootBackAction.NONE,
@@ -130,8 +131,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 2,
                 hasMarkdownRoutes = true,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
         assertEquals(
             RootBackAction.CLEAR_DEMO_SELECTION,
@@ -141,8 +142,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = true,
                 page = 0,
                 hasMarkdownRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
         assertEquals(
             RootBackAction.NONE,
@@ -152,8 +153,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasMarkdownRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
     }
 }

@@ -3,17 +3,19 @@ package com.playertwo.controlegithub
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.core.util.Consumer
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -22,17 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.zIndex
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.core.util.Consumer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,12 +53,13 @@ class MainActivity : ComponentActivity() {
             val apiClient = remember(context) { GitHubHttpClient() }
             val cacheStore = remember(context) { SQLiteGitHubCacheStore(context) }
             val draftStore = remember(context) { DataStoreMarkdownDraftStore(context) }
-            val sessions = remember(context) {
-                GitHubSessionManager(
-                    SecureSessionStore(context),
-                    GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient)
-                )
-            }
+            val sessions =
+                remember(context) {
+                    GitHubSessionManager(
+                        SecureSessionStore(context),
+                        GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient),
+                    )
+                }
             val themeMode by preferences.themeMode.collectAsState(initial = AppThemeMode.SYSTEM)
             val scope = rememberCoroutineScope()
             var preferenceError by remember { mutableStateOf(false) }
@@ -75,18 +76,20 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(intent?.takeIf { it.action == LocalNotificationManager.OPEN_ALERT } ?: Intent())
             }
             DisposableEffect(this@MainActivity) {
-                val listener = Consumer<Intent> { newIntent ->
-                    if (newIntent.action == LocalNotificationManager.OPEN_ALERT) {
-                        alertRequest = newIntent
+                val listener =
+                    Consumer<Intent> { newIntent ->
+                        if (newIntent.action == LocalNotificationManager.OPEN_ALERT) {
+                            alertRequest = newIntent
+                        }
+                        val resolved = resolveAppShortcutPage(newIntent.action, newIntent.dataString)
+                        if (resolved != null) {
+                            shortcutRequestPage = resolved
+                        }
                     }
-                    val resolved = resolveAppShortcutPage(newIntent.action, newIntent.dataString)
-                    if (resolved != null) {
-                        shortcutRequestPage = resolved
-                    }
-                }
                 addOnNewIntentListener(listener)
                 onDispose { removeOnNewIntentListener(listener) }
             }
+
             suspend fun restoreSession() {
                 sessionRestoring = true
                 sessionRetry = false
@@ -97,12 +100,19 @@ class MainActivity : ComponentActivity() {
                         if (!result.session.isOffline) {
                             SyncScheduler.schedule(
                                 context = this@MainActivity,
-                                preferences = syncPreferences
+                                preferences = syncPreferences,
                             )
                         }
                     }
-                    SessionRestoreResult.SignedOut -> session = null
-                    SessionRestoreResult.Retry -> sessionRetry = true
+
+                    SessionRestoreResult.SignedOut -> {
+                        session = null
+                    }
+
+                    SessionRestoreResult.Retry -> {
+                        sessionRetry = true
+                    }
+
                     SessionRestoreResult.CleanupFailed -> {
                         session = null
                         sessionStorageError = true
@@ -117,147 +127,180 @@ class MainActivity : ComponentActivity() {
             val darkSystemBars = appIsDark(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
             DisposableEffect(darkSystemBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (darkSystemBars) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-                    navigationBarStyle = if (darkSystemBars) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    statusBarStyle =
+                        if (darkSystemBars) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                    navigationBarStyle =
+                        if (darkSystemBars) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
                 )
                 onDispose {}
             }
             ControleTheme(themeMode) {
                 CompositionLocalProvider(LocalMarkdownDraftStore provides draftStore) {
-                ControleApp(
-                    themeMode = themeMode,
-                    preferenceError = preferenceError,
-                    apiClient = apiClient,
-                    session = session,
-                    sessionRestoring = sessionRestoring,
-                    sessionRetry = sessionRetry,
-                    sessionStorageError = sessionStorageError,
-                    favoriteCleanupError = favoriteCleanupError,
-                    favoritesStore = favoritesStore,
-                    favoriteOperations = favoriteOperations,
-                    cacheStore = cacheStore,
-                    kanbanStore = kanbanStore,
-                    recentRepositoriesStore = recentRepositoriesStore,
-                    initialShortcutPage = shortcutRequestPage,
-                    alertIntent = alertRequest.takeIf { it.action == LocalNotificationManager.OPEN_ALERT },
-                    onAlertConsumed = { alertRequest = Intent() },
-                    onShortcutConsumed = { shortcutRequestPage = null },
-                    onRetrySession = { scope.launch { restoreSession() } },
-                    onRetrySessionCleanup = {
-                        scope.launch {
-                            try {
-                                SyncScheduler.cancel(this@MainActivity)
-                                LocalNotificationManager.cancelAll(this@MainActivity)
-                                cancelReleaseDownloads(this@MainActivity)
-                                sessions.logout()
-                                sessionStorageError = false
-                                sessionRetry = false
-                            } catch (_: Exception) {
-                                sessionStorageError = true
-                            } finally {
-                                session = null
-                            }
-                        }
-                    },
-                    onConnected = { connected ->
-                        try {
-                            sessions.persist(connected)
-                            session = connected
-                            sessionStorageError = false
-                            favoriteCleanupError = false
+                    ControleApp(
+                        themeMode = themeMode,
+                        preferenceError = preferenceError,
+                        apiClient = apiClient,
+                        session = session,
+                        sessionRestoring = sessionRestoring,
+                        sessionRetry = sessionRetry,
+                        sessionStorageError = sessionStorageError,
+                        favoriteCleanupError = favoriteCleanupError,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        cacheStore = cacheStore,
+                        kanbanStore = kanbanStore,
+                        recentRepositoriesStore = recentRepositoriesStore,
+                        initialShortcutPage = shortcutRequestPage,
+                        alertIntent = alertRequest.takeIf { it.action == LocalNotificationManager.OPEN_ALERT },
+                        onAlertConsumed = { alertRequest = Intent() },
+                        onShortcutConsumed = { shortcutRequestPage = null },
+                        onRetrySession = { scope.launch { restoreSession() } },
+                        onRetrySessionCleanup = {
                             scope.launch {
-                                SyncScheduler.schedule(
-                                    context = this@MainActivity,
-                                    preferences = syncPreferences
-                                )
-                            }
-                            true
-                        } catch (_: Exception) {
-                            sessionStorageError = true
-                            false
-                        }
-                    },
-                    onSessionExpired = { expired ->
-                        scope.launch {
-                            if (session?.accessToken == expired.accessToken) {
-                                SyncScheduler.cancel(this@MainActivity)
-                                LocalNotificationManager.cancelAll(this@MainActivity)
-                                cancelReleaseDownloads(this@MainActivity)
-                                val login = expired.user.login
-                                withContext(Dispatchers.IO) {
-                                    try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
-                                    try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
-                                }
                                 try {
+                                    SyncScheduler.cancel(this@MainActivity)
+                                    LocalNotificationManager.cancelAll(this@MainActivity)
+                                    cancelReleaseDownloads(this@MainActivity)
                                     sessions.logout()
                                     sessionStorageError = false
+                                    sessionRetry = false
                                 } catch (_: Exception) {
                                     sessionStorageError = true
                                 } finally {
                                     session = null
                                 }
                             }
-                        }
-                    },
-                    onLogout = {
-                        scope.launch {
-                            SyncScheduler.cancel(this@MainActivity)
-                            LocalNotificationManager.cancelAll(this@MainActivity)
-                            cancelReleaseDownloads(this@MainActivity)
-                            val login = session?.user?.login
-                            if (login != null) {
-                                withContext(Dispatchers.IO) {
-                                    try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
-                                    try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
-                                }
-                            }
-                            if (login == null) {
-                                try {
-                                    sessions.logout()
-                                    sessionStorageError = false
-                                    session = null
-                                } catch (_: Exception) {
-                                    sessionStorageError = true
-                                }
-                                return@launch
-                            }
-                            when (logoutWithFavoriteCleanup(login, favoritesStore, favoriteOperations) {
-                                clearKanbanBeforeLogout(login, kanbanStore)
-                                clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
-                                sessions.logout()
-                            }) {
-                                FavoriteLogoutResult.LOGGED_OUT -> {
-                                    favoriteCleanupError = false
-                                    sessionStorageError = false
-                                    session = null
-                                }
-                                FavoriteLogoutResult.FAVORITES_NOT_CLEARED -> favoriteCleanupError = true
-                                FavoriteLogoutResult.SESSION_NOT_CLOSED -> {
-                                    favoriteCleanupError = false
-                                    sessionStorageError = true
-                                }
-                                FavoriteLogoutResult.RESTORE_FAILED -> {
-                                    favoriteCleanupError = true
-                                    sessionStorageError = true
-                                }
-                            }
-                        }
-                    },
-                    onThemeModeChange = { mode ->
-                        scope.launch {
+                        },
+                        onConnected = { connected ->
                             try {
-                                preferences.setThemeMode(mode)
-                                preferenceError = false
+                                sessions.persist(connected)
+                                session = connected
+                                sessionStorageError = false
+                                favoriteCleanupError = false
+                                scope.launch {
+                                    SyncScheduler.schedule(
+                                        context = this@MainActivity,
+                                        preferences = syncPreferences,
+                                    )
+                                }
+                                true
                             } catch (_: Exception) {
-                                preferenceError = true
+                                sessionStorageError = true
+                                false
                             }
-                        }
-                    }
-                )
+                        },
+                        onSessionExpired = { expired ->
+                            scope.launch {
+                                if (session?.accessToken == expired.accessToken) {
+                                    SyncScheduler.cancel(this@MainActivity)
+                                    LocalNotificationManager.cancelAll(this@MainActivity)
+                                    cancelReleaseDownloads(this@MainActivity)
+                                    val login = expired.user.login
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            cacheStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            draftStore.clearAccount(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            recentRepositoriesStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    try {
+                                        sessions.logout()
+                                        sessionStorageError = false
+                                    } catch (_: Exception) {
+                                        sessionStorageError = true
+                                    } finally {
+                                        session = null
+                                    }
+                                }
+                            }
+                        },
+                        onLogout = {
+                            scope.launch {
+                                SyncScheduler.cancel(this@MainActivity)
+                                LocalNotificationManager.cancelAll(this@MainActivity)
+                                cancelReleaseDownloads(this@MainActivity)
+                                val login = session?.user?.login
+                                if (login != null) {
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            cacheStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            draftStore.clearAccount(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            recentRepositoriesStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                                if (login == null) {
+                                    try {
+                                        sessions.logout()
+                                        sessionStorageError = false
+                                        session = null
+                                    } catch (_: Exception) {
+                                        sessionStorageError = true
+                                    }
+                                    return@launch
+                                }
+                                when (
+                                    logoutWithFavoriteCleanup(login, favoritesStore, favoriteOperations) {
+                                        clearKanbanBeforeLogout(login, kanbanStore)
+                                        clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
+                                        sessions.logout()
+                                    }
+                                ) {
+                                    FavoriteLogoutResult.LOGGED_OUT -> {
+                                        favoriteCleanupError = false
+                                        sessionStorageError = false
+                                        session = null
+                                    }
+
+                                    FavoriteLogoutResult.FAVORITES_NOT_CLEARED -> {
+                                        favoriteCleanupError = true
+                                    }
+
+                                    FavoriteLogoutResult.SESSION_NOT_CLOSED -> {
+                                        favoriteCleanupError = false
+                                        sessionStorageError = true
+                                    }
+
+                                    FavoriteLogoutResult.RESTORE_FAILED -> {
+                                        favoriteCleanupError = true
+                                        sessionStorageError = true
+                                    }
+                                }
+                            }
+                        },
+                        onThemeModeChange = { mode ->
+                            scope.launch {
+                                try {
+                                    preferences.setThemeMode(mode)
+                                    preferenceError = false
+                                } catch (_: Exception) {
+                                    preferenceError = true
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -289,12 +332,13 @@ internal fun ControleApp(
     initialShortcutPage: Int? = null,
     onShortcutConsumed: () -> Unit = {},
     alertIntent: Intent? = null,
-    onAlertConsumed: () -> Unit = {}
+    onAlertConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val activeRecentRepositoriesStore = remember(context, recentRepositoriesStore) {
-        recentRepositoriesStore ?: DataStoreRecentRepositoriesStore(context)
-    }
+    val activeRecentRepositoriesStore =
+        remember(context, recentRepositoriesStore) {
+            recentRepositoriesStore ?: DataStoreRecentRepositoriesStore(context)
+        }
     var started by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
     var hadActiveSession by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
@@ -362,25 +406,38 @@ internal fun ControleApp(
     }
     val selected = DemoData.repositories.firstOrNull { it.name == selectedName }
     val keyboardOpen = WindowInsets.isImeVisible
-    val rootBackAction = resolveRootBackAction(
-        started = started,
-        appearanceOpen = appearanceOpen,
-        hasDemoSelection = selected != null,
-        page = page,
-        hasMarkdownRoutes = markdownRouteStack.isNotEmpty(),
-        hasActiveSession = session != null
-    )
+    val rootBackAction =
+        resolveRootBackAction(
+            started = started,
+            appearanceOpen = appearanceOpen,
+            hasDemoSelection = selected != null,
+            page = page,
+            hasMarkdownRoutes = markdownRouteStack.isNotEmpty(),
+            hasActiveSession = session != null,
+        )
     BackHandler(enabled = rootBackAction != RootBackAction.NONE) {
         when (rootBackAction) {
-            RootBackAction.CLOSE_APPEARANCE -> appearanceOpen = false
-            RootBackAction.CLEAR_DEMO_SELECTION -> selectedName = null
+            RootBackAction.CLOSE_APPEARANCE -> {
+                appearanceOpen = false
+            }
+
+            RootBackAction.CLEAR_DEMO_SELECTION -> {
+                selectedName = null
+            }
+
             RootBackAction.RETURN_TO_HOME_TAB -> {
                 page = 0
                 workAreaPullRequests = false
                 workAreaKanban = false
             }
-            RootBackAction.EXIT_DEMO_TO_WELCOME -> started = false
-            RootBackAction.NONE -> Unit
+
+            RootBackAction.EXIT_DEMO_TO_WELCOME -> {
+                started = false
+            }
+
+            RootBackAction.NONE -> {
+                Unit
+            }
         }
     }
     BackHandler(enabled = markdownRouteStack.isNotEmpty() && !appearanceOpen) {
@@ -388,22 +445,33 @@ internal fun ControleApp(
         markdownRouteDepthExceeded = false
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
-        if (started && !appearanceOpen && markdownRouteStack.isEmpty() && !keyboardOpen) Box(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(32.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        if (started && !appearanceOpen && markdownRouteStack.isEmpty() && !keyboardOpen) {
+            Box(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
-                    val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
-                    labels.forEachIndexed { index, label ->
-                        NavigationBarItem(selected = page == index, onClick = { page = index; selectedName = null; workAreaPullRequests = false; workAreaKanban = false },
-                            icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(32.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
+                        val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
+                        labels.forEachIndexed { index, label ->
+                            NavigationBarItem(
+                                selected = page == index,
+                                onClick = {
+                                    page = index
+                                    selectedName = null
+                                    workAreaPullRequests = false
+                                    workAreaKanban = false
+                                },
+                                icon = { Icon(icons[index], contentDescription = null) },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                 }
             }
@@ -414,280 +482,361 @@ internal fun ControleApp(
             LocalGitHubMarkdownNavigator provides { destination ->
                 if (session != null) {
                     val updatedStack = appendMarkdownRoute(markdownRouteStack, destination)
-                    if (updatedStack == null) markdownRouteDepthExceeded = true
-                    else {
+                    if (updatedStack == null) {
+                        markdownRouteDepthExceeded = true
+                    } else {
                         markdownRouteStack = updatedStack
                         markdownRouteDepthExceeded = false
                     }
                 }
-            }
+            },
         ) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxSize().then(
-                        if (markdownRouteStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier
-                    )
-                ) {
-        if (appearanceOpen && markdownRouteStack.isEmpty()) AppearanceScreen(
-            Modifier.padding(padding), themeMode, preferenceError,
-            onBack = { appearanceOpen = false }, onThemeModeChange = onThemeModeChange
-        )
-        else if (!started) Welcome(
-            Modifier.padding(padding), sessionRestoring, sessionRetry, sessionStorageError,
-            onRetrySession, onRetrySessionCleanup, connectAndPersist,
-            onAppearance = { appearanceOpen = true }, onStart = { started = true }
-        )
-        else if (page == 1 && selected == null) GitHubRepositoriesScreen(
-            modifier = Modifier.padding(padding),
-            client = apiClient,
-            session = session,
-            sessionRestoring = sessionRestoring,
-            sessionStorageError = sessionStorageError,
-            sessionExpired = repositorySessionExpired,
-            favoritesStore = favoritesStore,
-            favoriteCleanupError = favoriteCleanupError,
-            favoriteOperations = favoriteOperations,
-            cacheStore = cacheStore,
-            onConnected = connectAndPersist,
-            onSessionExpired = { expired ->
-                repositorySessionExpired = true
-                onSessionExpired(expired)
-            },
-            onLogout = { repositorySessionExpired = false; logoutConfirm = true },
-            onAppearance = { appearanceOpen = true }
-        )
-        else if (page == 0 && selected == null && session != null) GitHubHomeScreen(
-            modifier = Modifier.padding(padding),
-            client = apiClient,
-            session = session,
-            sessionRestoring = sessionRestoring,
-            onOpenRepositories = { page = 1 },
-            onSessionExpired = onSessionExpired,
-            onLogout = { logoutConfirm = true },
-            onAppearance = { appearanceOpen = true },
-            cacheStore = cacheStore
-        )
-        else if (page == 2 && selected == null && workAreaPullRequests) GitHubPullRequestsScreen(
-            modifier = Modifier.padding(padding),
-            client = apiClient,
-            session = session,
-            sessionRestoring = sessionRestoring,
-            sessionStorageError = sessionStorageError,
-            cacheStore = cacheStore,
-            onConnected = connectAndPersist,
-            onSessionExpired = onSessionExpired,
-            onAppearance = { appearanceOpen = true },
-            onShowIssues = {
-                workAreaPullRequests = false
-                workAreaKanban = false
-            },
-            onShowKanban = {
-                workAreaPullRequests = false
-                workAreaKanban = true
-            }
-        )
-        else if (page == 2 && selected == null) GitHubIssuesScreen(
-            modifier = Modifier.padding(padding),
-            client = apiClient,
-            session = session,
-            sessionRestoring = sessionRestoring,
-            sessionStorageError = sessionStorageError,
-            cacheStore = cacheStore,
-            onConnected = connectAndPersist,
-            onSessionExpired = onSessionExpired,
-            onAppearance = { appearanceOpen = true },
-            onShowPullRequests = {
-                workAreaPullRequests = true
-                workAreaKanban = false
-            },
-            kanbanStore = kanbanStore,
-            initialKanban = workAreaKanban
-        )
-        else if (page == 3 && session != null) GitHubNotificationsScreen(
-            modifier = Modifier.padding(padding),
-            client = apiClient,
-            session = session,
-            sessionRestoring = sessionRestoring,
-            cacheStore = cacheStore,
-            onSessionExpired = onSessionExpired,
-            onAppearance = { appearanceOpen = true },
-            alertIntent = alertIntent,
-            onAlertConsumed = onAlertConsumed
-        )
-        else LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { appearanceOpen = true }) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
-                    }
-                }
-                Spacer(Modifier.height(48.dp))
-                Text(
-                    if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page],
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.accessibleHeading()
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(session?.let { "Conta conectada: @${it.user.login}" } ?: "Nenhuma conta conectada", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                session?.let { Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
-                session?.let { TextButton(onClick = { logoutConfirm = true }) { Text("Sair da conta") } }
-                if (sessionRestoring) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                if (sessionRetry) TextButton(onClick = onRetrySession) { Text("Tentar restaurar sessão") }
-                if (sessionStorageError) Text("A sessão saiu da tela, mas o armazenamento seguro informou falha.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                if (sessionStorageError) TextButton(onClick = onRetrySessionCleanup) { Text("Tentar limpar a sessão") }
-                if (session == null) Text("Modo demonstração · dados fictícios", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            }
-            if (selected != null) {
-                item { TextButton(onClick = { selectedName = null }) { Text("← Voltar") } }
-                item { Panel { Text(selected.description, fontSize = 18.sp); Spacer(Modifier.height(16.dp)); Text("${selected.language}  ·  ${selected.stars} estrelas  ·  ${selected.issues} issues", color = MaterialTheme.colorScheme.primary) } }
-                item { Section("Visão geral"); Text("Branch principal: main\nVisibilidade: público\nÚltima atividade: hoje (exemplo)", color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 28.sp) }
-                item { WorkCard("#18", "Preparar primeira versão Android", "Issue · planejamento") }
-                item { WorkCard("#12", "Adicionar tema e navegação", "Pull request · em revisão") }
-            } else when (page) {
-                0 -> {
-                    item { Panel { Text("BOM DIA, DEVELOPER", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp); Spacer(Modifier.height(10.dp)); Text("Menos abas.\nMais clareza.", fontSize = 32.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(12.dp)); Text("Acompanhe o que precisa de você em um só lugar.", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-                    item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("3", "Repositórios", Modifier.weight(1f)); Metric("13", "Issues abertas", Modifier.weight(1f)) } }
-                    item { Section("Precisa da sua atenção"); WorkCard("PR #12", "Revisar navegação Android", "controlegithub · há 2 horas") }
-                    item { Section("Seus repositórios") }
-                    items(DemoData.repositories.take(2)) { repo -> RepoCard(repo) { selectedName = repo.name } }
-                }
-                1 -> Unit
-                2 -> {
-                    if (session != null) item { NotIntegratedScreen("Seu trabalho", "Issues e pull requests") }
-                    else {
-                        item { Section("Issues e pull requests") }
-                        item { WorkCard("ISSUE #18", "Preparar primeira versão Android", "controlegithub · planejamento") }
-                        item { WorkCard("PR #12", "Adicionar tema e navegação", "controlegithub · em revisão") }
-                        item { WorkCard("ISSUE #7", "Documentar padrões de projeto", "ideias_standard · documentação") }
-                        item { Text("Triagem e ações no GitHub estarão disponíveis após a integração da conta.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-                3 -> {
-                    if (session != null) item { NotIntegratedScreen("Avisos", "Notificações do GitHub") }
-                    else {
-                        item { Section("Caixa de entrada") }
-                        item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
-                        item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
-                        item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
-                }
-                }
-                val activeSession = session
-                if (activeSession != null) Box(Modifier.padding(padding).fillMaxSize()) {
-                    markdownRouteStack.forEachIndexed { routeIndex, destination ->
-                        val isActive = routeIndex == markdownRouteStack.lastIndex && !appearanceOpen
-                        key(routeIndex, destination) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize()
-                                    .zIndex(routeIndex.toFloat())
-                                    .then(if (isActive) Modifier else Modifier.clearAndSetSemantics { }),
-                                color = MaterialTheme.colorScheme.background
-                            ) {
-                                val onBackFromLinkedDestination = {
-                                    markdownRouteStack = markdownRouteStack.dropLast(1)
-                                    markdownRouteDepthExceeded = false
-                                }
-                                when (destination) {
-                                    is GitHubMarkdownDestination.Repository -> {
-                                        val owner = destination.owner
-                                        val name = destination.repository
-                                        GitHubRepositoryDetailScreen(
-                                            modifier = Modifier,
-                                            client = apiClient,
-                                            session = activeSession,
-                                            repository = GitHubRepository(
-                                                UNRESOLVED_GITHUB_REPOSITORY_ID,
-                                                name,
-                                                "$owner/$name",
-                                                owner,
-                                                false,
-                                                null,
-                                                null,
-                                                0
-                                            ),
-                                            onBack = onBackFromLinkedDestination,
-                                            onSessionExpired = onSessionExpired,
-                                            onAppearance = { appearanceOpen = true },
-                                            isOffline = activeSession.isOffline,
-                                            cacheStore = cacheStore,
-                                            isActive = isActive
-                                        )
+                    Box(
+                        Modifier.fillMaxSize().then(
+                            if (markdownRouteStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier,
+                        ),
+                    ) {
+                        if (appearanceOpen && markdownRouteStack.isEmpty()) {
+                            AppearanceScreen(
+                                Modifier.padding(padding),
+                                themeMode,
+                                preferenceError,
+                                onBack = { appearanceOpen = false },
+                                onThemeModeChange = onThemeModeChange,
+                            )
+                        } else if (!started) {
+                            Welcome(
+                                Modifier.padding(padding),
+                                sessionRestoring,
+                                sessionRetry,
+                                sessionStorageError,
+                                onRetrySession,
+                                onRetrySessionCleanup,
+                                connectAndPersist,
+                                onAppearance = { appearanceOpen = true },
+                                onStart = { started = true },
+                            )
+                        } else if (page == 1 && selected == null) {
+                            GitHubRepositoriesScreen(
+                                modifier = Modifier.padding(padding),
+                                client = apiClient,
+                                session = session,
+                                sessionRestoring = sessionRestoring,
+                                sessionStorageError = sessionStorageError,
+                                sessionExpired = repositorySessionExpired,
+                                favoritesStore = favoritesStore,
+                                favoriteCleanupError = favoriteCleanupError,
+                                favoriteOperations = favoriteOperations,
+                                cacheStore = cacheStore,
+                                onConnected = connectAndPersist,
+                                onSessionExpired = { expired ->
+                                    repositorySessionExpired = true
+                                    onSessionExpired(expired)
+                                },
+                                onLogout = {
+                                    repositorySessionExpired = false
+                                    logoutConfirm = true
+                                },
+                                onAppearance = { appearanceOpen = true },
+                            )
+                        } else if (page == 0 && selected == null && session != null) {
+                            GitHubHomeScreen(
+                                modifier = Modifier.padding(padding),
+                                client = apiClient,
+                                session = session,
+                                sessionRestoring = sessionRestoring,
+                                onOpenRepositories = { page = 1 },
+                                onSessionExpired = onSessionExpired,
+                                onLogout = { logoutConfirm = true },
+                                onAppearance = { appearanceOpen = true },
+                                cacheStore = cacheStore,
+                            )
+                        } else if (page == 2 && selected == null && workAreaPullRequests) {
+                            GitHubPullRequestsScreen(
+                                modifier = Modifier.padding(padding),
+                                client = apiClient,
+                                session = session,
+                                sessionRestoring = sessionRestoring,
+                                sessionStorageError = sessionStorageError,
+                                cacheStore = cacheStore,
+                                onConnected = connectAndPersist,
+                                onSessionExpired = onSessionExpired,
+                                onAppearance = { appearanceOpen = true },
+                                onShowIssues = {
+                                    workAreaPullRequests = false
+                                    workAreaKanban = false
+                                },
+                                onShowKanban = {
+                                    workAreaPullRequests = false
+                                    workAreaKanban = true
+                                },
+                            )
+                        } else if (page == 2 && selected == null) {
+                            GitHubIssuesScreen(
+                                modifier = Modifier.padding(padding),
+                                client = apiClient,
+                                session = session,
+                                sessionRestoring = sessionRestoring,
+                                sessionStorageError = sessionStorageError,
+                                cacheStore = cacheStore,
+                                onConnected = connectAndPersist,
+                                onSessionExpired = onSessionExpired,
+                                onAppearance = { appearanceOpen = true },
+                                onShowPullRequests = {
+                                    workAreaPullRequests = true
+                                    workAreaKanban = false
+                                },
+                                kanbanStore = kanbanStore,
+                                initialKanban = workAreaKanban,
+                            )
+                        } else if (page == 3 && session != null) {
+                            GitHubNotificationsScreen(
+                                modifier = Modifier.padding(padding),
+                                client = apiClient,
+                                session = session,
+                                sessionRestoring = sessionRestoring,
+                                cacheStore = cacheStore,
+                                onSessionExpired = onSessionExpired,
+                                onAppearance = { appearanceOpen = true },
+                                alertIntent = alertIntent,
+                                onAlertConsumed = onAlertConsumed,
+                            )
+                        } else {
+                            LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                item {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        IconButton(onClick = { appearanceOpen = true }) {
+                                            Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
+                                        }
                                     }
-                                    is GitHubMarkdownDestination.Issue -> GitHubIssueDetailScreen(
-                                        modifier = Modifier,
-                                        client = apiClient,
-                                        session = activeSession,
-                                        issue = GitHubIssue(
-                                            destination.number,
-                                            "Issue do GitHub",
-                                            GitHubIssueState.OPEN,
-                                            "${destination.owner}/${destination.repository}",
-                                            null,
-                                            emptyList(),
-                                            emptyList(),
-                                            null
-                                        ),
-                                        onBack = onBackFromLinkedDestination,
-                                        onSessionExpired = onSessionExpired,
-                                        onAppearance = { appearanceOpen = true },
-                                        isOffline = activeSession.isOffline,
-                                        isActive = isActive
+                                    Spacer(Modifier.height(48.dp))
+                                    Text(
+                                        if (selected != null) selected.name else listOf("Seu centro de comando", "Repositórios", "Seu trabalho", "Notificações")[page],
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.accessibleHeading(),
                                     )
-                                    is GitHubMarkdownDestination.PullRequest -> GitHubPullRequestDetailScreen(
-                                        modifier = Modifier,
-                                        client = apiClient,
-                                        session = activeSession,
-                                        pullRequest = GitHubPullRequest(
-                                            destination.number,
-                                            "Pull request do GitHub",
-                                            GitHubPullRequestState.OPEN,
-                                            "${destination.owner}/${destination.repository}",
-                                            null,
-                                            emptyList(),
-                                            null
-                                        ),
-                                        onBack = onBackFromLinkedDestination,
-                                        onSessionExpired = onSessionExpired,
-                                        onAppearance = { appearanceOpen = true },
-                                        isOffline = activeSession.isOffline,
-                                        isActive = isActive
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(session?.let { "Conta conectada: @${it.user.login}" } ?: "Nenhuma conta conectada", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                                    session?.let { Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                                    session?.let { TextButton(onClick = { logoutConfirm = true }) { Text("Sair da conta") } }
+                                    if (sessionRestoring) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    if (sessionRetry) TextButton(onClick = onRetrySession) { Text("Tentar restaurar sessão") }
+                                    if (sessionStorageError) Text("A sessão saiu da tela, mas o armazenamento seguro informou falha.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                    if (sessionStorageError) TextButton(onClick = onRetrySessionCleanup) { Text("Tentar limpar a sessão") }
+                                    if (session == null) Text("Modo demonstração · dados fictícios", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                }
+                                if (selected != null) {
+                                    item { TextButton(onClick = { selectedName = null }) { Text("← Voltar") } }
+                                    item {
+                                        Panel {
+                                            Text(selected.description, fontSize = 18.sp)
+                                            Spacer(Modifier.height(16.dp))
+                                            Text("${selected.language}  ·  ${selected.stars} estrelas  ·  ${selected.issues} issues", color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    item {
+                                        Section("Visão geral")
+                                        Text("Branch principal: main\nVisibilidade: público\nÚltima atividade: hoje (exemplo)", color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 28.sp)
+                                    }
+                                    item { WorkCard("#18", "Preparar primeira versão Android", "Issue · planejamento") }
+                                    item { WorkCard("#12", "Adicionar tema e navegação", "Pull request · em revisão") }
+                                } else {
+                                    when (page) {
+                                        0 -> {
+                                            item {
+                                                Panel {
+                                                    Text("BOM DIA, DEVELOPER", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp)
+                                                    Spacer(Modifier.height(10.dp))
+                                                    Text("Menos abas.\nMais clareza.", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                                    Spacer(Modifier.height(12.dp))
+                                                    Text("Acompanhe o que precisa de você em um só lugar.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            item {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    Metric("3", "Repositórios", Modifier.weight(1f))
+                                                    Metric("13", "Issues abertas", Modifier.weight(1f))
+                                                }
+                                            }
+                                            item {
+                                                Section("Precisa da sua atenção")
+                                                WorkCard("PR #12", "Revisar navegação Android", "controlegithub · há 2 horas")
+                                            }
+                                            item { Section("Seus repositórios") }
+                                            items(DemoData.repositories.take(2)) { repo -> RepoCard(repo) { selectedName = repo.name } }
+                                        }
+
+                                        1 -> {
+                                            Unit
+                                        }
+
+                                        2 -> {
+                                            if (session != null) {
+                                                item { NotIntegratedScreen("Seu trabalho", "Issues e pull requests") }
+                                            } else {
+                                                item { Section("Issues e pull requests") }
+                                                item { WorkCard("ISSUE #18", "Preparar primeira versão Android", "controlegithub · planejamento") }
+                                                item { WorkCard("PR #12", "Adicionar tema e navegação", "controlegithub · em revisão") }
+                                                item { WorkCard("ISSUE #7", "Documentar padrões de projeto", "ideias_standard · documentação") }
+                                                item { Text("Triagem e ações no GitHub estarão disponíveis após a integração da conta.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                            }
+                                        }
+
+                                        3 -> {
+                                            if (session != null) {
+                                                item { NotIntegratedScreen("Avisos", "Notificações do GitHub") }
+                                            } else {
+                                                item { Section("Caixa de entrada") }
+                                                item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
+                                                item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
+                                                item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val activeSession = session
+                    if (activeSession != null) {
+                        Box(Modifier.padding(padding).fillMaxSize()) {
+                            markdownRouteStack.forEachIndexed { routeIndex, destination ->
+                                val isActive = routeIndex == markdownRouteStack.lastIndex && !appearanceOpen
+                                key(routeIndex, destination) {
+                                    Surface(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .zIndex(routeIndex.toFloat())
+                                                .then(if (isActive) Modifier else Modifier.clearAndSetSemantics { }),
+                                        color = MaterialTheme.colorScheme.background,
+                                    ) {
+                                        val onBackFromLinkedDestination = {
+                                            markdownRouteStack = markdownRouteStack.dropLast(1)
+                                            markdownRouteDepthExceeded = false
+                                        }
+                                        when (destination) {
+                                            is GitHubMarkdownDestination.Repository -> {
+                                                val owner = destination.owner
+                                                val name = destination.repository
+                                                GitHubRepositoryDetailScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    repository =
+                                                        GitHubRepository(
+                                                            UNRESOLVED_GITHUB_REPOSITORY_ID,
+                                                            name,
+                                                            "$owner/$name",
+                                                            owner,
+                                                            false,
+                                                            null,
+                                                            null,
+                                                            0,
+                                                        ),
+                                                    onBack = onBackFromLinkedDestination,
+                                                    onSessionExpired = onSessionExpired,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    isOffline = activeSession.isOffline,
+                                                    cacheStore = cacheStore,
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is GitHubMarkdownDestination.Issue -> {
+                                                GitHubIssueDetailScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    issue =
+                                                        GitHubIssue(
+                                                            destination.number,
+                                                            "Issue do GitHub",
+                                                            GitHubIssueState.OPEN,
+                                                            "${destination.owner}/${destination.repository}",
+                                                            null,
+                                                            emptyList(),
+                                                            emptyList(),
+                                                            null,
+                                                        ),
+                                                    onBack = onBackFromLinkedDestination,
+                                                    onSessionExpired = onSessionExpired,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    isOffline = activeSession.isOffline,
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is GitHubMarkdownDestination.PullRequest -> {
+                                                GitHubPullRequestDetailScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    pullRequest =
+                                                        GitHubPullRequest(
+                                                            destination.number,
+                                                            "Pull request do GitHub",
+                                                            GitHubPullRequestState.OPEN,
+                                                            "${destination.owner}/${destination.repository}",
+                                                            null,
+                                                            emptyList(),
+                                                            null,
+                                                        ),
+                                                    onBack = onBackFromLinkedDestination,
+                                                    onSessionExpired = onSessionExpired,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    isOffline = activeSession.isOffline,
+                                                    isActive = isActive,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (appearanceOpen) {
+                                Surface(
+                                    modifier = Modifier.fillMaxSize().zIndex(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1f),
+                                    color = MaterialTheme.colorScheme.background,
+                                ) {
+                                    AppearanceScreen(
+                                        Modifier,
+                                        themeMode,
+                                        preferenceError,
+                                        onBack = { appearanceOpen = false },
+                                        onThemeModeChange = onThemeModeChange,
                                     )
                                 }
                             }
                         }
                     }
-                    if (appearanceOpen) Surface(
-                        modifier = Modifier.fillMaxSize().zIndex(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1f),
-                        color = MaterialTheme.colorScheme.background
-                    ) {
-                        AppearanceScreen(
-                            Modifier, themeMode, preferenceError,
-                            onBack = { appearanceOpen = false }, onThemeModeChange = onThemeModeChange
-                        )
-                    }
                 }
             }
         }
     }
+    if (logoutConfirm) {
+        LogoutConfirmation(
+            storageError = sessionStorageError,
+            onDismiss = { logoutConfirm = false },
+            onConfirm = {
+                logoutConfirm = false
+                onLogout()
+            },
+        )
     }
-    if (logoutConfirm) LogoutConfirmation(
-        storageError = sessionStorageError,
-        onDismiss = { logoutConfirm = false },
-        onConfirm = { logoutConfirm = false; onLogout() }
-    )
-    if (markdownRouteDepthExceeded) AlertDialog(
-        onDismissRequest = { markdownRouteDepthExceeded = false },
-        title = { Text("Limite de navegação atingido") },
-        text = { Text("Volte a um destino anterior para continuar navegando por links internos.") },
-        confirmButton = {
-            TextButton(onClick = { markdownRouteDepthExceeded = false }) { Text("Entendi") }
-        }
-    )
+    if (markdownRouteDepthExceeded) {
+        AlertDialog(
+            onDismissRequest = { markdownRouteDepthExceeded = false },
+            title = { Text("Limite de navegação atingido") },
+            text = { Text("Volte a um destino anterior para continuar navegando por links internos.") },
+            confirmButton = {
+                TextButton(onClick = { markdownRouteDepthExceeded = false }) { Text("Entendi") }
+            },
+        )
+    }
 }
 
 internal enum class RootBackAction {
@@ -695,16 +844,18 @@ internal enum class RootBackAction {
     CLEAR_DEMO_SELECTION,
     RETURN_TO_HOME_TAB,
     EXIT_DEMO_TO_WELCOME,
-    NONE
+    NONE,
 }
 
-internal fun shouldAutoEnterDashboard(session: GitHubSession?, sessionRestoring: Boolean): Boolean =
-    session != null && !sessionRestoring
+internal fun shouldAutoEnterDashboard(
+    session: GitHubSession?,
+    sessionRestoring: Boolean,
+): Boolean = session != null && !sessionRestoring
 
 internal fun shouldResetToWelcomeOnSessionChange(
     hadActiveSession: Boolean,
     session: GitHubSession?,
-    sessionRestoring: Boolean
+    sessionRestoring: Boolean,
 ): Boolean = hadActiveSession && session == null && !sessionRestoring
 
 internal fun resolveRootBackAction(
@@ -713,15 +864,16 @@ internal fun resolveRootBackAction(
     hasDemoSelection: Boolean,
     page: Int,
     hasMarkdownRoutes: Boolean,
-    hasActiveSession: Boolean
-): RootBackAction = when {
-    appearanceOpen -> RootBackAction.CLOSE_APPEARANCE
-    !started || hasMarkdownRoutes -> RootBackAction.NONE
-    hasDemoSelection -> RootBackAction.CLEAR_DEMO_SELECTION
-    page != 0 -> RootBackAction.RETURN_TO_HOME_TAB
-    !hasActiveSession -> RootBackAction.EXIT_DEMO_TO_WELCOME
-    else -> RootBackAction.NONE
-}
+    hasActiveSession: Boolean,
+): RootBackAction =
+    when {
+        appearanceOpen -> RootBackAction.CLOSE_APPEARANCE
+        !started || hasMarkdownRoutes -> RootBackAction.NONE
+        hasDemoSelection -> RootBackAction.CLEAR_DEMO_SELECTION
+        page != 0 -> RootBackAction.RETURN_TO_HOME_TAB
+        !hasActiveSession -> RootBackAction.EXIT_DEMO_TO_WELCOME
+        else -> RootBackAction.NONE
+    }
 
 @Composable
 internal fun Welcome(
@@ -733,13 +885,13 @@ internal fun Welcome(
     onRetrySessionCleanup: () -> Unit,
     onConnected: suspend (GitHubSession) -> Boolean,
     onAppearance: () -> Unit,
-    onStart: () -> Unit
+    onStart: () -> Unit,
 ) {
     ResponsiveScreenColumn(
         modifier = modifier,
         contentPadding = PaddingValues(28.dp),
         verticalArrangement = Arrangement.SpaceBetween,
-        fillViewport = true
+        fillViewport = true,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
@@ -779,7 +931,11 @@ internal fun Welcome(
 }
 
 @Composable
-private fun LogoutConfirmation(storageError: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun LogoutConfirmation(
+    storageError: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -794,7 +950,7 @@ private fun LogoutConfirmation(storageError: Boolean, onDismiss: () -> Unit, onC
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Sair") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
 
@@ -806,7 +962,11 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Metric(value: String, label: String, modifier: Modifier) {
+private fun Metric(
+    value: String,
+    label: String,
+    modifier: Modifier,
+) {
     Column(modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp)).padding(18.dp)) {
         Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -814,10 +974,15 @@ private fun Metric(value: String, label: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Section(title: String) { Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp)) }
+private fun Section(title: String) {
+    Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+}
 
 @Composable
-private fun RepoCard(repo: Repository, onClick: () -> Unit) {
+private fun RepoCard(
+    repo: Repository,
+    onClick: () -> Unit,
+) {
     Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("playertwo1 /", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -829,7 +994,11 @@ private fun RepoCard(repo: Repository, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkCard(badge: String, title: String, subtitle: String) {
+private fun WorkCard(
+    badge: String,
+    title: String,
+    subtitle: String,
+) {
     Panel {
         Text(badge, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
@@ -845,7 +1014,7 @@ internal fun AppearanceScreen(
     selectedMode: AppThemeMode,
     preferenceError: Boolean,
     onBack: () -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit
+    onThemeModeChange: (AppThemeMode) -> Unit,
 ) {
     BackHandler(onBack = onBack)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -862,16 +1031,16 @@ internal fun AppearanceScreen(
         Spacer(Modifier.height(16.dp))
         AppThemeMode.entries.forEach { mode ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minTouchTargetHeight()
-                    .selectable(
-                        selected = selectedMode == mode,
-                        role = Role.RadioButton,
-                        onClick = { onThemeModeChange(mode) }
-                    )
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minTouchTargetHeight()
+                        .selectable(
+                            selected = selectedMode == mode,
+                            role = Role.RadioButton,
+                            onClick = { onThemeModeChange(mode) },
+                        ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selectedMode == mode, onClick = null)
                 Spacer(Modifier.width(12.dp))
@@ -883,7 +1052,7 @@ internal fun AppearanceScreen(
             AccessibleStatusBanner(
                 text = "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
                 isError = true,
-                modifier = Modifier.testTag("appearance_preference_error")
+                modifier = Modifier.testTag("appearance_preference_error"),
             )
         }
     }

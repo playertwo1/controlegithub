@@ -1,7 +1,5 @@
 package com.playertwo.controlegithub
 
-import java.net.URI
-import java.net.InetSocketAddress
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +11,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetSocketAddress
+import java.net.URI
 
 class MarkdownEditorTest {
     @Test fun boldWrapsSelectionAndInsertsMarkersWhenEmpty() {
@@ -35,15 +35,15 @@ class MarkdownEditorTest {
         assertEquals("> fala", quoted.text)
         assertEquals(
             "- um\n- dois\n- tres",
-            applyMarkdownShortcut("um\ndois\ntres", 0, 12, MarkdownShortcut.LIST).text
+            applyMarkdownShortcut("um\ndois\ntres", 0, 12, MarkdownShortcut.LIST).text,
         )
         assertEquals(
             "- um\n- dois",
-            applyMarkdownShortcut("- um\ndois", 0, 9, MarkdownShortcut.LIST).text
+            applyMarkdownShortcut("- um\ndois", 0, 9, MarkdownShortcut.LIST).text,
         )
         assertEquals(
             "- \nhello",
-            applyMarkdownShortcut("\nhello", 0, 0, MarkdownShortcut.LIST).text
+            applyMarkdownShortcut("\nhello", 0, 0, MarkdownShortcut.LIST).text,
         )
     }
 
@@ -62,12 +62,12 @@ class MarkdownEditorTest {
         assertEquals(listOf("ada"), parseCollaboratorLogins(json))
         assertEquals(
             listOf("ada", "Grace"),
-            mergeMentionLogins(listOf("ada"), listOf("Grace", "ada"))
+            mergeMentionLogins(listOf("ada"), listOf("Grace", "ada")),
         )
         assertEquals(listOf("grace"), mergeMentionLogins(null, listOf("grace")))
         assertEquals(
             "/repos/acme/app/collaborators?per_page=100",
-            githubCollaboratorsPath("acme/app")
+            githubCollaboratorsPath("acme/app"),
         )
     }
 
@@ -85,18 +85,19 @@ class MarkdownEditorTest {
         }
     }
 
-    @Test fun draftRoundTripIsScopedToAccountAndDeletedAfterSend() = runBlocking {
-        val store = MemoryMarkdownDraftStore()
-        val key = markdownDraftKey("Rafa", "acme/app", "issue-7-comment")
-        store.save(key, "rascunho")
-        assertEquals("rascunho", store.load(key))
-        assertNull(store.load(markdownDraftKey("outra", "acme/app", "issue-7-comment")))
-        store.delete(key)
-        assertNull(store.load(key))
-        store.save(key, "fica")
-        store.clearAccount("Rafa")
-        assertNull(store.load(key))
-    }
+    @Test fun draftRoundTripIsScopedToAccountAndDeletedAfterSend() =
+        runBlocking {
+            val store = MemoryMarkdownDraftStore()
+            val key = markdownDraftKey("Rafa", "acme/app", "issue-7-comment")
+            store.save(key, "rascunho")
+            assertEquals("rascunho", store.load(key))
+            assertNull(store.load(markdownDraftKey("outra", "acme/app", "issue-7-comment")))
+            store.delete(key)
+            assertNull(store.load(key))
+            store.save(key, "fica")
+            store.clearAccount("Rafa")
+            assertNull(store.load(key))
+        }
 
     @Test fun mentionCacheExpiresAndDoesNotServeAnotherRepository() {
         var now = 1_000L
@@ -108,55 +109,67 @@ class MarkdownEditorTest {
         assertNull(cache.get("conta|acme/app"))
     }
 
-    @Test fun draftWriterCompletesOrderedWritesAfterScopeCancellation() = runBlocking {
-        val firstSaveStarted = CompletableDeferred<Unit>()
-        val allowFirstSaveToFinish = CompletableDeferred<Unit>()
-        val operations = mutableListOf<String>()
-        val backing = MemoryMarkdownDraftStore()
-        val store = object : MarkdownDraftStore {
-            override suspend fun load(key: String): String? = backing.load(key)
-            override suspend fun save(key: String, text: String) {
-                operations.add("start:$text")
-                if (text == "primeiro") {
-                    firstSaveStarted.complete(Unit)
-                    allowFirstSaveToFinish.await()
+    @Test fun draftWriterCompletesOrderedWritesAfterScopeCancellation() =
+        runBlocking {
+            val firstSaveStarted = CompletableDeferred<Unit>()
+            val allowFirstSaveToFinish = CompletableDeferred<Unit>()
+            val operations = mutableListOf<String>()
+            val backing = MemoryMarkdownDraftStore()
+            val store =
+                object : MarkdownDraftStore {
+                    override suspend fun load(key: String): String? = backing.load(key)
+
+                    override suspend fun save(
+                        key: String,
+                        text: String,
+                    ) {
+                        operations.add("start:$text")
+                        if (text == "primeiro") {
+                            firstSaveStarted.complete(Unit)
+                            allowFirstSaveToFinish.await()
+                        }
+                        backing.save(key, text)
+                        operations.add("end:$text")
+                    }
+
+                    override suspend fun delete(key: String) {
+                        operations.add("start:delete")
+                        backing.delete(key)
+                        operations.add("end:delete")
+                    }
+
+                    override suspend fun clearAccount(account: String) = backing.clearAccount(account)
                 }
-                backing.save(key, text)
-                operations.add("end:$text")
-            }
-            override suspend fun delete(key: String) {
-                operations.add("start:delete")
-                backing.delete(key)
-                operations.add("end:delete")
-            }
-            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+            val writer = MarkdownDraftWriter()
+            val key = markdownDraftKey("rafa", "acme/app", "pr-1-comment")
+            val scope = CoroutineScope(Job() + Dispatchers.Default)
+
+            val firstJob = writer.persist(scope, store, key, "primeiro")
+            firstSaveStarted.await()
+            val secondJob = writer.persist(scope, store, key, "segundo")
+            val deleteJob = writer.persist(scope, store, key, "")
+
+            scope.cancel()
+            allowFirstSaveToFinish.complete(Unit)
+
+            firstJob.join()
+            secondJob.join()
+            deleteJob.join()
+
+            assertEquals(
+                listOf("start:primeiro", "end:primeiro", "start:segundo", "end:segundo", "start:delete", "end:delete"),
+                operations,
+            )
+            assertNull(backing.load(key))
         }
-        val writer = MarkdownDraftWriter()
-        val key = markdownDraftKey("rafa", "acme/app", "pr-1-comment")
-        val scope = CoroutineScope(Job() + Dispatchers.Default)
 
-        val firstJob = writer.persist(scope, store, key, "primeiro")
-        firstSaveStarted.await()
-        val secondJob = writer.persist(scope, store, key, "segundo")
-        val deleteJob = writer.persist(scope, store, key, "")
-
-        scope.cancel()
-        allowFirstSaveToFinish.complete(Unit)
-
-        firstJob.join()
-        secondJob.join()
-        deleteJob.join()
-
-        assertEquals(
-            listOf("start:primeiro", "end:primeiro", "start:segundo", "end:segundo", "start:delete", "end:delete"),
-            operations
-        )
-        assertNull(backing.load(key))
-    }
-
-    private fun mentionServer(status: Int, body: String) = object : AutoCloseable {
+    private fun mentionServer(
+        status: Int,
+        body: String,
+    ) = object : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var path = ""
+
         init {
             server.createContext("/") { exchange ->
                 path = exchange.requestURI.toString()
@@ -166,11 +179,14 @@ class MarkdownEditorTest {
             }
             server.start()
         }
-        fun client() = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-            connectTimeoutMillis = 1_000,
-            readTimeoutMillis = 1_000
-        )
+
+        fun client() =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                connectTimeoutMillis = 1_000,
+                readTimeoutMillis = 1_000,
+            )
+
         override fun close() = server.stop(0)
     }
 }

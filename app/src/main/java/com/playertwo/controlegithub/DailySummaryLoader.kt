@@ -1,21 +1,21 @@
 package com.playertwo.controlegithub
 
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.time.Instant
-import java.time.ZoneId
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class DailySummaryLoadResult(
     val summary: DailySummary?,
-    val unauthorized: Boolean = false
+    val unauthorized: Boolean = false,
 )
 
 internal class DailySummaryLoader(
@@ -24,142 +24,151 @@ internal class DailySummaryLoader(
     private val recentRepositoriesStore: RecentRepositoriesStore? = null,
     private val nowProvider: () -> Instant = Instant::now,
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
-    private val maxCiRepositories: Int = MAX_CI_REPOSITORIES
+    private val maxCiRepositories: Int = MAX_CI_REPOSITORIES,
 ) {
     private data class DomainFetchResult<T>(
         val items: List<T>,
         val status: DailySummarySourceStatus,
-        val cachedAtMillis: Long? = null
+        val cachedAtMillis: Long? = null,
     )
 
     private data class RepoIdentifier(
         val owner: String,
-        val name: String
+        val name: String,
     ) {
         val normalizedKey: String get() = "${owner.lowercase(Locale.ROOT)}/${name.lowercase(Locale.ROOT)}"
 
-        fun workflowRunsPath(): String =
-            "/repos/${encodeDailySummarySegment(owner)}/${encodeDailySummarySegment(name)}/actions/runs?per_page=$WORKFLOW_RUNS_PER_PAGE"
+        fun workflowRunsPath(): String = "/repos/${encodeDailySummarySegment(owner)}/${encodeDailySummarySegment(name)}/actions/runs?per_page=$WORKFLOW_RUNS_PER_PAGE"
     }
 
-    suspend fun load(session: GitHubSession): DailySummaryLoadResult = withContext(Dispatchers.IO) {
-        val now = nowProvider()
-        val windowStart = now.minusSeconds(SUMMARY_WINDOW_SECONDS)
-        val windowEnd = now
-        val zone = zoneIdProvider()
-        val unauthorizedDetected = AtomicBoolean(false)
+    suspend fun load(session: GitHubSession): DailySummaryLoadResult =
+        withContext(Dispatchers.IO) {
+            val now = nowProvider()
+            val windowStart = now.minusSeconds(SUMMARY_WINDOW_SECONDS)
+            val windowEnd = now
+            val zone = zoneIdProvider()
+            val unauthorizedDetected = AtomicBoolean(false)
 
-        val notificationsPath = GitHubNotificationPager.FIRST_PAGE_PATH
-        val issuesPath = githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL)
+            val notificationsPath = GitHubNotificationPager.FIRST_PAGE_PATH
+            val issuesPath = githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL)
 
-        coroutineScope {
-            val notificationsDeferred = async {
-                fetchEndpoint(
-                    accountLogin = session.user.login,
-                    accessToken = session.accessToken,
-                    path = notificationsPath,
-                    fallbackCacheKeys = listOf("/notifications"),
-                    unauthorizedDetected = unauthorizedDetected,
-                    parse = ::parseGitHubNotifications
-                )
-            }
-            val issuesDeferred = async {
-                fetchEndpoint(
-                    accountLogin = session.user.login,
-                    accessToken = session.accessToken,
-                    path = issuesPath,
-                    fallbackCacheKeys = emptyList(),
-                    unauthorizedDetected = unauthorizedDetected,
-                    parse = { parseGitHubIssues(it) }
-                )
-            }
-            val recentReposDeferred = async {
-                try {
-                    recentRepositoriesStore?.load(session.user.login).orEmpty()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-
-            val notificationsResult = notificationsDeferred.await()
-            val recentRepos = recentReposDeferred.await()
-
-            val targetRepos = if (unauthorizedDetected.get()) {
-                emptyList()
-            } else {
-                selectCiRepositories(
-                    recentRepositories = recentRepos,
-                    notifications = notificationsResult.items,
-                    windowStart = windowStart,
-                    windowEnd = windowEnd,
-                    limit = maxCiRepositories.coerceAtLeast(0)
-                )
-            }
-
-            val workflowResults = if (unauthorizedDetected.get() || targetRepos.isEmpty()) {
-                emptyList()
-            } else {
-                targetRepos.map { repo ->
+            coroutineScope {
+                val notificationsDeferred =
                     async {
                         fetchEndpoint(
                             accountLogin = session.user.login,
                             accessToken = session.accessToken,
-                            path = repo.workflowRunsPath(),
-                            fallbackCacheKeys = emptyList(),
+                            path = notificationsPath,
+                            fallbackCacheKeys = listOf("/notifications"),
                             unauthorizedDetected = unauthorizedDetected,
-                            parse = ::parseGitHubWorkflowRuns
+                            parse = ::parseGitHubNotifications,
                         )
                     }
-                }.awaitAll()
+                val issuesDeferred =
+                    async {
+                        fetchEndpoint(
+                            accountLogin = session.user.login,
+                            accessToken = session.accessToken,
+                            path = issuesPath,
+                            fallbackCacheKeys = emptyList(),
+                            unauthorizedDetected = unauthorizedDetected,
+                            parse = { parseGitHubIssues(it) },
+                        )
+                    }
+                val recentReposDeferred =
+                    async {
+                        try {
+                            recentRepositoriesStore?.load(session.user.login).orEmpty()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+
+                val notificationsResult = notificationsDeferred.await()
+                val recentRepos = recentReposDeferred.await()
+
+                val targetRepos =
+                    if (unauthorizedDetected.get()) {
+                        emptyList()
+                    } else {
+                        selectCiRepositories(
+                            recentRepositories = recentRepos,
+                            notifications = notificationsResult.items,
+                            windowStart = windowStart,
+                            windowEnd = windowEnd,
+                            limit = maxCiRepositories.coerceAtLeast(0),
+                        )
+                    }
+
+                val workflowResults =
+                    if (unauthorizedDetected.get() || targetRepos.isEmpty()) {
+                        emptyList()
+                    } else {
+                        targetRepos
+                            .map { repo ->
+                                async {
+                                    fetchEndpoint(
+                                        accountLogin = session.user.login,
+                                        accessToken = session.accessToken,
+                                        path = repo.workflowRunsPath(),
+                                        fallbackCacheKeys = emptyList(),
+                                        unauthorizedDetected = unauthorizedDetected,
+                                        parse = ::parseGitHubWorkflowRuns,
+                                    )
+                                }
+                            }.awaitAll()
+                    }
+
+                val issuesResult = issuesDeferred.await()
+
+                if (unauthorizedDetected.get()) {
+                    return@coroutineScope DailySummaryLoadResult(summary = null, unauthorized = true)
+                }
+
+                val allWorkflowRuns = workflowResults.flatMap { it.items }
+                val liveCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.LIVE }
+                val cachedCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.CACHED }
+                val unavailableCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.UNAVAILABLE }
+
+                val workflowsStatus =
+                    when {
+                        targetRepos.isEmpty() -> DailySummarySourceStatus.NO_REPOSITORIES
+                        liveCiRepos + cachedCiRepos == 0 -> DailySummarySourceStatus.UNAVAILABLE
+                        cachedCiRepos > 0 && unavailableCiRepos == 0 -> DailySummarySourceStatus.CACHED
+                        liveCiRepos > 0 -> DailySummarySourceStatus.LIVE
+                        else -> DailySummarySourceStatus.CACHED
+                    }
+                val monitoredCiRepositories = liveCiRepos + cachedCiRepos
+                val hasPartialCiCoverage = unavailableCiRepos > 0
+
+                val cachedTimestamps =
+                    buildList {
+                        notificationsResult.cachedAtMillis?.let(::add)
+                        issuesResult.cachedAtMillis?.let(::add)
+                        workflowResults.mapNotNull { it.cachedAtMillis }.forEach(::add)
+                    }
+
+                val summary =
+                    buildDailySummary(
+                        notifications = notificationsResult.items,
+                        workflowRuns = allWorkflowRuns,
+                        issues = issuesResult.items,
+                        windowStart = windowStart,
+                        windowEnd = windowEnd,
+                        zoneId = zone,
+                        isOfflineCache = session.isOffline,
+                        cachedAtMillis = cachedTimestamps.minOrNull(),
+                        notificationsStatus = notificationsResult.status,
+                        workflowsStatus = workflowsStatus,
+                        issuesStatus = issuesResult.status,
+                        monitoredCiRepositories = monitoredCiRepositories,
+                        hasPartialCiCoverage = hasPartialCiCoverage,
+                    )
+                DailySummaryLoadResult(summary = summary, unauthorized = false)
             }
-
-            val issuesResult = issuesDeferred.await()
-
-            if (unauthorizedDetected.get()) {
-                return@coroutineScope DailySummaryLoadResult(summary = null, unauthorized = true)
-            }
-
-            val allWorkflowRuns = workflowResults.flatMap { it.items }
-            val liveCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.LIVE }
-            val cachedCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.CACHED }
-            val unavailableCiRepos = workflowResults.count { it.status == DailySummarySourceStatus.UNAVAILABLE }
-
-            val workflowsStatus = when {
-                targetRepos.isEmpty() -> DailySummarySourceStatus.NO_REPOSITORIES
-                liveCiRepos + cachedCiRepos == 0 -> DailySummarySourceStatus.UNAVAILABLE
-                cachedCiRepos > 0 && unavailableCiRepos == 0 -> DailySummarySourceStatus.CACHED
-                liveCiRepos > 0 -> DailySummarySourceStatus.LIVE
-                else -> DailySummarySourceStatus.CACHED
-            }
-            val monitoredCiRepositories = liveCiRepos + cachedCiRepos
-            val hasPartialCiCoverage = unavailableCiRepos > 0
-
-            val cachedTimestamps = buildList {
-                notificationsResult.cachedAtMillis?.let(::add)
-                issuesResult.cachedAtMillis?.let(::add)
-                workflowResults.mapNotNull { it.cachedAtMillis }.forEach(::add)
-            }
-
-            val summary = buildDailySummary(
-                notifications = notificationsResult.items,
-                workflowRuns = allWorkflowRuns,
-                issues = issuesResult.items,
-                windowStart = windowStart,
-                windowEnd = windowEnd,
-                zoneId = zone,
-                isOfflineCache = session.isOffline,
-                cachedAtMillis = cachedTimestamps.minOrNull(),
-                notificationsStatus = notificationsResult.status,
-                workflowsStatus = workflowsStatus,
-                issuesStatus = issuesResult.status,
-                monitoredCiRepositories = monitoredCiRepositories,
-                hasPartialCiCoverage = hasPartialCiCoverage
-            )
-            DailySummaryLoadResult(summary = summary, unauthorized = false)
         }
-    }
 
     private suspend fun <T> fetchEndpoint(
         accountLogin: String,
@@ -167,7 +176,7 @@ internal class DailySummaryLoader(
         path: String,
         fallbackCacheKeys: List<String>,
         unauthorizedDetected: AtomicBoolean,
-        parse: (String) -> List<T>
+        parse: (String) -> List<T>,
     ): DomainFetchResult<T> {
         if (unauthorizedDetected.get()) {
             return DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
@@ -181,10 +190,11 @@ internal class DailySummaryLoader(
                         resourceKey = path,
                         payload = response.body,
                         statusCode = response.statusCode,
-                        etag = response.headers.etag
+                        etag = response.headers.etag,
                     )
                     DomainFetchResult(parsed, DailySummarySourceStatus.LIVE)
                 }
+
                 is GitHubHttpResult.Failure -> {
                     if (response.error == GitHubHttpError.UNAUTHORIZED) {
                         unauthorizedDetected.set(true)
@@ -204,7 +214,7 @@ internal class DailySummaryLoader(
     private fun <T> readFromCache(
         accountLogin: String,
         keys: List<String>,
-        parse: (String) -> List<T>
+        parse: (String) -> List<T>,
     ): DomainFetchResult<T> {
         val store = cacheStore ?: return DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
         for (key in keys) {
@@ -213,7 +223,7 @@ internal class DailySummaryLoader(
             return DomainFetchResult(
                 items = parsed,
                 status = DailySummarySourceStatus.CACHED,
-                cachedAtMillis = cached.createdAtMillis
+                cachedAtMillis = cached.createdAtMillis,
             )
         }
         return DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
@@ -224,13 +234,16 @@ internal class DailySummaryLoader(
         notifications: List<GitHubNotification>,
         windowStart: Instant,
         windowEnd: Instant,
-        limit: Int
+        limit: Int,
     ): List<RepoIdentifier> {
         if (limit <= 0) return emptyList()
         val seen = LinkedHashSet<String>()
         val selected = ArrayList<RepoIdentifier>(limit)
 
-        fun tryAdd(owner: String, name: String) {
+        fun tryAdd(
+            owner: String,
+            name: String,
+        ) {
             if (selected.size >= limit) return
             val repo = parseRepoIdentifier(owner, name) ?: return
             if (seen.add(repo.normalizedKey)) {
@@ -254,7 +267,10 @@ internal class DailySummaryLoader(
         return selected
     }
 
-    private fun parseRepoIdentifier(owner: String, name: String): RepoIdentifier? {
+    private fun parseRepoIdentifier(
+        owner: String,
+        name: String,
+    ): RepoIdentifier? {
         val cleanOwner = owner.trim()
         val cleanName = name.trim()
         if (cleanOwner.isBlank() || cleanName.isBlank()) return null
@@ -271,5 +287,4 @@ internal class DailySummaryLoader(
     }
 }
 
-private fun encodeDailySummarySegment(value: String): String =
-    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodeDailySummarySegment(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")

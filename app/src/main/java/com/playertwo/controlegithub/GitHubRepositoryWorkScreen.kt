@@ -45,15 +45,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-internal enum class RepositoryWorkTab(val label: String, val tag: String) {
+internal enum class RepositoryWorkTab(
+    val label: String,
+    val tag: String,
+) {
     ISSUES("Issues", "repo_work_tab_issues"),
-    PULL_REQUESTS("Pull requests", "repo_work_tab_pulls")
+    PULL_REQUESTS("Pull requests", "repo_work_tab_pulls"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -69,7 +72,7 @@ internal fun GitHubRepositoryWorkScreen(
     onCreateIssue: () -> Unit,
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var selectedTab by rememberSaveable(repository.id, session.accessToken) {
         mutableStateOf(RepositoryWorkTab.ISSUES)
@@ -81,42 +84,44 @@ internal fun GitHubRepositoryWorkScreen(
         mutableIntStateOf(0)
     }
 
-    val issuesPager = remember(
-        client,
-        session.accessToken,
-        repository.fullName,
-        selectedState,
-        refreshVersion,
-        cacheStore
-    ) {
-        GitHubRepositoryIssuePager(
-            client = client,
-            accessToken = session.accessToken,
-            repository = repository.fullName,
-            state = selectedState,
-            cacheStore = cacheStore,
-            accountLogin = session.user.login
-        )
-    }
+    val issuesPager =
+        remember(
+            client,
+            session.accessToken,
+            repository.fullName,
+            selectedState,
+            refreshVersion,
+            cacheStore,
+        ) {
+            GitHubRepositoryIssuePager(
+                client = client,
+                accessToken = session.accessToken,
+                repository = repository.fullName,
+                state = selectedState,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
+        }
 
     val pullState = selectedState.toPullRequestState()
-    val pullsPager = remember(
-        client,
-        session.accessToken,
-        repository.fullName,
-        pullState,
-        refreshVersion,
-        cacheStore
-    ) {
-        GitHubRepositoryPullRequestPager(
-            client = client,
-            accessToken = session.accessToken,
-            repository = repository.fullName,
-            state = pullState,
-            cacheStore = cacheStore,
-            accountLogin = session.user.login
-        )
-    }
+    val pullsPager =
+        remember(
+            client,
+            session.accessToken,
+            repository.fullName,
+            pullState,
+            refreshVersion,
+            cacheStore,
+        ) {
+            GitHubRepositoryPullRequestPager(
+                client = client,
+                accessToken = session.accessToken,
+                repository = repository.fullName,
+                state = pullState,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
+        }
 
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -162,6 +167,7 @@ internal fun GitHubRepositoryWorkScreen(
                         issuesOfflineCache = result.isOfflineCache
                         issuesCachedAtMillis = result.cachedAtMillis
                     }
+
                     is GitHubPageResult.RateLimited -> {
                         if (result.items.isNotEmpty() || issues.isEmpty()) {
                             issues = result.items
@@ -169,6 +175,7 @@ internal fun GitHubRepositoryWorkScreen(
                         issuesRetryAt = result.retryAtEpochMillis
                         issuesError = GitHubHttpError.RATE_LIMITED.userMessage
                     }
+
                     is GitHubPageResult.Failed -> {
                         if (result.items.isNotEmpty() || issues.isEmpty()) {
                             issues = result.items
@@ -201,6 +208,7 @@ internal fun GitHubRepositoryWorkScreen(
                         pullsOfflineCache = result.isOfflineCache
                         pullsCachedAtMillis = result.cachedAtMillis
                     }
+
                     is GitHubPageResult.RateLimited -> {
                         if (result.items.isNotEmpty() || pullRequests.isEmpty()) {
                             pullRequests = result.items
@@ -208,6 +216,7 @@ internal fun GitHubRepositoryWorkScreen(
                         pullsRetryAt = result.retryAtEpochMillis
                         pullsError = GitHubHttpError.RATE_LIMITED.userMessage
                     }
+
                     is GitHubPageResult.Failed -> {
                         if (result.items.isNotEmpty() || pullRequests.isEmpty()) {
                             pullRequests = result.items
@@ -249,7 +258,7 @@ internal fun GitHubRepositoryWorkScreen(
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isOffline = isOffline || issuesOfflineCache,
-            isActive = isActive
+            isActive = isActive,
         )
         return
     }
@@ -265,65 +274,70 @@ internal fun GitHubRepositoryWorkScreen(
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isOffline = isOffline || pullsOfflineCache,
-            isActive = isActive
+            isActive = isActive,
         )
         return
     }
 
     BackHandler(enabled = isActive, onBack = onBack)
 
-    val activeLoading = when (selectedTab) {
-        RepositoryWorkTab.ISSUES -> issuesLoading
-        RepositoryWorkTab.PULL_REQUESTS -> pullsLoading
-    }
-    val activeOfflineCache = when (selectedTab) {
-        RepositoryWorkTab.ISSUES -> issuesOfflineCache
-        RepositoryWorkTab.PULL_REQUESTS -> pullsOfflineCache
-    }
-    val activeCachedAtMillis = when (selectedTab) {
-        RepositoryWorkTab.ISSUES -> issuesCachedAtMillis
-        RepositoryWorkTab.PULL_REQUESTS -> pullsCachedAtMillis
-    }
-    val activeError = when (selectedTab) {
-        RepositoryWorkTab.ISSUES -> issuesError
-        RepositoryWorkTab.PULL_REQUESTS -> pullsError
-    }
-    val activeRetryAt = when (selectedTab) {
-        RepositoryWorkTab.ISSUES -> issuesRetryAt
-        RepositoryWorkTab.PULL_REQUESTS -> pullsRetryAt
-    }
+    val activeLoading =
+        when (selectedTab) {
+            RepositoryWorkTab.ISSUES -> issuesLoading
+            RepositoryWorkTab.PULL_REQUESTS -> pullsLoading
+        }
+    val activeOfflineCache =
+        when (selectedTab) {
+            RepositoryWorkTab.ISSUES -> issuesOfflineCache
+            RepositoryWorkTab.PULL_REQUESTS -> pullsOfflineCache
+        }
+    val activeCachedAtMillis =
+        when (selectedTab) {
+            RepositoryWorkTab.ISSUES -> issuesCachedAtMillis
+            RepositoryWorkTab.PULL_REQUESTS -> pullsCachedAtMillis
+        }
+    val activeError =
+        when (selectedTab) {
+            RepositoryWorkTab.ISSUES -> issuesError
+            RepositoryWorkTab.PULL_REQUESTS -> pullsError
+        }
+    val activeRetryAt =
+        when (selectedTab) {
+            RepositoryWorkTab.ISSUES -> issuesRetryAt
+            RepositoryWorkTab.PULL_REQUESTS -> pullsRetryAt
+        }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "repo-work-top-bar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Voltar ao repositório"
+                        contentDescription = "Voltar ao repositório",
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = onCreateIssue,
-                    modifier = Modifier.testTag("repo_work_new_issue_button")
+                    modifier = Modifier.testTag("repo_work_new_issue_button"),
                 ) {
                     Text("Nova issue")
                 }
                 IconButton(onClick = onAppearance) {
                     Icon(
                         Icons.Outlined.Settings,
-                        contentDescription = "Configurações de aparência"
+                        contentDescription = "Configurações de aparência",
                     )
                 }
                 IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
                     Icon(
                         Icons.Outlined.Refresh,
-                        contentDescription = "Atualizar demandas do repositório"
+                        contentDescription = "Atualizar demandas do repositório",
                     )
                 }
             }
@@ -332,11 +346,11 @@ internal fun GitHubRepositoryWorkScreen(
                 repository.fullName,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.accessibleHeading()
+                modifier = Modifier.accessibleHeading(),
             )
             Text(
                 "Issues e Pull Requests do repositório",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -347,7 +361,7 @@ internal fun GitHubRepositoryWorkScreen(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
                         label = { Text(tab.label) },
-                        modifier = Modifier.testTag(tab.tag)
+                        modifier = Modifier.testTag(tab.tag),
                     )
                 }
             }
@@ -362,7 +376,7 @@ internal fun GitHubRepositoryWorkScreen(
                             selected = selectedState == choice,
                             onClick = { selectedState = choice },
                             label = { Text(choice.label) },
-                            modifier = Modifier.testTag(choice.workStateTestTag())
+                            modifier = Modifier.testTag(choice.workStateTestTag()),
                         )
                     }
                 }
@@ -388,7 +402,7 @@ internal fun GitHubRepositoryWorkScreen(
                                 RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
                             }
                         }
-                    }
+                    },
                 )
             }
         }
@@ -399,15 +413,15 @@ internal fun GitHubRepositoryWorkScreen(
                     item(key = "repo-issues-loading") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
+                                strokeWidth = 2.dp,
                             )
                             Text(
                                 "Carregando issues do repositório…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -416,7 +430,7 @@ internal fun GitHubRepositoryWorkScreen(
                     item(key = "repo-issues-empty") {
                         Text(
                             "Nenhuma issue encontrada neste repositório para o filtro selecionado.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -428,7 +442,7 @@ internal fun GitHubRepositoryWorkScreen(
                         TextButton(
                             onClick = { scope.launch { loadNextIssuesPage() } },
                             enabled = !issuesLoading,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             if (issuesLoading) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -439,20 +453,21 @@ internal fun GitHubRepositoryWorkScreen(
                     }
                 }
             }
+
             RepositoryWorkTab.PULL_REQUESTS -> {
                 if (pullsLoading && pullRequests.isEmpty()) {
                     item(key = "repo-pulls-loading") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
+                                strokeWidth = 2.dp,
                             )
                             Text(
                                 "Carregando pull requests do repositório…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -461,14 +476,14 @@ internal fun GitHubRepositoryWorkScreen(
                     item(key = "repo-pulls-empty") {
                         Text(
                             "Nenhum pull request encontrado neste repositório para o filtro selecionado.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
                     RepositoryPullRequestCard(
                         pullRequest = pullRequest,
-                        onClick = { selectedPullRequest = pullRequest }
+                        onClick = { selectedPullRequest = pullRequest },
                     )
                 }
                 if (pullsHasNext && pullsError == null) {
@@ -476,7 +491,7 @@ internal fun GitHubRepositoryWorkScreen(
                         TextButton(
                             onClick = { scope.launch { loadNextPullsPage() } },
                             enabled = !pullsLoading,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             if (pullsLoading) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -492,92 +507,102 @@ internal fun GitHubRepositoryWorkScreen(
 }
 
 @Composable
-private fun RepositoryIssueCard(issue: GitHubIssue, onClick: () -> Unit) {
+private fun RepositoryIssueCard(
+    issue: GitHubIssue,
+    onClick: () -> Unit,
+) {
     AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
         Text(
             "${issue.repository} · #${issue.number}",
             color = MaterialTheme.colorScheme.primary,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         Text(
             "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         if (issue.assignees.isNotEmpty()) {
             Text(
                 "Responsáveis: ${issue.assignees.joinToString { "@$it" }}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
+                fontSize = 12.sp,
             )
         }
         if (issue.labels.isNotEmpty()) {
             Text(
                 issue.labels.joinToString(" · "),
                 color = MaterialTheme.colorScheme.secondary,
-                fontSize = 12.sp
+                fontSize = 12.sp,
             )
         }
         issue.updatedAt?.let {
-            val date = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-                .withZone(ZoneId.systemDefault())
-                .format(it)
+            val date =
+                DateTimeFormatter
+                    .ofPattern("dd/MM/yyyy")
+                    .withZone(ZoneId.systemDefault())
+                    .format(it)
             Text(
                 "Atualizada em $date",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
+                fontSize = 12.sp,
             )
         }
     }
 }
 
 @Composable
-private fun RepositoryPullRequestCard(pullRequest: GitHubPullRequest, onClick: () -> Unit) {
+private fun RepositoryPullRequestCard(
+    pullRequest: GitHubPullRequest,
+    onClick: () -> Unit,
+) {
     AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(pullRequest.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
         Text(
             "${pullRequest.repository} · #${pullRequest.number}",
             color = MaterialTheme.colorScheme.primary,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         Text(
             "${pullRequest.state.label} · ${pullRequest.author?.let { "por @$it" } ?: "autor indisponível"}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         if (pullRequest.labels.isNotEmpty()) {
             Text(
                 pullRequest.labels.joinToString(" · "),
                 color = MaterialTheme.colorScheme.secondary,
-                fontSize = 12.sp
+                fontSize = 12.sp,
             )
         }
     }
 }
 
-private fun GitHubIssueState.toPullRequestState(): GitHubRepositoryPullRequestState = when (this) {
-    GitHubIssueState.OPEN -> GitHubRepositoryPullRequestState.OPEN
-    GitHubIssueState.CLOSED -> GitHubRepositoryPullRequestState.CLOSED
-    GitHubIssueState.ALL -> GitHubRepositoryPullRequestState.ALL
-}
+private fun GitHubIssueState.toPullRequestState(): GitHubRepositoryPullRequestState =
+    when (this) {
+        GitHubIssueState.OPEN -> GitHubRepositoryPullRequestState.OPEN
+        GitHubIssueState.CLOSED -> GitHubRepositoryPullRequestState.CLOSED
+        GitHubIssueState.ALL -> GitHubRepositoryPullRequestState.ALL
+    }
 
-private fun GitHubIssueState.workStateTestTag(): String = when (this) {
-    GitHubIssueState.OPEN -> "repo_work_state_open"
-    GitHubIssueState.CLOSED -> "repo_work_state_closed"
-    GitHubIssueState.ALL -> "repo_work_state_all"
-}
+private fun GitHubIssueState.workStateTestTag(): String =
+    when (this) {
+        GitHubIssueState.OPEN -> "repo_work_state_open"
+        GitHubIssueState.CLOSED -> "repo_work_state_closed"
+        GitHubIssueState.ALL -> "repo_work_state_all"
+    }

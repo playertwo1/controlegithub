@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -21,8 +23,6 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 
 internal val Context.sessionDataStore by preferencesDataStore(name = "secure_session")
 internal val encryptedSessionKey = stringPreferencesKey("oauth_session")
@@ -33,7 +33,7 @@ internal data class SessionCredentials(
     val accessExpiresAtMillis: Long? = null,
     val refreshExpiresAtMillis: Long? = null,
     val userLogin: String? = null,
-    val userProfileUrl: String? = null
+    val userProfileUrl: String? = null,
 ) {
     init {
         require(accessToken.isNotBlank())
@@ -50,7 +50,7 @@ internal data class SessionCredentials(
 internal class GitHubSession(
     val user: GitHubUser,
     val credentials: SessionCredentials,
-    val isOffline: Boolean = false
+    val isOffline: Boolean = false,
 ) {
     val accessToken: String get() = credentials.accessToken
 
@@ -59,11 +59,15 @@ internal class GitHubSession(
 
 internal interface SessionCredentialStore {
     suspend fun save(credentials: SessionCredentials)
+
     suspend fun load(): SessionCredentials?
+
     suspend fun clear()
 }
 
-internal class SecureSessionStore(context: Context) : SessionCredentialStore {
+internal class SecureSessionStore(
+    context: Context,
+) : SessionCredentialStore {
     private val dataStore: DataStore<Preferences> = context.applicationContext.sessionDataStore
 
     override suspend fun save(credentials: SessionCredentials) {
@@ -107,7 +111,8 @@ internal class SecureSessionStore(context: Context) : SessionCredentialStore {
         val iv = cipher.iv
         require(iv.size == IV_LENGTH)
         val ciphertext = cipher.doFinal(plaintext)
-        return ByteBuffer.allocate(1 + iv.size + ciphertext.size)
+        return ByteBuffer
+            .allocate(1 + iv.size + ciphertext.size)
             .put(FORMAT_VERSION)
             .put(iv)
             .put(ciphertext)
@@ -125,53 +130,55 @@ internal class SecureSessionStore(context: Context) : SessionCredentialStore {
         return cipher.doFinal(ciphertext)
     }
 
-    private fun secretKey(): SecretKey = synchronized(keyLock) {
-        val keyStore = loadKeyStore()
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: KeyGenerator
-            .getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-            .apply {
-                init(
-                    KeyGenParameterSpec.Builder(
-                        KEY_ALIAS,
-                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    private fun secretKey(): SecretKey =
+        synchronized(keyLock) {
+            val keyStore = loadKeyStore()
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: KeyGenerator
+                .getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                .apply {
+                    init(
+                        KeyGenParameterSpec
+                            .Builder(
+                                KEY_ALIAS,
+                                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(KEY_SIZE_BITS)
+                            .setRandomizedEncryptionRequired(true)
+                            .build(),
                     )
-                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .setKeySize(KEY_SIZE_BITS)
-                        .setRandomizedEncryptionRequired(true)
-                        .build()
-                )
-            }
-            .generateKey()
-    }
+                }.generateKey()
+        }
 
     private fun loadKeyStore(): KeyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
 
-    private fun encode(credentials: SessionCredentials): ByteArray = ByteArrayOutputStream().use { bytes ->
-        DataOutputStream(bytes).use { output ->
-            output.writeInt(FORMAT_VERSION.toInt())
-            output.writeUTF(credentials.accessToken)
-            output.writeNullable(credentials.refreshToken)
-            output.writeNullableLong(credentials.accessExpiresAtMillis)
-            output.writeNullableLong(credentials.refreshExpiresAtMillis)
-            output.writeNullable(credentials.userLogin)
-            output.writeNullable(credentials.userProfileUrl)
+    private fun encode(credentials: SessionCredentials): ByteArray =
+        ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeInt(FORMAT_VERSION.toInt())
+                output.writeUTF(credentials.accessToken)
+                output.writeNullable(credentials.refreshToken)
+                output.writeNullableLong(credentials.accessExpiresAtMillis)
+                output.writeNullableLong(credentials.refreshExpiresAtMillis)
+                output.writeNullable(credentials.userLogin)
+                output.writeNullable(credentials.userProfileUrl)
+            }
+            bytes.toByteArray()
         }
-        bytes.toByteArray()
-    }
 
-    private fun decode(plaintext: ByteArray): SessionCredentials = DataInputStream(ByteArrayInputStream(plaintext)).use { input ->
-        val version = input.readInt()
-        if (version != 1 && version != 2) throw IOException("Session data invalid")
-        val accessToken = input.readUTF().takeIf(String::isNotBlank) ?: throw IOException("Session data invalid")
-        val refreshToken = input.readNullable()?.takeIf(String::isNotBlank)
-        val accessExpiry = input.readNullableLong()
-        val refreshExpiry = input.readNullableLong()
-        val userLogin = if (version >= 2) input.readNullable()?.takeIf(String::isNotBlank) else null
-        val userProfileUrl = if (version >= 2) input.readNullable()?.takeIf(String::isNotBlank) else null
-        if (input.available() != 0) throw IOException("Session data invalid")
-        SessionCredentials(accessToken, refreshToken, accessExpiry, refreshExpiry, userLogin, userProfileUrl)
-    }
+    private fun decode(plaintext: ByteArray): SessionCredentials =
+        DataInputStream(ByteArrayInputStream(plaintext)).use { input ->
+            val version = input.readInt()
+            if (version != 1 && version != 2) throw IOException("Session data invalid")
+            val accessToken = input.readUTF().takeIf(String::isNotBlank) ?: throw IOException("Session data invalid")
+            val refreshToken = input.readNullable()?.takeIf(String::isNotBlank)
+            val accessExpiry = input.readNullableLong()
+            val refreshExpiry = input.readNullableLong()
+            val userLogin = if (version >= 2) input.readNullable()?.takeIf(String::isNotBlank) else null
+            val userProfileUrl = if (version >= 2) input.readNullable()?.takeIf(String::isNotBlank) else null
+            if (input.available() != 0) throw IOException("Session data invalid")
+            SessionCredentials(accessToken, refreshToken, accessExpiry, refreshExpiry, userLogin, userProfileUrl)
+        }
 
     private fun DataOutputStream.writeNullable(value: String?) {
         writeBoolean(value != null)
@@ -185,8 +192,13 @@ internal class SecureSessionStore(context: Context) : SessionCredentialStore {
 
     private fun DataInputStream.readNullable(): String? = if (readBoolean()) readUTF() else null
 
-    private fun DataInputStream.readNullableLong(): Long? = if (readBoolean()) readLong().takeIf { it > 0 }
-        ?: throw IOException("Session data invalid") else null
+    private fun DataInputStream.readNullableLong(): Long? =
+        if (readBoolean()) {
+            readLong().takeIf { it > 0 }
+                ?: throw IOException("Session data invalid")
+        } else {
+            null
+        }
 
     private companion object {
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"

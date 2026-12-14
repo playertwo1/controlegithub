@@ -46,7 +46,7 @@ internal fun GitHubCreateIssueScreen(
     isOffline: Boolean = false,
     onIssueCreated: (GitHubIssue) -> Unit,
     onCancel: () -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
@@ -56,26 +56,27 @@ internal fun GitHubCreateIssueScreen(
     val scope = rememberCoroutineScope()
     val drafts = LocalMarkdownDraftStore.current
     val draftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new") }
-    val mentions = rememberMentionLogins(
-        client = client,
-        accessToken = accessToken,
-        accountLogin = accountLogin.orEmpty(),
-        repository = repositoryFullName,
-        participants = emptyList(),
-        enabled = !isOffline && !accountLogin.isNullOrBlank(),
-        onUnauthorized = onSessionExpired
-    )
+    val mentions =
+        rememberMentionLogins(
+            client = client,
+            accessToken = accessToken,
+            accountLogin = accountLogin.orEmpty(),
+            repository = repositoryFullName,
+            participants = emptyList(),
+            enabled = !isOffline && !accountLogin.isNullOrBlank(),
+            onUnauthorized = onSessionExpired,
+        )
 
     BackHandler(enabled = !submitting, onBack = onCancel)
 
     ResponsiveScreenColumn(
-        modifier = modifier
+        modifier = modifier,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCancel, enabled = !submitting) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Cancelar criação de issue"
+                    contentDescription = "Cancelar criação de issue",
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
@@ -84,24 +85,24 @@ internal fun GitHubCreateIssueScreen(
         Text(
             text = "Nova issue",
             fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
         )
         Text(
             text = repositoryFullName,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
         )
 
         if (isOffline) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = "Modo offline: Conexão necessária para abrir issues. A submissão foi desabilitada.",
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(16.dp),
                 )
             }
         }
@@ -117,14 +118,16 @@ internal fun GitHubCreateIssueScreen(
             label = { Text("Título *") },
             placeholder = { Text("Resumo objetivo do problema ou tarefa") },
             isError = titleError != null,
-            supportingText = titleError?.let { error ->
-                { Text(text = error, color = MaterialTheme.colorScheme.error) }
-            },
+            supportingText =
+                titleError?.let { error ->
+                    { Text(text = error, color = MaterialTheme.colorScheme.error) }
+                },
             singleLine = true,
             enabled = !submitting && !isOffline,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("create_issue_title_input")
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("create_issue_title_input"),
         )
 
         MarkdownEditor(
@@ -137,25 +140,25 @@ internal fun GitHubCreateIssueScreen(
             enabled = !submitting && !isOffline,
             draftKey = draftKey,
             mentionLogins = mentions.logins,
-            mentionsLoading = mentions.loading
+            mentionsLoading = mentions.loading,
         )
 
         if (errorMessage != null) {
             AccessibleStatusBanner(
                 text = errorMessage.orEmpty(),
-                isError = true
+                isError = true,
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
                 onClick = onCancel,
                 enabled = !submitting,
-                modifier = Modifier.testTag("create_issue_cancel_button")
+                modifier = Modifier.testTag("create_issue_cancel_button"),
             ) {
                 Text("Cancelar")
             }
@@ -176,16 +179,17 @@ internal fun GitHubCreateIssueScreen(
                     submitting = true
 
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            createGitHubIssue(
-                                client = client,
-                                accessToken = accessToken,
-                                repository = repositoryFullName,
-                                title = trimmedTitle,
-                                body = body.takeIf(String::isNotBlank),
-                                isOffline = isOffline
-                            )
-                        }
+                        val result =
+                            withContext(Dispatchers.IO) {
+                                createGitHubIssue(
+                                    client = client,
+                                    accessToken = accessToken,
+                                    repository = repositoryFullName,
+                                    title = trimmedTitle,
+                                    body = body.takeIf(String::isNotBlank),
+                                    isOffline = isOffline,
+                                )
+                            }
 
                         when (result) {
                             is CreateIssueResult.Success -> {
@@ -193,14 +197,17 @@ internal fun GitHubCreateIssueScreen(
                                 submitting = false
                                 onIssueCreated(result.issue)
                             }
+
                             CreateIssueResult.EmptyTitle -> {
                                 titleError = "O título da issue não pode ficar em branco."
                                 submitting = false
                             }
+
                             CreateIssueResult.Offline -> {
                                 errorMessage = "Não é possível criar issues no modo offline."
                                 submitting = false
                             }
+
                             is CreateIssueResult.Failure -> {
                                 submitting = false
                                 if (result.error == GitHubHttpError.UNAUTHORIZED) {
@@ -217,15 +224,16 @@ internal fun GitHubCreateIssueScreen(
                     }
                 },
                 enabled = !submitting && !isOffline,
-                modifier = Modifier.testTag("create_issue_submit_button")
+                modifier = Modifier.testTag("create_issue_submit_button"),
             ) {
                 if (submitting) {
                     CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .testTag("create_issue_progress"),
+                        modifier =
+                            Modifier
+                                .size(18.dp)
+                                .testTag("create_issue_progress"),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text("Criando...")

@@ -1,7 +1,7 @@
 package com.playertwo.controlegithub
 
-import androidx.activity.compose.BackHandler
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,27 +46,37 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-private enum class NotificationReadFilter(val label: String) {
-    ALL("Todas"), UNREAD("Não lidas"), READ("Lidas")
+private enum class NotificationReadFilter(
+    val label: String,
+) {
+    ALL("Todas"),
+    UNREAD("Não lidas"),
+    READ("Lidas"),
 }
 
-private enum class NotificationTypeFilter(val label: String) {
-    ALL("Todos"), ISSUE("Issue"), PULL_REQUEST("Pull request"), REPOSITORY("Repositório"), OTHER("Outro")
+private enum class NotificationTypeFilter(
+    val label: String,
+) {
+    ALL("Todos"),
+    ISSUE("Issue"),
+    PULL_REQUEST("Pull request"),
+    REPOSITORY("Repositório"),
+    OTHER("Outro"),
 }
 
 private enum class NotificationOriginMode {
@@ -74,7 +84,7 @@ private enum class NotificationOriginMode {
     ORIGIN,
     REPOSITORY,
     RELEASES,
-    RELEASE_FALLBACK
+    RELEASE_FALLBACK,
 }
 
 @Composable
@@ -87,21 +97,22 @@ internal fun GitHubNotificationsScreen(
     onAppearance: () -> Unit,
     cacheStore: GitHubCacheStore? = null,
     alertIntent: android.content.Intent? = null,
-    onAlertConsumed: () -> Unit = {}
+    onAlertConsumed: () -> Unit = {},
 ) {
     val login = session?.user?.login
     val token = session?.accessToken
     var refreshVersion by remember(token) { mutableIntStateOf(0) }
-    val pager = remember(client, token, refreshVersion, cacheStore) {
-        token?.let {
-            GitHubNotificationPager(
-                client = client,
-                accessToken = it,
-                cacheStore = cacheStore,
-                accountLogin = login
-            )
+    val pager =
+        remember(client, token, refreshVersion, cacheStore) {
+            token?.let {
+                GitHubNotificationPager(
+                    client = client,
+                    accessToken = it,
+                    cacheStore = cacheStore,
+                    accountLogin = login,
+                )
+            }
         }
-    }
     var notifications by remember(client, login) { mutableStateOf(emptyList<GitHubNotification>()) }
     var hasNext by remember(pager) { mutableStateOf(false) }
     var loaded by remember(pager) { mutableStateOf(false) }
@@ -153,6 +164,7 @@ internal fun GitHubNotificationsScreen(
                         isOfflineCache = result.isOfflineCache
                         cachedAtMillis = result.cachedAtMillis
                     }
+
                     is GitHubPageResult.RateLimited -> {
                         if (result.items.isNotEmpty() || notifications.isEmpty()) {
                             notifications = result.items
@@ -160,13 +172,17 @@ internal fun GitHubNotificationsScreen(
                         retryAt = result.retryAtEpochMillis
                         errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
                     }
+
                     is GitHubPageResult.Failed -> {
                         if (result.items.isNotEmpty() || notifications.isEmpty()) {
                             notifications = result.items
                         }
-                        errorMessage = if (result.error == GitHubHttpError.FORBIDDEN) {
-                            "O GitHub não aceitou o acesso OAuth às notificações."
-                        } else result.message
+                        errorMessage =
+                            if (result.error == GitHubHttpError.FORBIDDEN) {
+                                "O GitHub não aceitou o acesso OAuth às notificações."
+                            } else {
+                                result.message
+                            }
                         if (result.error == GitHubHttpError.UNAUTHORIZED && session != null && !sessionExpiryReported) {
                             sessionExpiryReported = true
                             onSessionExpired(session)
@@ -197,23 +213,37 @@ internal fun GitHubNotificationsScreen(
         if (threadId != null) {
             var notification = notifications.firstOrNull { it.id == threadId }
             if (notification == null) {
-                notification = withContext(Dispatchers.IO) {
-                    fetchNotificationThread(client, token, threadId, cacheStore, login)
-                }
+                notification =
+                    withContext(Dispatchers.IO) {
+                        fetchNotificationThread(client, token, threadId, cacheStore, login)
+                    }
             }
             if (notification != null) {
                 alertOpenError = null
                 selectedNotification = notification
                 val destination = notificationDestination(notification)
-                originMode = when {
-                    destination is GitHubNotificationDestination.Release -> NotificationOriginMode.ORIGIN
-                    notification.subjectType == "Release" -> {
-                        if (notificationRepository(notification) != null) NotificationOriginMode.RELEASE_FALLBACK
-                        else NotificationOriginMode.NONE
+                originMode =
+                    when {
+                        destination is GitHubNotificationDestination.Release -> {
+                            NotificationOriginMode.ORIGIN
+                        }
+
+                        notification.subjectType == "Release" -> {
+                            if (notificationRepository(notification) != null) {
+                                NotificationOriginMode.RELEASE_FALLBACK
+                            } else {
+                                NotificationOriginMode.NONE
+                            }
+                        }
+
+                        destination == GitHubNotificationDestination.Unavailable -> {
+                            NotificationOriginMode.NONE
+                        }
+
+                        else -> {
+                            NotificationOriginMode.ORIGIN
+                        }
                     }
-                    destination == GitHubNotificationDestination.Unavailable -> NotificationOriginMode.NONE
-                    else -> NotificationOriginMode.ORIGIN
-                }
                 openedDirectlyFromCard = originMode != NotificationOriginMode.NONE
             } else {
                 selectedNotification = null
@@ -246,13 +276,17 @@ internal fun GitHubNotificationsScreen(
             ) {
                 val repo = notificationRepository(selected)
                 if (repo != null) {
-                    val opensReleases = originMode == NotificationOriginMode.RELEASES ||
-                        originMode == NotificationOriginMode.RELEASE_FALLBACK
-                    val fallbackMessage = if (originMode == NotificationOriginMode.RELEASE_FALLBACK) {
-                        releaseDestinationFallbackReason(selected)?.let { reason ->
-                            "$reason Exibindo as releases de ${repo.fullName}."
+                    val opensReleases =
+                        originMode == NotificationOriginMode.RELEASES ||
+                            originMode == NotificationOriginMode.RELEASE_FALLBACK
+                    val fallbackMessage =
+                        if (originMode == NotificationOriginMode.RELEASE_FALLBACK) {
+                            releaseDestinationFallbackReason(selected)?.let { reason ->
+                                "$reason Exibindo as releases de ${repo.fullName}."
+                            }
+                        } else {
+                            null
                         }
-                    } else null
                     GitHubRepositoryDetailScreen(
                         modifier = modifier,
                         client = client,
@@ -265,82 +299,102 @@ internal fun GitHubNotificationsScreen(
                         cacheStore = cacheStore,
                         isOffline = isOfflineCache || session.isOffline,
                         initialReleasesOpen = opensReleases,
-                        initialReleaseFallbackMessage = fallbackMessage
+                        initialReleaseFallbackMessage = fallbackMessage,
                     )
                 } else {
                     NotificationOriginUnavailable(modifier, onBack = closeOrigin)
                 }
             } else {
                 when (val destination = notificationDestination(selected)) {
-                    is GitHubNotificationDestination.Issue -> GitHubIssueDetailScreen(
-                        modifier = modifier,
-                        client = client,
-                        session = session,
-                        issue = GitHubIssue(
-                            destination.number,
-                            selected.title ?: "Título indisponível",
-                            GitHubIssueState.OPEN,
-                            destination.repository,
-                            null,
-                            emptyList(),
-                            emptyList(),
-                            selected.updatedAt
-                        ),
-                        onBack = closeOrigin,
-                        onSessionExpired = onSessionExpired,
-                        onAppearance = onAppearance,
-                        isOffline = isOfflineCache || session.isOffline
-                    )
-                    is GitHubNotificationDestination.PullRequest -> GitHubPullRequestDetailScreen(
-                        modifier = modifier,
-                        client = client,
-                        session = session,
-                        pullRequest = GitHubPullRequest(
-                            destination.number,
-                            selected.title ?: "Título indisponível",
-                            GitHubPullRequestState.OPEN,
-                            destination.repository,
-                            null,
-                            emptyList(),
-                            selected.updatedAt
-                        ),
-                        onBack = closeOrigin,
-                        onSessionExpired = onSessionExpired,
-                        onAppearance = onAppearance
-                    )
+                    is GitHubNotificationDestination.Issue -> {
+                        GitHubIssueDetailScreen(
+                            modifier = modifier,
+                            client = client,
+                            session = session,
+                            issue =
+                                GitHubIssue(
+                                    destination.number,
+                                    selected.title ?: "Título indisponível",
+                                    GitHubIssueState.OPEN,
+                                    destination.repository,
+                                    null,
+                                    emptyList(),
+                                    emptyList(),
+                                    selected.updatedAt,
+                                ),
+                            onBack = closeOrigin,
+                            onSessionExpired = onSessionExpired,
+                            onAppearance = onAppearance,
+                            isOffline = isOfflineCache || session.isOffline,
+                        )
+                    }
+
+                    is GitHubNotificationDestination.PullRequest -> {
+                        GitHubPullRequestDetailScreen(
+                            modifier = modifier,
+                            client = client,
+                            session = session,
+                            pullRequest =
+                                GitHubPullRequest(
+                                    destination.number,
+                                    selected.title ?: "Título indisponível",
+                                    GitHubPullRequestState.OPEN,
+                                    destination.repository,
+                                    null,
+                                    emptyList(),
+                                    selected.updatedAt,
+                                ),
+                            onBack = closeOrigin,
+                            onSessionExpired = onSessionExpired,
+                            onAppearance = onAppearance,
+                        )
+                    }
+
                     is GitHubNotificationDestination.Release -> {
                         val repo = notificationRepository(selected)
-                        if (repo != null) GitHubRepositoryDetailScreen(
-                            modifier = modifier,
-                            client = client,
-                            session = session,
-                            repository = repo,
-                            onBack = closeOrigin,
-                            backContentDescription = "Voltar à notificação",
-                            onSessionExpired = onSessionExpired,
-                            onAppearance = onAppearance,
-                            cacheStore = cacheStore,
-                            isOffline = isOfflineCache || session.isOffline,
-                            initialReleasesOpen = true,
-                            initialReleaseId = destination.releaseId
-                        ) else NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                        if (repo != null) {
+                            GitHubRepositoryDetailScreen(
+                                modifier = modifier,
+                                client = client,
+                                session = session,
+                                repository = repo,
+                                onBack = closeOrigin,
+                                backContentDescription = "Voltar à notificação",
+                                onSessionExpired = onSessionExpired,
+                                onAppearance = onAppearance,
+                                cacheStore = cacheStore,
+                                isOffline = isOfflineCache || session.isOffline,
+                                initialReleasesOpen = true,
+                                initialReleaseId = destination.releaseId,
+                            )
+                        } else {
+                            NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                        }
                     }
+
                     is GitHubNotificationDestination.Repository -> {
                         val repo = notificationRepository(selected)
-                        if (repo != null) GitHubRepositoryDetailScreen(
-                            modifier = modifier,
-                            client = client,
-                            session = session,
-                            repository = repo,
-                            onBack = closeOrigin,
-                            backContentDescription = "Voltar à notificação",
-                            onSessionExpired = onSessionExpired,
-                            onAppearance = onAppearance,
-                            cacheStore = cacheStore,
-                            isOffline = isOfflineCache || session.isOffline
-                        ) else NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                        if (repo != null) {
+                            GitHubRepositoryDetailScreen(
+                                modifier = modifier,
+                                client = client,
+                                session = session,
+                                repository = repo,
+                                onBack = closeOrigin,
+                                backContentDescription = "Voltar à notificação",
+                                onSessionExpired = onSessionExpired,
+                                onAppearance = onAppearance,
+                                cacheStore = cacheStore,
+                                isOffline = isOfflineCache || session.isOffline,
+                            )
+                        } else {
+                            NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                        }
                     }
-                    GitHubNotificationDestination.Unavailable -> NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+
+                    GitHubNotificationDestination.Unavailable -> {
+                        NotificationOriginUnavailable(modifier, onBack = closeOrigin)
+                    }
                 }
             }
         }
@@ -349,37 +403,43 @@ internal fun GitHubNotificationsScreen(
 
     if (selected != null) {
         val activeToken = token
-        val onMarkSelectedAsRead: (() -> Unit)? = if (activeToken != null && selected.unread) {
-            {
-                if (markingReadId == null) {
-                    markingReadId = selected.id
-                    markReadError = null
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            markNotificationAsRead(client, activeToken, selected.id)
-                        }
-                        withContext(Dispatchers.Main.immediate) {
-                            markingReadId = null
-                            when (result) {
-                                is MarkNotificationReadResult.Success -> {
-                                    selectedNotification = selected.copy(unread = false)
-                                    notifications = notifications.map { item ->
-                                        if (item.id == selected.id) item.copy(unread = false) else item
-                                    }
+        val onMarkSelectedAsRead: (() -> Unit)? =
+            if (activeToken != null && selected.unread) {
+                {
+                    if (markingReadId == null) {
+                        markingReadId = selected.id
+                        markReadError = null
+                        scope.launch {
+                            val result =
+                                withContext(Dispatchers.IO) {
+                                    markNotificationAsRead(client, activeToken, selected.id)
                                 }
-                                is MarkNotificationReadResult.Failure -> {
-                                    markReadError = result.error.userMessage
-                                    if (result.error == GitHubHttpError.UNAUTHORIZED && !sessionExpiryReported) {
-                                        sessionExpiryReported = true
-                                        onSessionExpired(session)
+                            withContext(Dispatchers.Main.immediate) {
+                                markingReadId = null
+                                when (result) {
+                                    is MarkNotificationReadResult.Success -> {
+                                        selectedNotification = selected.copy(unread = false)
+                                        notifications =
+                                            notifications.map { item ->
+                                                if (item.id == selected.id) item.copy(unread = false) else item
+                                            }
+                                    }
+
+                                    is MarkNotificationReadResult.Failure -> {
+                                        markReadError = result.error.userMessage
+                                        if (result.error == GitHubHttpError.UNAUTHORIZED && !sessionExpiryReported) {
+                                            sessionExpiryReported = true
+                                            onSessionExpired(session)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            } else {
+                null
             }
-        } else null
 
         BackHandler {
             openedAlertId = null
@@ -411,7 +471,7 @@ internal fun GitHubNotificationsScreen(
             onAppearance = onAppearance,
             onMarkAsRead = onMarkSelectedAsRead,
             markingRead = markingReadId == selected.id,
-            markReadError = markReadError
+            markReadError = markReadError,
         )
         return
     }
@@ -420,12 +480,18 @@ internal fun GitHubNotificationsScreen(
         modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
-                    letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(
+                    "CONTROLE / GITHUB",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 12.sp,
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
                 IconButton(onClick = onAppearance) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
                 }
@@ -440,7 +506,7 @@ internal fun GitHubNotificationsScreen(
                 AccessibleStatusBanner(
                     text = message,
                     isError = true,
-                    modifier = Modifier.testTag("alert-open-error")
+                    modifier = Modifier.testTag("alert-open-error"),
                 )
             }
         }
@@ -461,39 +527,46 @@ internal fun GitHubNotificationsScreen(
         if (loading && notifications.isEmpty()) item { CircularProgressIndicator() }
         errorMessage?.let { message ->
             item {
-                val retryDetail = retryAt?.let { deadline ->
-                    "Tente novamente após ${DateFormat.getTimeFormat(LocalContext.current).format(Date(deadline))}."
-                }
+                val retryDetail =
+                    retryAt?.let { deadline ->
+                        "Tente novamente após ${DateFormat.getTimeFormat(LocalContext.current).format(Date(deadline))}."
+                    }
                 AccessibleErrorBanner(
                     message = message,
                     detail = retryDetail,
                     retryEnabled = !loading,
                     retryTestTag = "notifications-retry",
-                    onRetry = { scope.launch { loadNextPage() } }
+                    onRetry = { scope.launch { loadNextPage() } },
                 )
             }
         }
-        val filtered = notifications.filter { notification ->
-            val matchesRead = when (readFilter) {
-                NotificationReadFilter.ALL -> true
-                NotificationReadFilter.UNREAD -> notification.unread
-                NotificationReadFilter.READ -> !notification.unread
+        val filtered =
+            notifications.filter { notification ->
+                val matchesRead =
+                    when (readFilter) {
+                        NotificationReadFilter.ALL -> true
+                        NotificationReadFilter.UNREAD -> notification.unread
+                        NotificationReadFilter.READ -> !notification.unread
+                    }
+                val matchesType =
+                    when (typeFilter) {
+                        NotificationTypeFilter.ALL -> true
+                        NotificationTypeFilter.ISSUE -> notification.subjectType == "Issue"
+                        NotificationTypeFilter.PULL_REQUEST -> notification.subjectType == "PullRequest"
+                        NotificationTypeFilter.REPOSITORY -> notification.subjectType == "Repository" || notification.subjectType == null
+                        NotificationTypeFilter.OTHER -> notification.subjectType !in setOf(null, "Issue", "PullRequest", "Repository")
+                    }
+                matchesRead && matchesType
             }
-            val matchesType = when (typeFilter) {
-                NotificationTypeFilter.ALL -> true
-                NotificationTypeFilter.ISSUE -> notification.subjectType == "Issue"
-                NotificationTypeFilter.PULL_REQUEST -> notification.subjectType == "PullRequest"
-                NotificationTypeFilter.REPOSITORY -> notification.subjectType == "Repository" || notification.subjectType == null
-                NotificationTypeFilter.OTHER -> notification.subjectType !in setOf(null, "Issue", "PullRequest", "Repository")
-            }
-            matchesRead && matchesType
-        }
         if (loaded && filtered.isEmpty() && errorMessage == null) {
             item {
                 Text(
-                    if (notifications.isEmpty()) "Nenhuma notificação."
-                    else "Nenhuma notificação encontrada com estes filtros.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (notifications.isEmpty()) {
+                        "Nenhuma notificação."
+                    } else {
+                        "Nenhuma notificação encontrada com estes filtros."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -514,20 +587,29 @@ internal fun GitHubNotificationsScreen(
                     selectedNotification = notification
                     openedDirectlyFromCard = true
                     originMode = NotificationOriginMode.RELEASES
-                }
+                },
             )
         }
-        if (hasNext) item {
-            TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading,
-                modifier = Modifier.fillMaxWidth()) {
-                if (loading) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais notificações")
+        if (hasNext) {
+            item {
+                TextButton(
+                    onClick = { scope.launch { loadNextPage() } },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (loading) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais notificações")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun FilterRow(selected: String, options: List<String>, onSelect: (String) -> Unit) {
+private fun FilterRow(
+    selected: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             FilterChip(selected = selected == option, onClick = { onSelect(option) }, label = { Text(option) })
@@ -540,60 +622,74 @@ private fun NotificationCard(
     notification: GitHubNotification,
     onClick: () -> Unit,
     onOpenRepository: () -> Unit,
-    onOpenReleases: () -> Unit
+    onOpenReleases: () -> Unit,
 ) {
     val hasValidRepository = notificationRepository(notification) != null
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        tonalElevation = 1.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .padding(
-                        start = 18.dp,
-                        end = 18.dp,
-                        top = 18.dp,
-                        bottom = if (hasValidRepository) 8.dp else 18.dp
-                    )
-                    .testTag("notification-card-${notification.id}"),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = onClick)
+                        .padding(
+                            start = 18.dp,
+                            end = 18.dp,
+                            top = 18.dp,
+                            bottom = if (hasValidRepository) 8.dp else 18.dp,
+                        ).testTag("notification-card-${notification.id}"),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Text(notification.title ?: "Título indisponível", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("${notification.repositoryFullName} · ${notificationTypeLabel(notification.subjectType)}",
-                    color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                Text("${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                notification.updatedAt?.let { instant -> Text(notificationDateFormatter.format(instant), fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(
+                    "${notification.repositoryFullName} · ${notificationTypeLabel(notification.subjectType)}",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    "${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+                notification.updatedAt?.let { instant ->
+                    Text(
+                        notificationDateFormatter.format(instant),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (hasValidRepository) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         onClick = onOpenRepository,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("notification-card-open-repo-${notification.id}")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("notification-card-open-repo-${notification.id}"),
                     ) {
                         Text("Abrir repositório", fontSize = 13.sp)
                     }
                     TextButton(
                         onClick = onOpenReleases,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("notification-card-open-releases-${notification.id}")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("notification-card-open-releases-${notification.id}"),
                     ) {
                         Text("Releases e APKs", fontSize = 13.sp)
                     }
@@ -615,14 +711,14 @@ internal fun NotificationDetail(
     onAppearance: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     markingRead: Boolean = false,
-    markReadError: String? = null
+    markReadError: String? = null,
 ) {
     val destination = notificationDestination(notification)
     val hasValidRepository = notificationRepository(notification) != null
     BackHandler(onBack = onBack)
     ResponsiveScreenColumn(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -638,29 +734,32 @@ internal fun NotificationDetail(
             notification.title ?: "Título indisponível",
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.accessibleHeading()
+            modifier = Modifier.accessibleHeading(),
         )
         Text(notification.repositoryFullName, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(notificationTypeLabel(notification.subjectType), fontWeight = FontWeight.Medium)
         Text("${if (notification.unread) "Não lida" else "Lida"} · ${notificationReasonLabel(notification.reason)}")
         notification.updatedAt?.let { Text(notificationDateFormatter.format(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        TextButton(onClick = onOpenOrigin, enabled = destination != GitHubNotificationDestination.Unavailable,
-            modifier = Modifier.testTag("notification-open-origin")) { Text("Abrir item de origem") }
+        TextButton(
+            onClick = onOpenOrigin,
+            enabled = destination != GitHubNotificationDestination.Unavailable,
+            modifier = Modifier.testTag("notification-open-origin"),
+        ) { Text("Abrir item de origem") }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(
                 onClick = onOpenRepository,
                 enabled = hasValidRepository,
-                modifier = Modifier.testTag("notification-open-repository")
+                modifier = Modifier.testTag("notification-open-repository"),
             ) {
                 Text("Abrir repositório")
             }
             TextButton(
                 onClick = onOpenReleases,
                 enabled = hasValidRepository,
-                modifier = Modifier.testTag("notification-open-releases")
+                modifier = Modifier.testTag("notification-open-releases"),
             ) {
                 Text("Releases e APKs")
             }
@@ -672,7 +771,7 @@ internal fun NotificationDetail(
                 AccessibleStatusBanner(
                     text = reason,
                     isError = false,
-                    modifier = Modifier.testTag("notification-release-fallback-reason")
+                    modifier = Modifier.testTag("notification-release-fallback-reason"),
                 )
             }
         }
@@ -681,7 +780,7 @@ internal fun NotificationDetail(
                 TextButton(
                     onClick = onMarkAsRead,
                     enabled = !markingRead,
-                    modifier = Modifier.testTag("notification-mark-read")
+                    modifier = Modifier.testTag("notification-mark-read"),
                 ) {
                     if (markingRead) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
@@ -694,14 +793,17 @@ internal fun NotificationDetail(
         markReadError?.let { errorText ->
             AccessibleStatusBanner(
                 text = errorText,
-                isError = true
+                isError = true,
             )
         }
     }
 }
 
 @Composable
-private fun NotificationOriginUnavailable(modifier: Modifier, onBack: () -> Unit) {
+private fun NotificationOriginUnavailable(
+    modifier: Modifier,
+    onBack: () -> Unit,
+) {
     BackHandler(onBack = onBack)
     Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("Voltar à notificação") }
@@ -709,30 +811,34 @@ private fun NotificationOriginUnavailable(modifier: Modifier, onBack: () -> Unit
     }
 }
 
-private val notificationDateFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
-    .withLocale(Locale.forLanguageTag("pt-BR"))
-    .withZone(ZoneId.systemDefault())
+private val notificationDateFormatter =
+    DateTimeFormatter
+        .ofLocalizedDateTime(FormatStyle.MEDIUM)
+        .withLocale(Locale.forLanguageTag("pt-BR"))
+        .withZone(ZoneId.systemDefault())
 
-private fun notificationTypeLabel(type: String?): String = when (type) {
-    "Issue" -> "Issue"
-    "PullRequest" -> "Pull request"
-    "Repository", null -> "Repositório"
-    else -> "Outro"
-}
+private fun notificationTypeLabel(type: String?): String =
+    when (type) {
+        "Issue" -> "Issue"
+        "PullRequest" -> "Pull request"
+        "Repository", null -> "Repositório"
+        else -> "Outro"
+    }
 
-private fun notificationReasonLabel(reason: String): String = when (reason) {
-    "assign" -> "Atribuída a você"
-    "author" -> "Você criou esta conversa"
-    "comment" -> "Novo comentário"
-    "ci_activity" -> "Atividade de integração contínua"
-    "invitation" -> "Convite"
-    "manual" -> "Notificação direta"
-    "mention" -> "Você foi mencionado"
-    "review_requested" -> "Revisão solicitada"
-    "security_alert" -> "Alerta de segurança"
-    "state_change" -> "Estado alterado"
-    "subscribed" -> "Você acompanha esta conversa"
-    "team_mention" -> "Sua equipe foi mencionada"
-    "your_activity" -> "Sua atividade"
-    else -> "Outro motivo"
-}
+private fun notificationReasonLabel(reason: String): String =
+    when (reason) {
+        "assign" -> "Atribuída a você"
+        "author" -> "Você criou esta conversa"
+        "comment" -> "Novo comentário"
+        "ci_activity" -> "Atividade de integração contínua"
+        "invitation" -> "Convite"
+        "manual" -> "Notificação direta"
+        "mention" -> "Você foi mencionado"
+        "review_requested" -> "Revisão solicitada"
+        "security_alert" -> "Alerta de segurança"
+        "state_change" -> "Estado alterado"
+        "subscribed" -> "Você acompanha esta conversa"
+        "team_mention" -> "Sua equipe foi mencionada"
+        "your_activity" -> "Sua atividade"
+        else -> "Outro motivo"
+    }

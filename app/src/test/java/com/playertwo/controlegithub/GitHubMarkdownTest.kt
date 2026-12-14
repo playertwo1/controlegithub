@@ -11,8 +11,9 @@ import org.junit.Test
 
 class GitHubMarkdownTest {
     @Test fun parsesSupportedCommonMarkAndGfmTablesWithoutProducingHtml() {
-        val document = parseGitHubMarkdown(
-            """# Título
+        val document =
+            parseGitHubMarkdown(
+                """# Título
                |**ênfase** `código` e [issue](https://github.com/acme/mobile/issues/7)
                |
                || Nome | Valor |
@@ -20,8 +21,8 @@ class GitHubMarkdownTest {
                || Unicode | ação |
                |
                |<script>literal</script>
-            """.trimMargin()
-        )
+                """.trimMargin(),
+            )
 
         assertTrue(document is Document)
         val topLevel = document!!.children().toList()
@@ -38,9 +39,10 @@ class GitHubMarkdownTest {
     }
 
     @Test fun excessiveAstNodeCountFallsBackInsteadOfCreatingAnUnboundedComposeTree() {
-        val manyBlocks = buildString {
-            repeat(MAX_GITHUB_MARKDOWN_AST_NODES + 1) { append("block\n\n") }
-        }
+        val manyBlocks =
+            buildString {
+                repeat(MAX_GITHUB_MARKDOWN_AST_NODES + 1) { append("block\n\n") }
+            }
         assertTrue(manyBlocks.length < MAX_GITHUB_MARKDOWN_CHARS)
 
         assertNull(parseGitHubMarkdown(manyBlocks))
@@ -57,9 +59,10 @@ class GitHubMarkdownTest {
     }
 
     @Test fun markdownRouteDepthIsBounded() {
-        val stack = (0 until MAX_GITHUB_MARKDOWN_ROUTE_DEPTH).map { index ->
-            GitHubMarkdownDestination.Repository("acme", "repo-$index")
-        }
+        val stack =
+            (0 until MAX_GITHUB_MARKDOWN_ROUTE_DEPTH).map { index ->
+                GitHubMarkdownDestination.Repository("acme", "repo-$index")
+            }
         val next = GitHubMarkdownDestination.Repository("acme", "one-too-many")
 
         assertEquals(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH, stack.size)
@@ -69,15 +72,15 @@ class GitHubMarkdownTest {
     @Test fun recognizedGithubUrlsMapOnlyToUnambiguousInAppRoutes() {
         assertEquals(
             GitHubMarkdownLinkTarget.InApp(GitHubMarkdownDestination.Repository("acme", "mobile")),
-            classifyGitHubMarkdownLink("https://github.com/acme/mobile")
+            classifyGitHubMarkdownLink("https://github.com/acme/mobile"),
         )
         assertEquals(
             GitHubMarkdownLinkTarget.InApp(GitHubMarkdownDestination.Issue("acme", "mobile", 7)),
-            classifyGitHubMarkdownLink("https://github.com/acme/mobile/issues/7#issuecomment-99")
+            classifyGitHubMarkdownLink("https://github.com/acme/mobile/issues/7#issuecomment-99"),
         )
         assertEquals(
             GitHubMarkdownLinkTarget.InApp(GitHubMarkdownDestination.PullRequest("acme", "mobile", 12)),
-            classifyGitHubMarkdownLink("https://github.com/acme/mobile/pull/12")
+            classifyGitHubMarkdownLink("https://github.com/acme/mobile/pull/12"),
         )
     }
 
@@ -96,7 +99,7 @@ class GitHubMarkdownTest {
             "https://github.com/acme/mobile/issues/0",
             "https://github.com/acme/mobile/issues/nope/extra",
             "https://github.com/acme/mobile/pull/0/files",
-            "https://example.test/%zz"
+            "https://example.test/%zz",
         ).forEach { unsafe -> assertNull("Unexpected active link: $unsafe", classifyGitHubMarkdownLink(unsafe)) }
 
         assertFalse(classifyGitHubMarkdownLink("https://github.com.evil.test/acme/mobile") is GitHubMarkdownLinkTarget.InApp)
@@ -105,11 +108,11 @@ class GitHubMarkdownTest {
     @Test fun externalHttpsIsReturnedForExplicitConfirmation() {
         assertEquals(
             GitHubMarkdownLinkTarget.External("https://example.test/docs?q=1", "example.test"),
-            classifyGitHubMarkdownLink("https://example.test/docs?q=1")
+            classifyGitHubMarkdownLink("https://example.test/docs?q=1"),
         )
         assertEquals(
             GitHubMarkdownLinkTarget.External("https://github.com/acme/mobile/issues", "github.com"),
-            classifyGitHubMarkdownLink("https://github.com/acme/mobile/issues")
+            classifyGitHubMarkdownLink("https://github.com/acme/mobile/issues"),
         )
     }
 
@@ -118,43 +121,44 @@ class GitHubMarkdownTest {
 
         assertEquals(
             "https://raw.githubusercontent.com/storytold/designcraft/main/docs/images/page-cover.png",
-            resolveGitHubMarkdownImage("docs/images/page-cover.png", context)
+            resolveGitHubMarkdownImage("docs/images/page-cover.png", context),
         )
         assertEquals(
             "https://raw.githubusercontent.com/storytold/designcraft/main/docs/images/page-2.png",
-            resolveGitHubMarkdownImage("./docs/images/page-2.png", context)
+            resolveGitHubMarkdownImage("./docs/images/page-2.png", context),
         )
         assertNull(resolveGitHubMarkdownImage("../../other/repo/image.png", context))
         assertNull(resolveGitHubMarkdownImage("javascript:alert(1)", context))
         assertEquals(
             listOf("docs/images/page-cover.png" to "Capa"),
-            githubHtmlImageSources("<img src=\"docs/images/page-cover.png\" alt=\"Capa\">")
+            githubHtmlImageSources("<img src=\"docs/images/page-cover.png\" alt=\"Capa\">"),
         )
     }
 
     @Test fun readmeCollectsRelativeHtmlAndAllowedHttpsWhenTheyBelongToTheRepository() {
         val repository = GitHubMarkdownRepositoryImages("acme", "Mobile", "feature/mobile")
-        val document = parseGitHubMarkdown(
-            """
-            # Intro
+        val document =
+            parseGitHubMarkdown(
+                """
+                # Intro
 
-            <img src="docs/images/page-cover.png" alt="README cover">
+                <img src="docs/images/page-cover.png" alt="README cover">
 
-            ![logo](https://user-images.githubusercontent.com/logo.png)
+                ![logo](https://user-images.githubusercontent.com/logo.png)
 
-            ![external image](https://example.test/external.png)
+                ![external image](https://example.test/external.png)
 
-            ![broken](https://raw.githubusercontent.com/acme/Mobile/feature/mobile/missing.png)
-            """.trimIndent()
-        )!!
+                ![broken](https://raw.githubusercontent.com/acme/Mobile/feature/mobile/missing.png)
+                """.trimIndent(),
+            )!!
 
         assertEquals(
             listOf(
                 "https://raw.githubusercontent.com/acme/Mobile/feature/mobile/docs/images/page-cover.png" to "README cover",
                 "https://user-images.githubusercontent.com/logo.png" to "logo",
-                "https://raw.githubusercontent.com/acme/Mobile/feature/mobile/missing.png" to "broken"
+                "https://raw.githubusercontent.com/acme/Mobile/feature/mobile/missing.png" to "broken",
             ),
-            collectReadmeImages(document, repository).values.flatten()
+            collectReadmeImages(document, repository).values.flatten(),
         )
         assertTrue(collectReadmeImages(document, null).isEmpty())
         assertTrue(collectReadmeImages(parseGitHubMarkdown("# Só texto")!!, repository).isEmpty())
@@ -170,10 +174,11 @@ class GitHubMarkdownTest {
     }
 }
 
-private fun org.commonmark.node.Node.children(): Sequence<org.commonmark.node.Node> = sequence {
-    var child = firstChild
-    while (child != null) {
-        yield(child)
-        child = child.next
+private fun org.commonmark.node.Node.children(): Sequence<org.commonmark.node.Node> =
+    sequence {
+        var child = firstChild
+        while (child != null) {
+            yield(child)
+            child = child.next
+        }
     }
-}

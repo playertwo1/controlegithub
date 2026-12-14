@@ -11,14 +11,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.net.ServerSocket
-import java.net.URI
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.ServerSocket
+import java.net.URI
 
 @RunWith(AndroidJUnit4::class)
 class OfflineCacheUiTest {
@@ -43,7 +43,8 @@ class OfflineCacheUiTest {
     @Test
     fun offlineCachedRepositories_showsOfflineBadgeAndCachedItems() {
         val testUser = "alice"
-        val cachedPayload = """
+        val cachedPayload =
+            """
             [
               {
                 "id": 999,
@@ -58,7 +59,7 @@ class OfflineCacheUiTest {
                 "description": "Repositorio recuperado do cache SQLite"
               }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         // Pre-populate cache for alice with current timestamp
         cacheStore.put(testUser, GitHubRepositoryPager.FIRST_PAGE_PATH, cachedPayload, statusCode = 200)
@@ -69,10 +70,11 @@ class OfflineCacheUiTest {
         closedPortServer.close()
 
         val offlineClient = GitHubHttpClient(baseUrl = URI.create("http://127.0.0.1:$closedPort/"))
-        val session = GitHubSession(
-            GitHubUser(testUser, "https://github.com/$testUser"),
-            SessionCredentials("valid-token")
-        )
+        val session =
+            GitHubSession(
+                GitHubUser(testUser, "https://github.com/$testUser"),
+                SessionCredentials("valid-token"),
+            )
 
         compose.setContent {
             MaterialTheme {
@@ -87,7 +89,7 @@ class OfflineCacheUiTest {
                     onSessionExpired = {},
                     onLogout = {},
                     onAppearance = {},
-                    cacheStore = cacheStore
+                    cacheStore = cacheStore,
                 )
             }
         }
@@ -114,10 +116,11 @@ class OfflineCacheUiTest {
         closedPortServer.close()
 
         val offlineClient = GitHubHttpClient(baseUrl = URI.create("http://127.0.0.1:$closedPort/"))
-        val session = GitHubSession(
-            GitHubUser(testUser, "https://github.com/$testUser"),
-            SessionCredentials("valid-token")
-        )
+        val session =
+            GitHubSession(
+                GitHubUser(testUser, "https://github.com/$testUser"),
+                SessionCredentials("valid-token"),
+            )
 
         compose.setContent {
             MaterialTheme {
@@ -132,18 +135,21 @@ class OfflineCacheUiTest {
                     onSessionExpired = {},
                     onLogout = {},
                     onAppearance = {},
-                    cacheStore = cacheStore
+                    cacheStore = cacheStore,
                 )
             }
         }
 
         // Wait until network failure message appears
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
-                .fetchSemanticsNodes().isNotEmpty()
+            compose
+                .onAllNodesWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
 
-        compose.onNodeWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
+        compose
+            .onNodeWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
             .assertIsDisplayed()
 
         // No offline badge should be visible because there's no cache
@@ -156,7 +162,7 @@ class OfflineCacheUiTest {
         cacheStore.put(
             "alice",
             GitHubRepositoryPager.FIRST_PAGE_PATH,
-            """[{"id": 1, "name": "secret-alice", "full_name": "alice/secret-alice", "owner": {"login": "alice"}, "private": true, "stargazers_count": 0, "language": "Kotlin"}]"""
+            """[{"id": 1, "name": "secret-alice", "full_name": "alice/secret-alice", "owner": {"login": "alice"}, "private": true, "stargazers_count": 0, "language": "Kotlin"}]""",
         )
 
         val closedPortServer = ServerSocket(0)
@@ -165,10 +171,11 @@ class OfflineCacheUiTest {
 
         val offlineClient = GitHubHttpClient(baseUrl = URI.create("http://127.0.0.1:$closedPort/"))
         // Bob logs in
-        val session = GitHubSession(
-            GitHubUser("bob", "https://github.com/bob"),
-            SessionCredentials("bob-token")
-        )
+        val session =
+            GitHubSession(
+                GitHubUser("bob", "https://github.com/bob"),
+                SessionCredentials("bob-token"),
+            )
 
         compose.setContent {
             MaterialTheme {
@@ -183,14 +190,16 @@ class OfflineCacheUiTest {
                     onSessionExpired = {},
                     onLogout = {},
                     onAppearance = {},
-                    cacheStore = cacheStore
+                    cacheStore = cacheStore,
                 )
             }
         }
 
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
-                .fetchSemanticsNodes().isNotEmpty()
+            compose
+                .onAllNodesWithText("Sem conexão com a rede e nenhum dado salvo para esta consulta.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
 
         // Bob must not see Alice's repo

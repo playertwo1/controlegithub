@@ -2,6 +2,10 @@ package com.playertwo.controlegithub
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -9,10 +13,6 @@ import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class GitHubIssuesScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -29,7 +29,7 @@ class GitHubIssuesScreenTest {
                         sessionStorageError = false,
                         onConnected = { true },
                         onSessionExpired = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -40,7 +40,10 @@ class GitHubIssuesScreenTest {
             compose.onNodeWithText("fixture-owner/fixture-repo · #18").assertIsDisplayed()
             compose.onNodeWithText("Fixture pull request").assertDoesNotExist()
             assertEquals("GET /issues?filter=assigned&state=open&pulls=false&per_page=50 HTTP/1.1", api.requests[0])
-            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
+            if (androidx.test.platform.app.InstrumentationRegistry
+                    .getArguments()
+                    .getString("maestroPreview") == "true"
+            ) {
                 Thread.sleep(60_000)
             }
 
@@ -95,7 +98,10 @@ class GitHubIssuesScreenTest {
             compose.onNodeWithText("@fixture-comment-one").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("inert()").performScrollTo().assertIsDisplayed()
             assertTrue(api.requests.any { it.contains("/comments?per_page=50") })
-            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
+            if (androidx.test.platform.app.InstrumentationRegistry
+                    .getArguments()
+                    .getString("maestroPreview") == "true"
+            ) {
                 Thread.sleep(60_000)
             }
 
@@ -201,7 +207,7 @@ class GitHubIssuesScreenTest {
                     sessionStorageError = false,
                     onConnected = { true },
                     onSessionExpired = {},
-                    onAppearance = {}
+                    onAppearance = {},
                 )
             }
         }
@@ -285,7 +291,10 @@ class GitHubIssuesScreenTest {
         }
     }
 
-    private fun showScreen(api: IssuesApi, onSessionExpired: (GitHubSession) -> Unit = {}) {
+    private fun showScreen(
+        api: IssuesApi,
+        onSessionExpired: (GitHubSession) -> Unit = {},
+    ) {
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 GitHubIssuesScreen(
@@ -296,7 +305,7 @@ class GitHubIssuesScreenTest {
                     sessionStorageError = false,
                     onConnected = { true },
                     onSessionExpired = onSessionExpired,
-                    onAppearance = {}
+                    onAppearance = {},
                 )
             }
         }
@@ -309,84 +318,103 @@ class GitHubIssuesScreenTest {
                     modifier = androidx.compose.ui.Modifier,
                     client = GitHubHttpClient(api.baseUri),
                     session = fixtureSession(),
-                    issue = GitHubIssue(
-                        number = 18,
-                        title = "Fixture issue one",
-                        state = GitHubIssueState.OPEN,
-                        repository = "fixture-owner/fixture-repo",
-                        author = "fixture-author",
-                        assignees = emptyList(),
-                        labels = emptyList(),
-                        updatedAt = null
-                    ),
+                    issue =
+                        GitHubIssue(
+                            number = 18,
+                            title = "Fixture issue one",
+                            state = GitHubIssueState.OPEN,
+                            repository = "fixture-owner/fixture-repo",
+                            author = "fixture-author",
+                            assignees = emptyList(),
+                            labels = emptyList(),
+                            updatedAt = null,
+                        ),
                     onBack = {},
                     onSessionExpired = {},
-                    onAppearance = {}
+                    onAppearance = {},
                 )
             }
         }
     }
 
-    private fun fixtureSession() = GitHubSession(
-        GitHubUser("fixture-user", "https://github.com/fixture-user"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession() =
+        GitHubSession(
+            GitHubUser("fixture-user", "https://github.com/fixture-user"),
+            SessionCredentials("fixture-token"),
+        )
 }
 
-private class IssuesApi(initialStatus: Int = 200, largeIssueList: Boolean = false) : AutoCloseable {
+private class IssuesApi(
+    initialStatus: Int = 200,
+    largeIssueList: Boolean = false,
+) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
+
     @Volatile var responseStatus = initialStatus
+
     @Volatile var dropNextResponse = false
-    private val largeIssues = (18..37).joinToString(prefix = "[", postfix = "]") { number ->
-        val title = if (number == 18) "Fixture issue one" else "Fixture long issue $number"
-        """{"number":$number,"title":"$title","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/$number","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
-    }
-    private val worker = Thread {
-        while (!server.isClosed) runCatching {
-            server.accept().use { socket ->
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                val request = reader.readLine()
-                requests += request
-                while (reader.readLine()?.isNotEmpty() == true) Unit
-                if (dropNextResponse) {
-                    dropNextResponse = false
-                    return@use
-                }
-                val requestPath = request.substringAfter("GET ").substringBefore(" HTTP")
-                val body = when {
-                    responseStatus != 200 -> "{}"
-                    "/comments" in requestPath && "page=2" in requestPath -> """[{"id":2,"body":"fixture-comment-two","user":{"login":"fixture-author"},"created_at":"2026-10-04T13:00:00Z"}]"""
-                    "/comments" in requestPath -> """[{"id":1,"body":"<script>inert()</script>","user":{"login":"fixture-comment-one"},"created_at":"2026-10-04T12:00:00Z"}]"""
-                    requestPath.startsWith("/repos/fixture-owner/fixture-repo/issues/") -> detailBody(requestPath)
-                    request.contains("state=closed") -> "[]"
-                    request.contains("page=2") -> """[$issueOne,$issueTwo]"""
-                    largeIssueList && request.startsWith("GET /issues") -> largeIssues
-                    else -> """[$issueOne,$pullRequest]"""
-                }
-                val link = if (responseStatus == 200 && "/comments" in requestPath && "page=2" !in requestPath) {
-                    "Link: <http://127.0.0.1:${server.localPort}${requestPath.substringBefore('?')}?per_page=50&page=2>; rel=\"next\"\r\n"
-                } else if (responseStatus == 200 && request.startsWith("GET /issues") && "page=2" !in request && "state=closed" !in request) {
-                    "Link: <http://127.0.0.1:${server.localPort}/issues?filter=assigned&state=open&pulls=false&per_page=50&page=2>; rel=\"next\"\r\n"
-                } else ""
-                val retryAfter = if (responseStatus == 429) "Retry-After: 0\r\n" else ""
-                val reason = when (responseStatus) {
-                    200 -> "OK"
-                    401 -> "Unauthorized"
-                    403 -> "Forbidden"
-                    429 -> "Too Many Requests"
-                    else -> "Server Error"
-                }
-                val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 $responseStatus $reason\r\nContent-Type: application/json\r\n${link}${retryAfter}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                    write(bytes)
-                    flush()
+    private val largeIssues =
+        (18..37).joinToString(prefix = "[", postfix = "]") { number ->
+            val title = if (number == 18) "Fixture issue one" else "Fixture long issue $number"
+            """{"number":$number,"title":"$title","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/$number","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
+        }
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val request = reader.readLine()
+                        requests += request
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        if (dropNextResponse) {
+                            dropNextResponse = false
+                            return@use
+                        }
+                        val requestPath = request.substringAfter("GET ").substringBefore(" HTTP")
+                        val body =
+                            when {
+                                responseStatus != 200 -> "{}"
+                                "/comments" in requestPath && "page=2" in requestPath -> """[{"id":2,"body":"fixture-comment-two","user":{"login":"fixture-author"},"created_at":"2026-10-04T13:00:00Z"}]"""
+                                "/comments" in requestPath -> """[{"id":1,"body":"<script>inert()</script>","user":{"login":"fixture-comment-one"},"created_at":"2026-10-04T12:00:00Z"}]"""
+                                requestPath.startsWith("/repos/fixture-owner/fixture-repo/issues/") -> detailBody(requestPath)
+                                request.contains("state=closed") -> "[]"
+                                request.contains("page=2") -> """[$issueOne,$issueTwo]"""
+                                largeIssueList && request.startsWith("GET /issues") -> largeIssues
+                                else -> """[$issueOne,$pullRequest]"""
+                            }
+                        val link =
+                            if (responseStatus == 200 && "/comments" in requestPath && "page=2" !in requestPath) {
+                                "Link: <http://127.0.0.1:${server.localPort}${requestPath.substringBefore('?')}?per_page=50&page=2>; rel=\"next\"\r\n"
+                            } else if (responseStatus == 200 && request.startsWith("GET /issues") && "page=2" !in request && "state=closed" !in request) {
+                                "Link: <http://127.0.0.1:${server.localPort}/issues?filter=assigned&state=open&pulls=false&per_page=50&page=2>; rel=\"next\"\r\n"
+                            } else {
+                                ""
+                            }
+                        val retryAfter = if (responseStatus == 429) "Retry-After: 0\r\n" else ""
+                        val reason =
+                            when (responseStatus) {
+                                200 -> "OK"
+                                401 -> "Unauthorized"
+                                403 -> "Forbidden"
+                                429 -> "Too Many Requests"
+                                else -> "Server Error"
+                            }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $responseStatus $reason\r\nContent-Type: application/json\r\n${link}${retryAfter}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                    }
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()

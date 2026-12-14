@@ -6,6 +6,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso.closeSoftKeyboard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -13,32 +17,33 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class SubmitPullRequestReviewUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession(login: String = "reviewer-user") = GitHubSession(
-        GitHubUser(login, "https://github.com/$login"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession(login: String = "reviewer-user") =
+        GitHubSession(
+            GitHubUser(login, "https://github.com/$login"),
+            SessionCredentials("fixture-token"),
+        )
 
-    private fun fixturePullRequest(author: String = "pr-author") = GitHubPullRequest(
-        number = 27,
-        title = "Fixture PR Title",
-        state = GitHubPullRequestState.OPEN,
-        repository = "owner/project",
-        author = author,
-        labels = listOf("ready"),
-        updatedAt = null
-    )
+    private fun fixturePullRequest(author: String = "pr-author") =
+        GitHubPullRequest(
+            number = 27,
+            title = "Fixture PR Title",
+            state = GitHubPullRequestState.OPEN,
+            repository = "owner/project",
+            author = author,
+            labels = listOf("ready"),
+            updatedAt = null,
+        )
 
     /** A revisão enviada fica acima do editor na LazyColumn: só é composta depois de rolar até ela. */
-    private fun awaitSubmittedReview(server: ReviewMockServer, header: String) {
+    private fun awaitSubmittedReview(
+        server: ReviewMockServer,
+        header: String,
+    ) {
         compose.waitUntil(10_000) {
             server.requests.any { it.firstLine.startsWith("POST") } &&
                 compose.onAllNodesWithTag("pr_review_progress").fetchSemanticsNodes().isEmpty()
@@ -62,7 +67,7 @@ class SubmitPullRequestReviewUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -84,7 +89,8 @@ class SubmitPullRequestReviewUiTest {
 
             // Input is cleared
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
-            compose.onNodeWithTag("pr_review_input")
+            compose
+                .onNodeWithTag("pr_review_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
             val postReq = server.requests.first { it.firstLine.startsWith("POST") }
@@ -111,7 +117,7 @@ class SubmitPullRequestReviewUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -159,7 +165,7 @@ class SubmitPullRequestReviewUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -205,7 +211,7 @@ class SubmitPullRequestReviewUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -222,7 +228,11 @@ class SubmitPullRequestReviewUiTest {
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_review_progress").fetchSemanticsNodes().isNotEmpty() ||
-                    !compose.onNodeWithTag("pr_review_submit_button").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    !compose
+                        .onNodeWithTag("pr_review_submit_button")
+                        .fetchSemanticsNode()
+                        .config
+                        .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
 
             awaitSubmittedReview(server, "Aprovou · @reviewer-user")
@@ -246,7 +256,7 @@ class SubmitPullRequestReviewUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = true
+                        isOffline = true,
                     )
                 }
             }
@@ -267,134 +277,157 @@ class SubmitPullRequestReviewUiTest {
     private data class RecordedRequest(
         val firstLine: String,
         val authHeader: String?,
-        val body: String
+        val body: String,
     )
 
     private class ReviewMockServer(
         private val postStatus: Int = 200,
         private val reviewState: String = "APPROVED",
-        private val postDelayMillis: Long = 0
+        private val postDelayMillis: Long = 0,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
 
-        private val worker = Thread {
-            while (!server.isClosed) runCatching {
-                server.accept().use { socket ->
-                    val input = socket.getInputStream()
-                    val firstLine = readAsciiLine(input)
-                    if (firstLine.isEmpty()) return@use
+        private val worker =
+            Thread {
+                while (!server.isClosed) {
+                    runCatching {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream()
+                            val firstLine = readAsciiLine(input)
+                            if (firstLine.isEmpty()) return@use
 
-                    var authHeader: String? = null
-                    var contentLength = 0
+                            var authHeader: String? = null
+                            var contentLength = 0
 
-                    while (true) {
-                        val header = readAsciiLine(input)
-                        if (header.isEmpty()) break
-                        if (header.startsWith("Authorization:", ignoreCase = true)) {
-                            authHeader = header.substringAfter(':').trim()
-                        } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                            contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
-                        }
-                    }
+                            while (true) {
+                                val header = readAsciiLine(input)
+                                if (header.isEmpty()) break
+                                if (header.startsWith("Authorization:", ignoreCase = true)) {
+                                    authHeader = header.substringAfter(':').trim()
+                                } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                            }
 
-                    val bodyBytes = ByteArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val count = input.read(bodyBytes, read, contentLength - read)
-                        if (count == -1) break
-                        read += count
-                    }
-                    val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
+                            val bodyBytes = ByteArray(contentLength)
+                            var read = 0
+                            while (read < contentLength) {
+                                val count = input.read(bodyBytes, read, contentLength - read)
+                                if (count == -1) break
+                                read += count
+                            }
+                            val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
 
-                    requests += RecordedRequest(firstLine, authHeader, body)
+                            requests += RecordedRequest(firstLine, authHeader, body)
 
-                    val responseBody: String
-                    val status: Int
-                    val statusText: String
+                            val responseBody: String
+                            val status: Int
+                            val statusText: String
 
-                    when {
-                        firstLine.startsWith("GET /repos/owner/project/pulls/27/reviews") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = "[]"
-                        }
-                        firstLine.startsWith("GET /repos/owner/project/issues/27/comments") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = "[]"
-                        }
-                        firstLine.startsWith("GET /repos/owner/project/pulls/27/files") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = "[]"
-                        }
-                        firstLine.startsWith("GET /repos/owner/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = """{"total_count":0,"check_runs":[]}"""
-                        }
-                        firstLine.startsWith("GET /repos/owner/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/status") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = """{"state":"success","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","statuses":[]}"""
-                        }
-                        firstLine.startsWith("GET /repos/owner/project/pulls/27") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = """{
-                                "number": 27,
-                                "title": "Fixture PR Title",
-                                "state": "open",
-                                "merged_at": null,
-                                "body": "Fixture PR Description",
-                                "user": {"login": "pr-author"},
-                                "labels": [{"name": "ready"}],
-                                "head": {"ref": "feature", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": {"full_name": "owner/project"}},
-                                "base": {"ref": "main", "repo": {"full_name": "owner/project"}}
-                            }""".trimIndent()
-                        }
-                        firstLine.startsWith("POST /repos/owner/project/pulls/27/reviews") -> {
-                            if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
-                            status = postStatus
-                            statusText = if (postStatus == 200) "OK" else "Unprocessable Entity"
-                            responseBody = if (postStatus == 200) {
-                                val extractedBody = if (body.contains("\"body\":\"")) {
-                                    body.substringAfter("\"body\":\"").substringBefore("\"")
-                                } else "Parecer padrao"
-                                """{
-                                    "id": 7766,
-                                    "state": "$reviewState",
-                                    "body": "$extractedBody",
-                                    "user": {"login": "reviewer-user"},
-                                    "submitted_at": "2026-10-17T20:42:00Z"
-                                }""".trimIndent()
-                            } else {
-                                """{"message": "Unprocessable Entity: Can not approve your own pull request."}"""
+                            when {
+                                firstLine.startsWith("GET /repos/owner/project/pulls/27/reviews") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = "[]"
+                                }
+
+                                firstLine.startsWith("GET /repos/owner/project/issues/27/comments") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = "[]"
+                                }
+
+                                firstLine.startsWith("GET /repos/owner/project/pulls/27/files") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = "[]"
+                                }
+
+                                firstLine.startsWith("GET /repos/owner/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = """{"total_count":0,"check_runs":[]}"""
+                                }
+
+                                firstLine.startsWith("GET /repos/owner/project/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/status") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = """{"state":"success","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","statuses":[]}"""
+                                }
+
+                                firstLine.startsWith("GET /repos/owner/project/pulls/27") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody =
+                                        """
+                                        {
+                                            "number": 27,
+                                            "title": "Fixture PR Title",
+                                            "state": "open",
+                                            "merged_at": null,
+                                            "body": "Fixture PR Description",
+                                            "user": {"login": "pr-author"},
+                                            "labels": [{"name": "ready"}],
+                                            "head": {"ref": "feature", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": {"full_name": "owner/project"}},
+                                            "base": {"ref": "main", "repo": {"full_name": "owner/project"}}
+                                        }
+                                        """.trimIndent()
+                                }
+
+                                firstLine.startsWith("POST /repos/owner/project/pulls/27/reviews") -> {
+                                    if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
+                                    status = postStatus
+                                    statusText = if (postStatus == 200) "OK" else "Unprocessable Entity"
+                                    responseBody =
+                                        if (postStatus == 200) {
+                                            val extractedBody =
+                                                if (body.contains("\"body\":\"")) {
+                                                    body.substringAfter("\"body\":\"").substringBefore("\"")
+                                                } else {
+                                                    "Parecer padrao"
+                                                }
+                                            """
+                                            {
+                                                "id": 7766,
+                                                "state": "$reviewState",
+                                                "body": "$extractedBody",
+                                                "user": {"login": "reviewer-user"},
+                                                "submitted_at": "2026-10-17T20:42:00Z"
+                                            }
+                                            """.trimIndent()
+                                        } else {
+                                            """{"message": "Unprocessable Entity: Can not approve your own pull request."}"""
+                                        }
+                                }
+
+                                else -> {
+                                    status = 404
+                                    statusText = "Not Found"
+                                    responseBody = "{}"
+                                }
+                            }
+
+                            val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write(bytes)
+                                flush()
                             }
                         }
-                        else -> {
-                            status = 404
-                            statusText = "Not Found"
-                            responseBody = "{}"
-                        }
-                    }
-
-                    val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
-                    socket.getOutputStream().apply {
-                        write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                        write(bytes)
-                        flush()
                     }
                 }
+            }.apply {
+                isDaemon = true
+                start()
             }
-        }.apply { isDaemon = true; start() }
 
-        fun client() = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
-            connectTimeoutMillis = 5_000,
-            readTimeoutMillis = 5_000
-        )
+        fun client() =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
+                connectTimeoutMillis = 5_000,
+                readTimeoutMillis = 5_000,
+            )
 
         override fun close() {
             server.close()

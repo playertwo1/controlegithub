@@ -9,7 +9,6 @@ import java.io.File
 import java.security.MessageDigest
 
 class ReleaseEndToEndAcceptanceTest {
-
     private fun findProjectRoot(): File {
         var current = File(System.getProperty("user.dir") ?: ".")
         while (!File(current, "plan").exists() && current.parentFile != null) {
@@ -26,7 +25,11 @@ class ReleaseEndToEndAcceptanceTest {
         val planText = planFile.readText(Charsets.UTF_8)
 
         // Verificação estrutural simples usando regex para evitar dependência de biblioteca externa
-        val taskRegex = Regex("""\{[^{}]*"id":\s*"([^"]+)"[^{}]*"status":\s*"([^"]+)"[^{}]*"evidence":\s*(null|"[^"]+")[^{}]*\}""", RegexOption.DOT_MATCHES_ALL)
+        val taskRegex =
+            Regex(
+                """\{[^{}]*"id":\s*"([^"]+)"[^{}]*"status":\s*"([^"]+)"[^{}]*"evidence":\s*(null|"[^"]+")[^{}]*\}""",
+                RegexOption.DOT_MATCHES_ALL,
+            )
         val matches = taskRegex.findAll(planText).toList()
 
         assertTrue("Deve haver pelo menos 40 tarefas mapeadas no plano", matches.size >= 40)

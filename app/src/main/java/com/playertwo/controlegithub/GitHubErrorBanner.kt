@@ -8,11 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import java.util.Date
 
-internal fun formatLocalRetryTime(context: Context, retryAtEpochMillis: Long): String =
-    DateFormat.getTimeFormat(context).format(Date(retryAtEpochMillis))
+internal fun formatLocalRetryTime(
+    context: Context,
+    retryAtEpochMillis: Long,
+): String = DateFormat.getTimeFormat(context).format(Date(retryAtEpochMillis))
 
-internal fun formatRateLimitRetryHint(formattedTime: String): String =
-    "Tente novamente após $formattedTime."
+internal fun formatRateLimitRetryHint(formattedTime: String): String = "Tente novamente após $formattedTime."
 
 @Composable
 internal fun GitHubErrorBanner(
@@ -21,21 +22,23 @@ internal fun GitHubErrorBanner(
     retryEnabled: Boolean = true,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    retryButtonTag: String? = null
+    retryButtonTag: String? = null,
 ) {
     val context = LocalContext.current
-    val retryDetail = retryAtEpochMillis?.let { deadline ->
-        val safeTime = remember(context, deadline) {
-            formatLocalRetryTime(context, deadline)
+    val retryDetail =
+        retryAtEpochMillis?.let { deadline ->
+            val safeTime =
+                remember(context, deadline) {
+                    formatLocalRetryTime(context, deadline)
+                }
+            formatRateLimitRetryHint(safeTime)
         }
-        formatRateLimitRetryHint(safeTime)
-    }
     AccessibleErrorBanner(
         message = message,
         modifier = modifier,
         detail = retryDetail,
         retryEnabled = retryEnabled,
         retryTestTag = retryButtonTag,
-        onRetry = onRetry
+        onRetry = onRetry,
     )
 }
