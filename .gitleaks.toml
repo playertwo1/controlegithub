@@ -12,10 +12,13 @@ paths = [
 
 [[allowlists]]
 description = "Exclude known synthetic test placeholders"
+paths = [
+    '''^app/src/test/java/com/playertwo/controlegithub/(GitHubCacheTest|SecurityAndPrivacyAuditTest)\.kt$''',
+]
 regexes = [
-    '''gho_secret123''',
-    '''ghp_1234567890''',
-    '''sec_9876543210''',
+    '''^gho_secret123$''',
+    '''^ghp_1234567890$''',
+    '''^sec_9876543210$''',
 ]
 
 [[allowlists]]
