@@ -510,6 +510,74 @@ class ResponsiveLayoutUiTest {
         }
     }
 
+    @Test
+    fun kanbanBoardScrollsInLandscapeAndLargeFontScaleToExposeCardsAndMoveButton() {
+        val fakeKanbanStore = object : KanbanStore {
+            override suspend fun load(accountLogin: String): Map<String, KanbanColumn> = emptyMap()
+            override suspend fun setColumn(
+                accountLogin: String,
+                issueIdentity: String,
+                column: KanbanColumn
+            ): Map<String, KanbanColumn> = mapOf(issueIdentity.lowercase() to column)
+            override suspend fun clear(accountLogin: String) = Unit
+        }
+        ResponsiveMockServer().use { server ->
+            val client = server.client()
+            compose.setContent {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)
+                ) {
+                    ControleTheme(AppThemeMode.LIGHT) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 640.dp, height = 320.dp)
+                                .testTag("kanban_landscape_viewport")
+                        ) {
+                            GitHubIssuesScreen(
+                                modifier = Modifier.fillMaxSize(),
+                                client = client,
+                                session = fixtureSession(),
+                                sessionRestoring = false,
+                                sessionStorageError = false,
+                                onConnected = { true },
+                                onSessionExpired = {},
+                                onAppearance = {},
+                                kanbanStore = fakeKanbanStore,
+                                initialKanban = true
+                            )
+                        }
+                    }
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Corrigir layout do quadro em paisagem")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("kanban_filter_summary").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("kanban_filters_button").assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithTag("kanban_local_banner").performScrollTo().assertIsDisplayed()
+
+            val boardBounds = compose.onNodeWithTag("kanban_board_row")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Kanban board must keep at least 320.dp height on short landscape viewports",
+                (boardBounds.bottom - boardBounds.top) >= 319.dp
+            )
+
+            compose.onNodeWithText("Corrigir layout do quadro em paisagem").assertIsDisplayed()
+            compose.onNodeWithTag("kanban_move_card_42")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .performClick()
+            compose.onNodeWithText("Mover cartão").assertIsDisplayed()
+        }
+    }
+
     // Entrega à view do Compose um teclado de 40% da altura e devolve onde ele começa, em px da raiz.
     private fun showFakeKeyboard(view: () -> View): Float {
         var keyboardTop = 0f
@@ -546,6 +614,16 @@ class ResponsiveLayoutUiTest {
 
                     requests += requestLine
                     val (status, body) = when {
+                        requestLine.startsWith("GET /issues") ->
+                            200 to """[{
+                                "number": 42,
+                                "title": "Corrigir layout do quadro em paisagem",
+                                "state": "open",
+                                "html_url": "https://github.com/playertwo1/controle-github-android/issues/42",
+                                "repository": {"full_name": "playertwo1/controle-github-android"},
+                                "user": {"login": "reviewer-user"},
+                                "labels": [{"name": "ui"}]
+                            }]""".trimIndent()
                         requestLine.startsWith("GET /search/issues") -> 200 to searchBody
                         requestLine.startsWith("GET /repos/playertwo1/controle-github-android/readme") ->
                             200 to """{"content":"IyBSRUFETUUK","encoding":"base64"}"""
