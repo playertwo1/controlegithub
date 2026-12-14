@@ -252,12 +252,22 @@ internal fun GitHubHomeScreen(
                 Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
+        val appNavigator = LocalAppNavigator.current
         var confirmClearHistory by rememberSaveable(session.user.login) { mutableStateOf(false) }
         RecentRepositoriesSection(
             entries = recentRepositories,
             onClearHistory = { confirmClearHistory = true },
             onSelectEntry = { entry ->
-                markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
+                if (appNavigator != null) {
+                    appNavigator.push(
+                        AppRoute.RepositoryDetail(
+                            repository = entry.toGitHubRepository(),
+                            isOffline = session.isOffline
+                        )
+                    )
+                } else {
+                    markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
+                }
             },
             modifier = Modifier.testTag("home_recent_repositories_section"),
             useCardContainer = true
