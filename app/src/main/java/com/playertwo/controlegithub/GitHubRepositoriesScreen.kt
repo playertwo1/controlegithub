@@ -74,7 +74,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.Date
 
 @Composable
 internal fun GitHubRepositoriesScreen(
@@ -609,6 +608,13 @@ internal fun GitHubRepositoriesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
+                        if (session.isOffline) {
+                            AccessibleStatusBanner(
+                                text = "Modo offline: Conexão necessária para pesquisar repositórios no GitHub.",
+                                isError = true,
+                                modifier = Modifier.testTag("global_search_offline_banner")
+                            )
+                        }
                         Button(
                             onClick = ::submitGlobalSearch,
                             enabled = !globalLoading && !session.isOffline,
@@ -638,17 +644,12 @@ internal fun GitHubRepositoriesScreen(
 
                 globalErrorMessage?.let { message ->
                     item(span = fullSpan) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(message, color = MaterialTheme.colorScheme.error)
-                            globalRetryAt?.let { deadline ->
-                                val safeTime = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
-                                    .format(Date(deadline))
-                                Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            }
-                            TextButton(onClick = { scope.launch { loadNextGlobalPage() } }, enabled = !globalLoading) {
-                                Text("Tentar novamente")
-                            }
-                        }
+                        GitHubErrorBanner(
+                            message = message,
+                            retryAtEpochMillis = globalRetryAt,
+                            retryEnabled = !globalLoading,
+                            onRetry = { scope.launch { loadNextGlobalPage() } }
+                        )
                     }
                 }
 
@@ -873,17 +874,12 @@ internal fun GitHubRepositoriesScreen(
 
             errorMessage?.let { message ->
                 item(span = fullSpan) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(message, color = MaterialTheme.colorScheme.error)
-                        retryAt?.let { deadline ->
-                            val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-                                .format(Date(deadline))
-                            Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading) {
-                            Text("Tentar novamente")
-                        }
-                    }
+                    GitHubErrorBanner(
+                        message = message,
+                        retryAtEpochMillis = retryAt,
+                        retryEnabled = !loading,
+                        onRetry = { scope.launch { loadNextPage() } }
+                    )
                 }
             }
 
