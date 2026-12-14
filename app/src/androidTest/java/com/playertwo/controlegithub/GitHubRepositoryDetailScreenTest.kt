@@ -151,7 +151,6 @@ class GitHubRepositoryDetailScreenTest {
     @Test fun internalMarkdownIssueLinkOpensAppDetailAndBackRestoresReadme() {
         DetailApi().use { api ->
             showFullApp(api)
-            compose.onNodeWithText("Abrir painel").performClick()
             compose.onNodeWithText("Repos").performClick()
             compose.waitUntil(10_000) {
                 api.paths.any { it.startsWith("GET /user/repos?") } &&
@@ -181,7 +180,6 @@ class GitHubRepositoryDetailScreenTest {
     @Test fun internalMarkdownRepositoryLinkLoadsTheNewRepositoryAndBackRestoresReadme() {
         DetailApi().use { api ->
             showFullApp(api)
-            compose.onNodeWithText("Abrir painel").performClick()
             compose.onNodeWithText("Repos").performClick()
             compose.waitUntil(10_000) {
                 api.paths.any { it.startsWith("GET /user/repos?") } &&
@@ -250,7 +248,6 @@ class GitHubRepositoryDetailScreenTest {
     @Test fun markdownRouteIsClearedWhenItsSessionExpires() {
         DetailApi(docsReadmeStatus = 401).use { api ->
             showFullApp(api)
-            compose.onNodeWithText("Abrir painel").performClick()
             compose.onNodeWithText("Repos").performClick()
             compose.waitUntil(10_000) {
                 api.paths.any { it.startsWith("GET /user/repos?") } &&
@@ -264,10 +261,11 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("docs repository").performScrollTo().performTouchInput { click() }
             compose.waitUntil(10_000) {
                 api.paths.any { it.startsWith("GET /repos/acme/docs/readme") } &&
-                    compose.onAllNodesWithText("Início").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithText("Explorar demonstração").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onAllNodesWithContentDescription("Voltar aos repositórios").assertCountEquals(0)
-            compose.onNodeWithText("Início").assertIsDisplayed()
+            compose.onNodeWithText("Explorar demonstração").assertIsDisplayed()
+            compose.onNodeWithText("Início").assertDoesNotExist()
         }
     }
 

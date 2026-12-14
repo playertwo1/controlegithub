@@ -203,14 +203,12 @@ class ResponsiveLayoutUiTest {
                     Box(modifier = Modifier.size(width = 640.dp, height = 320.dp)) {
                         Welcome(
                             modifier = Modifier.fillMaxSize(),
-                            session = null,
                             sessionRestoring = false,
                             sessionRetry = false,
                             sessionStorageError = false,
                             onRetrySession = {},
                             onRetrySessionCleanup = {},
                             onConnected = { true },
-                            onLogout = {},
                             onAppearance = {},
                             onStart = {}
                         )
