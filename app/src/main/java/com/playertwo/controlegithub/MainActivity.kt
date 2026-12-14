@@ -295,7 +295,8 @@ internal fun ControleApp(
     val activeRecentRepositoriesStore = remember(context, recentRepositoriesStore) {
         recentRepositoriesStore ?: DataStoreRecentRepositoriesStore(context)
     }
-    var started by rememberSaveable { mutableStateOf(false) }
+    var started by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
+    var hadActiveSession by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(0) }
     var workAreaPullRequests by rememberSaveable { mutableStateOf(false) }
@@ -323,6 +324,20 @@ internal fun ControleApp(
             onShortcutConsumed()
         }
     }
+    LaunchedEffect(session, sessionRestoring) {
+        if (sessionRestoring) return@LaunchedEffect
+        if (shouldAutoEnterDashboard(session, sessionRestoring)) {
+            started = true
+            hadActiveSession = true
+        } else if (shouldResetToWelcomeOnSessionChange(hadActiveSession, session, sessionRestoring)) {
+            started = false
+            page = 0
+            selectedName = null
+            workAreaPullRequests = false
+            workAreaKanban = false
+            hadActiveSession = false
+        }
+    }
     LaunchedEffect(session?.accessToken, session?.user?.login, sessionRestoring) {
         if (sessionRestoring) return@LaunchedEffect
         val currentLogin = session?.user?.login
@@ -339,15 +354,34 @@ internal fun ControleApp(
     }
     val connectAndPersist: suspend (GitHubSession) -> Boolean = { connected ->
         val saved = onConnected(connected)
-        if (saved) repositorySessionExpired = false
+        if (saved) {
+            repositorySessionExpired = false
+            started = true
+        }
         saved
     }
     val selected = DemoData.repositories.firstOrNull { it.name == selectedName }
     val keyboardOpen = WindowInsets.isImeVisible
-    BackHandler(enabled = appearanceOpen || (started && markdownRouteStack.isEmpty())) {
-        if (appearanceOpen) appearanceOpen = false
-        else if (selected != null) selectedName = null
-        else started = false
+    val rootBackAction = resolveRootBackAction(
+        started = started,
+        appearanceOpen = appearanceOpen,
+        hasDemoSelection = selected != null,
+        page = page,
+        hasMarkdownRoutes = markdownRouteStack.isNotEmpty(),
+        hasActiveSession = session != null
+    )
+    BackHandler(enabled = rootBackAction != RootBackAction.NONE) {
+        when (rootBackAction) {
+            RootBackAction.CLOSE_APPEARANCE -> appearanceOpen = false
+            RootBackAction.CLEAR_DEMO_SELECTION -> selectedName = null
+            RootBackAction.RETURN_TO_HOME_TAB -> {
+                page = 0
+                workAreaPullRequests = false
+                workAreaKanban = false
+            }
+            RootBackAction.EXIT_DEMO_TO_WELCOME -> started = false
+            RootBackAction.NONE -> Unit
+        }
     }
     BackHandler(enabled = markdownRouteStack.isNotEmpty() && !appearanceOpen) {
         markdownRouteStack = markdownRouteStack.dropLast(1)
@@ -400,8 +434,8 @@ internal fun ControleApp(
             onBack = { appearanceOpen = false }, onThemeModeChange = onThemeModeChange
         )
         else if (!started) Welcome(
-            Modifier.padding(padding), session, sessionRestoring, sessionRetry, sessionStorageError,
-            onRetrySession, onRetrySessionCleanup, connectAndPersist, onLogout = { logoutConfirm = true },
+            Modifier.padding(padding), sessionRestoring, sessionRetry, sessionStorageError,
+            onRetrySession, onRetrySessionCleanup, connectAndPersist,
             onAppearance = { appearanceOpen = true }, onStart = { started = true }
         )
         else if (page == 1 && selected == null) GitHubRepositoriesScreen(
@@ -656,17 +690,48 @@ internal fun ControleApp(
     )
 }
 
+internal enum class RootBackAction {
+    CLOSE_APPEARANCE,
+    CLEAR_DEMO_SELECTION,
+    RETURN_TO_HOME_TAB,
+    EXIT_DEMO_TO_WELCOME,
+    NONE
+}
+
+internal fun shouldAutoEnterDashboard(session: GitHubSession?, sessionRestoring: Boolean): Boolean =
+    session != null && !sessionRestoring
+
+internal fun shouldResetToWelcomeOnSessionChange(
+    hadActiveSession: Boolean,
+    session: GitHubSession?,
+    sessionRestoring: Boolean
+): Boolean = hadActiveSession && session == null && !sessionRestoring
+
+internal fun resolveRootBackAction(
+    started: Boolean,
+    appearanceOpen: Boolean,
+    hasDemoSelection: Boolean,
+    page: Int,
+    hasMarkdownRoutes: Boolean,
+    hasActiveSession: Boolean
+): RootBackAction = when {
+    appearanceOpen -> RootBackAction.CLOSE_APPEARANCE
+    !started || hasMarkdownRoutes -> RootBackAction.NONE
+    hasDemoSelection -> RootBackAction.CLEAR_DEMO_SELECTION
+    page != 0 -> RootBackAction.RETURN_TO_HOME_TAB
+    !hasActiveSession -> RootBackAction.EXIT_DEMO_TO_WELCOME
+    else -> RootBackAction.NONE
+}
+
 @Composable
 internal fun Welcome(
     modifier: Modifier,
-    session: GitHubSession?,
     sessionRestoring: Boolean,
     sessionRetry: Boolean,
     sessionStorageError: Boolean,
     onRetrySession: () -> Unit,
     onRetrySessionCleanup: () -> Unit,
     onConnected: suspend (GitHubSession) -> Boolean,
-    onLogout: () -> Unit,
     onAppearance: () -> Unit,
     onStart: () -> Unit
 ) {
@@ -697,22 +762,16 @@ internal fun Welcome(
                     Text("Restaurando sessão segura…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            session?.let {
-                Text("Conta conectada: @${it.user.login}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                Text(it.user.profileUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                TextButton(onClick = onLogout) { Text("Sair da conta") }
-            }
             if (sessionRetry) {
                 Text("Não foi possível validar a sessão agora. Ela continua protegida no dispositivo.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 TextButton(onClick = onRetrySession) { Text("Tentar novamente") }
             }
             if (sessionStorageError) Text("Não foi possível atualizar o armazenamento seguro da sessão.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             if (sessionStorageError) TextButton(onClick = onRetrySessionCleanup) { Text("Tentar limpar a sessão") }
-            if (session != null) Spacer(Modifier.height(12.dp))
-            if (session == null) GitHubSignIn(onConnected, enabled = !sessionRestoring)
+            GitHubSignIn(onConnected, enabled = !sessionRestoring)
             Spacer(Modifier.height(12.dp))
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) {
-                Text(if (session == null) "Explorar demonstração" else "Abrir painel", fontWeight = FontWeight.Bold)
+                Text("Explorar demonstração", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(16.dp))
         }

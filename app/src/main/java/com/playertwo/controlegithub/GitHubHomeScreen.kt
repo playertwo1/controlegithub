@@ -475,7 +475,7 @@ private fun DailyMetricBox(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        modifier = modifier
+        modifier = modifier.semantics(mergeDescendants = true) {}
     ) {
         Column(
             modifier = Modifier.padding(10.dp),

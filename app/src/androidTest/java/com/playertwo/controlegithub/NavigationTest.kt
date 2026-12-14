@@ -1,9 +1,20 @@
 package com.playertwo.controlegithub
 
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,5 +91,183 @@ class NavigationTest {
 
         compose.onNodeWithText("Repos").assertIsSelected()
         compose.onNodeWithText("Seus repositórios").assertIsDisplayed()
+    }
+
+    @Test fun demoBackReturnsToHomeTabBeforeWelcome() {
+        compose.onNodeWithText("Explorar demonstração").performClick()
+        compose.onNodeWithText("Repos").performClick()
+        compose.onNodeWithText("Repos").assertIsSelected()
+
+        pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Início").assertIsSelected()
+        compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
+
+        pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Explorar demonstração").assertIsDisplayed()
+    }
+}
+
+class AuthenticatedNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun tabMatcher(label: String): SemanticsMatcher =
+        hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    @Test fun signedInSessionOpensDashboardDirectlyAndScopesBackToTabs() {
+        NavigationFixtureApi().use { api ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
+            val session = GitHubSession(
+                GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                SessionCredentials("fixture-token")
+            )
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        favoriteCleanupError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onThemeModeChange = {}
+                    )
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNodeWithText("Abrir painel").assertDoesNotExist()
+            compose.onNode(tabMatcher("Início")).assertIsSelected()
+            compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
+            compose.runOnUiThread {
+                assertFalse(
+                    "Root BackHandler must be disabled on signed-in Início tab",
+                    compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                )
+            }
+
+            listOf("Repos", "Trabalho", "Avisos").forEach { tab ->
+                compose.onNode(tabMatcher(tab)).performClick()
+                compose.waitForIdle()
+                compose.onNode(tabMatcher(tab)).assertIsSelected()
+                compose.runOnUiThread {
+                    assertTrue(
+                        "Root BackHandler should be enabled on $tab",
+                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                    )
+                    compose.activity.onBackPressedDispatcher.onBackPressed()
+                }
+                compose.waitForIdle()
+                compose.onNode(tabMatcher("Início")).assertIsSelected()
+                compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
+                compose.runOnUiThread {
+                    assertFalse(
+                        "Root BackHandler must be disabled after returning to Início from $tab",
+                        compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun clearingSessionReturnsToWelcomeAndReconnectAutoEntersHome() {
+        NavigationFixtureApi().use { api ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
+            val session = GitHubSession(
+                GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                SessionCredentials("fixture-token")
+            )
+            val sessionState = mutableStateOf<GitHubSession?>(session)
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        session = sessionState.value,
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        favoriteCleanupError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { connected ->
+                            sessionState.value = connected
+                            true
+                        },
+                        onSessionExpired = { sessionState.value = null },
+                        onLogout = { sessionState.value = null },
+                        onThemeModeChange = {}
+                    )
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Repos")).performClick()
+            compose.onNode(tabMatcher("Repos")).assertIsSelected()
+
+            compose.runOnIdle { sessionState.value = null }
+            compose.waitForIdle()
+            compose.onNodeWithText("Explorar demonstração").assertIsDisplayed()
+            compose.onNode(tabMatcher("Início")).assertDoesNotExist()
+
+            compose.runOnIdle { sessionState.value = session }
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Início")).assertIsSelected()
+            compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
+        }
+    }
+}
+
+private class NavigationFixtureApi : AutoCloseable {
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
+    private val worker = Thread {
+        while (!server.isClosed) {
+            runCatching {
+                server.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                    val line = reader.readLine().orEmpty()
+                    while (reader.readLine()?.isNotEmpty() == true) Unit
+                    val body = if (line.startsWith("GET /user ")) {
+                        """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":0,"owned_private_repos":0,"followers":0}"""
+                    } else {
+                        "[]"
+                    }
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                                .toByteArray(StandardCharsets.US_ASCII)
+                        )
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }
+    }.apply { isDaemon = true; start() }
+
+    override fun close() {
+        server.close()
+        worker.join(1_000)
     }
 }

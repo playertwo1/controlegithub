@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -352,7 +354,7 @@ internal fun GitHubIssuesScreen(
                 }
                 item(key = "issues-filters") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Participação", fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Participação", fontSize = 16.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GitHubIssueScope.entries.forEach { choice ->
                                 FilterChip(
@@ -362,7 +364,7 @@ internal fun GitHubIssuesScreen(
                                 )
                             }
                         }
-                        Text("Estado", fontWeight = FontWeight.SemiBold)
+                        AccessibleSectionHeading("Estado", fontSize = 16.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GitHubIssueState.entries.forEach { choice ->
                                 FilterChip(
@@ -456,7 +458,12 @@ private fun GitHubIssuesKanbanView(
                 Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
             }
         }
-        Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Seu trabalho",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.accessibleHeading()
+        )
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -608,10 +615,10 @@ private fun KanbanColumnCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    column.label,
-                    fontWeight = FontWeight.Bold,
+                AccessibleSectionHeading(
+                    text = column.label,
                     fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Surface(
@@ -671,54 +678,59 @@ private fun KanbanIssueCard(
     onMove: () -> Unit
 ) {
     Surface(
-        onClick = onOpen,
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("kanban_card_${issue.number}")
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                issue.title,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "${issue.repository} · #${issue.number}",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 12.sp
-            )
-            Text(
-                "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
-            )
-            if (issue.labels.isNotEmpty()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
+                    .testTag("kanban_card_${issue.number}"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    issue.labels.joinToString(" · "),
-                    color = MaterialTheme.colorScheme.secondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
+                    issue.title,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    "${issue.repository} · #${issue.number}",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 12.sp
+                )
+                Text(
+                    "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
+                if (issue.labels.isNotEmpty()) {
+                    Text(
+                        issue.labels.joinToString(" · "),
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 OutlinedButton(
                     onClick = onMove,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("kanban_move_card_${issue.number}")
+                    modifier = Modifier
+                        .minTouchTargetHeight()
+                        .testTag("kanban_move_card_${issue.number}")
                 ) {
                     Text("Mover", fontSize = 12.sp)
                 }
@@ -729,30 +741,30 @@ private fun KanbanIssueCard(
 
 @Composable
 private fun GitHubIssueCard(issue: GitHubIssue, onClick: () -> Unit) {
-    Surface(
+    AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        tonalElevation = 1.dp,
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Text("${issue.repository} · #${issue.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Text(
-                "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-            if (issue.assignees.isNotEmpty()) {
-                Text("Responsáveis: ${issue.assignees.joinToString { "@$it" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            if (issue.labels.isNotEmpty()) {
-                Text(issue.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
-            }
-            issue.updatedAt?.let {
-                val date = DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.systemDefault()).format(it)
-                Text("Atualizada em $date", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
+        Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text("${issue.repository} · #${issue.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        Text(
+            "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+        if (issue.assignees.isNotEmpty()) {
+            Text("Responsáveis: ${issue.assignees.joinToString { "@$it" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+        if (issue.labels.isNotEmpty()) {
+            Text(issue.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
+        }
+        issue.updatedAt?.let {
+            val date = DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.systemDefault()).format(it)
+            Text("Atualizada em $date", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
 }

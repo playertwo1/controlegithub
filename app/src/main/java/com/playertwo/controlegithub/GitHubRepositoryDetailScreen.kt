@@ -303,7 +303,12 @@ internal fun GitHubRepositoryDetailScreen(
                 Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar detalhe")
             }
         }
-        Text(repository.fullName, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            repository.fullName,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.accessibleHeading()
+        )
         val webRepositoryName =
             (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.fullName ?: repository.fullName
         githubRepositoryBrowserUrl(webRepositoryName)?.let { url ->
@@ -504,7 +509,7 @@ internal fun GitHubRepositoryDetailScreen(
                     }
                     when (val readme = current.readme) {
                         is GitHubReadmeResult.Found -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("README", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            AccessibleSectionHeading("README")
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -523,11 +528,11 @@ internal fun GitHubRepositoryDetailScreen(
                             }
                         }
                         GitHubReadmeResult.Missing -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("README", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            AccessibleSectionHeading("README")
                             Text("README não encontrado para este repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         is GitHubReadmeResult.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("README", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            AccessibleSectionHeading("README")
                             DetailError(readme.error, readme.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
                         }
                     }
@@ -547,15 +552,17 @@ private fun DetailError(
     enabled: Boolean,
     onRetry: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(error.userMessage, color = MaterialTheme.colorScheme.error)
-        retryAtEpochMillis?.let { deadline ->
-            val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-                .format(Date(deadline))
-            Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = onRetry, enabled = enabled) { Text("Tentar novamente") }
+    val retryDetail = retryAtEpochMillis?.let { deadline ->
+        val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
+            .format(Date(deadline))
+        "Tente novamente após $safeTime."
     }
+    AccessibleErrorBanner(
+        message = error.userMessage,
+        detail = retryDetail,
+        retryEnabled = enabled,
+        onRetry = onRetry
+    )
 }
 
 private fun String.visibilityLabel(): String = when (lowercase(Locale.ROOT)) {

@@ -275,6 +275,7 @@ internal fun OfflineCacheBadge(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .politeLiveRegion()
             .testTag("cache-offline-indicator"),
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
