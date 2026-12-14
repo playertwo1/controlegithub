@@ -7,6 +7,11 @@
 - Com conta conectada (listas, `PATCH`, sincronização, download), chave de produção e aparelho físico: **NOT_RUN**.
 - Na próxima release, atualizar o SHA-256 fixado em `ReleaseEndToEndAcceptanceTest`.
 
+## Release v2.10.0 (2026-12-14)
+
+- APK de produção `ControleGitHub-v2.10.0.apk`, versão `2.10.0`, código `115`, `2.112.139` bytes, SHA-256 `DE62797C92FF7FF91B2A895F6D0CF69D5891AE0A270240158D8EA5F9CD4EAD21`, mesmo certificado da v2.9.0 (`c622fc49…a2ec`).
+- `check_plan.py`, `testDebugUnitTest`, `lintDebug`, `assembleDebugAndroidTest`: PASS local. Teste em hardware: **NOT_RUN**.
+
 ## Release v2.9.0 — PR #7 (2026-12-05)
 
 - **Abrir no navegador** leva à página do repositório visitado no GitHub, sem repassar o token do app. O botão independe do carregamento de detalhes.
