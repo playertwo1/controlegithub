@@ -1,9 +1,5 @@
 package com.playertwo.controlegithub
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -313,17 +308,7 @@ internal fun GitHubRepositoryDetailScreen(
             (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.fullName ?: repository.fullName
         githubRepositoryBrowserUrl(webRepositoryName)?.let { url ->
             TextButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                        // Resolve browsers, rather than an app claiming github.com deep links.
-                        selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
-                    }
-                    try {
-                        context.startActivity(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "Nenhum navegador disponível", Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onClick = { openExternalUriSafely(context, url) },
                 modifier = Modifier.testTag("repository_browser_button")
             ) {
                 Text("Abrir no navegador")
@@ -552,14 +537,9 @@ private fun DetailError(
     enabled: Boolean,
     onRetry: () -> Unit
 ) {
-    val retryDetail = retryAtEpochMillis?.let { deadline ->
-        val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-            .format(Date(deadline))
-        "Tente novamente após $safeTime."
-    }
-    AccessibleErrorBanner(
+    GitHubErrorBanner(
         message = error.userMessage,
-        detail = retryDetail,
+        retryAtEpochMillis = retryAtEpochMillis,
         retryEnabled = enabled,
         onRetry = onRetry
     )

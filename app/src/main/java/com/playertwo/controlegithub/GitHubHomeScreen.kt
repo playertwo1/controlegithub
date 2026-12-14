@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,7 +67,6 @@ internal fun GitHubHomeScreen(
     cacheStore: GitHubCacheStore? = null,
     providedSummary: DailySummary? = null
 ) {
-    val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val markdownNavigator = LocalGitHubMarkdownNavigator.current
@@ -81,6 +79,7 @@ internal fun GitHubHomeScreen(
     var profile by remember(session.accessToken) { mutableStateOf<GitHubAccountProfile?>(null) }
     var loading by remember(session.accessToken) { mutableStateOf(false) }
     var error by remember(session.accessToken) { mutableStateOf<String?>(null) }
+    var errorRetryAt by remember(session.accessToken) { mutableStateOf<Long?>(null) }
     var unauthorized by remember(session.accessToken) { mutableStateOf(false) }
     val sessionExpiryReported = remember(session.accessToken) { AtomicBoolean(false) }
     var summary by remember(session.accessToken, providedSummary) { mutableStateOf(providedSummary) }
@@ -104,6 +103,7 @@ internal fun GitHubHomeScreen(
         if (sessionRestoring || unauthorized) return@LaunchedEffect
         loading = true
         error = null
+        errorRetryAt = null
         profile = null
         try {
             when (val response = withContext(Dispatchers.IO) {
@@ -117,11 +117,13 @@ internal fun GitHubHomeScreen(
                         notifySessionExpiredOnce()
                     } else {
                         error = response.error.userMessage
+                        errorRetryAt = response.retryAtEpochMillis
                     }
                 }
             }
         } catch (_: Exception) {
             error = "A resposta do perfil do GitHub é inválida. Tente novamente."
+            errorRetryAt = null
         } finally {
             loading = false
         }
@@ -199,7 +201,7 @@ internal fun GitHubHomeScreen(
                     Text("PERFIL DO GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                     Text(loadedProfile.displayName ?: "@${loadedProfile.login}", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("@${loadedProfile.login}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { uriHandler.openUri(loadedProfile.profileUrl) }, contentPadding = PaddingValues(0.dp)) {
+                    TextButton(onClick = { openExternalUriSafely(context, loadedProfile.profileUrl) }, contentPadding = PaddingValues(0.dp)) {
                         Text("Abrir perfil no GitHub")
                     }
                     Text("Origem: Perfil do GitHub", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -222,19 +224,20 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
-                onRetry = if (error == null) {
-                    { summaryRefreshVersion++ }
-                } else {
-                    null
-                },
+                onRetry = { summaryRefreshVersion++ },
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
         if (loading && profile != null) Text("Atualizando perfil…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { refreshVersion++ }, enabled = !loading) { Text("Tentar novamente") }
+        error?.let { message ->
+            GitHubErrorBanner(
+                message = message,
+                retryAtEpochMillis = errorRetryAt,
+                retryEnabled = !loading,
+                retryButtonTag = "home_profile_retry_button",
+                onRetry = { refreshVersion++ }
+            )
         }
 
         Surface(

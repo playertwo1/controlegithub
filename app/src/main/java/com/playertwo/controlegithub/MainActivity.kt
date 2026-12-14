@@ -780,7 +780,7 @@ internal fun Welcome(
 
 @Composable
 private fun LogoutConfirmation(storageError: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sair do GitHub?") },
@@ -788,7 +788,7 @@ private fun LogoutConfirmation(storageError: Boolean, onDismiss: () -> Unit, onC
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Isso remove a sessão e os dados privados deste dispositivo. A autorização do aplicativo continuará ativa no GitHub até ser revogada nas configurações da conta.")
                 TextButton(onClick = {
-                    uriHandler.openUri("https://github.com/settings/connections/applications/${BuildConfig.GITHUB_OAUTH_CLIENT_ID}")
+                    openExternalUriSafely(context, "https://github.com/settings/connections/applications/${BuildConfig.GITHUB_OAUTH_CLIENT_ID}")
                 }) { Text("Abrir autorizações do GitHub") }
                 if (storageError) Text("O armazenamento seguro informou uma falha na operação anterior.", color = MaterialTheme.colorScheme.error)
             }
