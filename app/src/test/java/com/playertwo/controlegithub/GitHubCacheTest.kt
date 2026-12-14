@@ -74,4 +74,51 @@ class GitHubCacheTest {
         assertEquals(1000L, item.createdAtMillis)
         assertEquals(2000L, item.expiresAtMillis)
     }
+
+    @Test
+    fun schemaVersionIsThreeWithCompositeIndexes() {
+        assertEquals(3, SQLiteGitHubCacheStore.DATABASE_VERSION)
+        assertTrue(SQLiteGitHubCacheStore.CREATE_IDX_ACCOUNT_EXPIRES_SQL.contains("(account_login, expires_at)"))
+        assertTrue(SQLiteGitHubCacheStore.CREATE_IDX_ACCOUNT_CREATED_SQL.contains("(account_login, created_at)"))
+    }
+
+    @Test
+    fun defaultPutBatchDelegatesAndFiltersNonCacheableEntries() {
+        val writtenKeys = mutableListOf<String>()
+        val store = object : GitHubCacheStore {
+            override fun get(accountLogin: String, resourceKey: String): CachedResponse? = null
+            override fun put(
+                accountLogin: String,
+                resourceKey: String,
+                payload: String,
+                statusCode: Int,
+                ttlMillis: Long,
+                etag: String?
+            ): Boolean {
+                if (!isCacheableResource(resourceKey, payload)) return false
+                writtenKeys += resourceKey
+                return true
+            }
+            override fun updateTimestamp(
+                accountLogin: String,
+                resourceKey: String,
+                revalidatedAtMillis: Long,
+                ttlMillis: Long,
+                etag: String?
+            ): Boolean = false
+            override fun clear(accountLogin: String): Boolean = true
+            override fun clearAll(): Boolean = true
+        }
+
+        val count = store.putBatch(
+            listOf(
+                CachePutEntry("octocat", "/notifications", "[]", etag = "\"e1\""),
+                CachePutEntry("octocat", "/oauth/token", """{"access_token":"secret"}"""),
+                CachePutEntry("octocat", "/issues", "[]", etag = "\"e2\"")
+            )
+        )
+
+        assertEquals(2, count)
+        assertEquals(listOf("/notifications", "/issues"), writtenKeys)
+    }
 }

@@ -82,18 +82,21 @@ class GitHubHomeScreenTest {
 
             compose.onNodeWithText("Início").performClick()
             compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle { assertEquals(3, api.requests.size) }
+            compose.onNodeWithContentDescription("Atualizar perfil").performClick()
+            compose.waitUntil(10_000) {
                 api.requests.size == 4 &&
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription("Atualizar perfil").performClick()
-            compose.waitUntil(10_000) {
-                api.requests.size == 5 &&
-                    compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
-            }
             assertEquals(
-                listOf("GET /user HTTP/1.1", "GET /issues?filter=assigned&state=open&pulls=false&per_page=50 HTTP/1.1",
-                    "GET /notifications?all=true&per_page=50 HTTP/1.1") +
-                    List(2) { "GET /user HTTP/1.1" },
+                listOf(
+                    "GET /user HTTP/1.1",
+                    "GET /issues?filter=assigned&state=open&pulls=false&per_page=50 HTTP/1.1",
+                    "GET /notifications?all=true&per_page=50 HTTP/1.1",
+                    "GET /user HTTP/1.1"
+                ),
                 api.requests
             )
             if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
@@ -101,7 +104,7 @@ class GitHubHomeScreenTest {
             }
             compose.onNodeWithText("Seus repositórios").performScrollTo().performClick()
             compose.waitUntil(10_000) {
-                api.requests.size == 6 &&
+                api.requests.size == 5 &&
                     compose.onAllNodesWithText("Nenhum repositório acessível").fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue(api.requests.last().startsWith("GET /user/repos?"))

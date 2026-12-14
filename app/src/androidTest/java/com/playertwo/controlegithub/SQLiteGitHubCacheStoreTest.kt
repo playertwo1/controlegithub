@@ -149,4 +149,75 @@ class SQLiteGitHubCacheStoreTest {
         assertEquals(1_005_000L + GitHubCacheStore.DEFAULT_TTL_MILLIS, retrieved?.expiresAtMillis)
         assertEquals("[1]", retrieved?.payload)
     }
+
+    @Test
+    fun putBatch_storesCacheableEntriesAndRejectsSensitiveEntries() {
+        val entries = listOf(
+            CachePutEntry("alice", "/notifications?all=true&per_page=50", "[]", etag = "\"n1\""),
+            CachePutEntry("alice", "/issues?filter=all&state=all&pulls=false&per_page=50", "[]", etag = "\"i1\""),
+            CachePutEntry("alice", "/repos/alice/r1/actions/runs?per_page=20", """{"workflow_runs":[]}""", etag = "\"r1\""),
+            CachePutEntry("alice", "/oauth/token", """{"access_token":"secret"}""")
+        )
+
+        val written = store.putBatch(entries)
+        assertEquals(3, written)
+        assertEquals("\"n1\"", store.get("alice", "/notifications?all=true&per_page=50")?.etag)
+        assertEquals("\"i1\"", store.get("alice", "/issues?filter=all&state=all&pulls=false&per_page=50")?.etag)
+        assertEquals("\"r1\"", store.get("alice", "/repos/alice/r1/actions/runs?per_page=20")?.etag)
+        assertNull(store.get("alice", "/oauth/token"))
+    }
+
+    @Test
+    fun upgradeFromVersion2ToVersion3_createsCompositeIndexesAndPreservesData() {
+        val upgradeDbName = "test_controlegithub_cache_v2_upgrade.db"
+        context.deleteDatabase(upgradeDbName)
+        try {
+            val v2Helper = object : android.database.sqlite.SQLiteOpenHelper(context, upgradeDbName, null, 2) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS response_cache (
+                            account_login TEXT NOT NULL,
+                            resource_key TEXT NOT NULL,
+                            payload TEXT NOT NULL,
+                            status_code INTEGER NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            expires_at INTEGER NOT NULL,
+                            etag TEXT,
+                            PRIMARY KEY (account_login, resource_key)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_cache_account ON response_cache (account_login)")
+                    db.execSQL(
+                        "INSERT INTO response_cache VALUES ('alice', '/user', '{\"login\":\"alice\"}', 200, 1000000, 2000000, '\"v2\"')"
+                    )
+                }
+
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            v2Helper.writableDatabase.close()
+            v2Helper.close()
+
+            val upgradedStore = SQLiteGitHubCacheStore(context, dbName = upgradeDbName, nowMillis = { 1_500_000L })
+            try {
+                val preserved = upgradedStore.get("alice", "/user")
+                assertNotNull(preserved)
+                assertEquals("\"v2\"", preserved?.etag)
+
+                val indexes = mutableSetOf<String>()
+                upgradedStore.readableDatabase.rawQuery("PRAGMA index_list('response_cache')", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        indexes.add(cursor.getString(1))
+                    }
+                }
+                assertTrue(indexes.contains(SQLiteGitHubCacheStore.IDX_ACCOUNT_EXPIRES))
+                assertTrue(indexes.contains(SQLiteGitHubCacheStore.IDX_ACCOUNT_CREATED))
+            } finally {
+                upgradedStore.close()
+            }
+        } finally {
+            context.deleteDatabase(upgradeDbName)
+        }
+    }
 }
