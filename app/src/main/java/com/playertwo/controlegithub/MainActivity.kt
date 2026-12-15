@@ -704,31 +704,11 @@ internal fun ControleApp(
                                             items(DemoData.repositories.take(2)) { repo -> RepoCard(repo) { selectedName = repo.name } }
                                         }
 
-                                        1 -> {
-                                            Unit
-                                        }
-
-                                        2 -> {
-                                            if (session != null) {
-                                                item { NotIntegratedScreen("Seu trabalho", "Issues e pull requests") }
-                                            } else {
-                                                item { Section("Issues e pull requests") }
-                                                item { WorkCard("ISSUE #18", "Preparar primeira versão Android", "controlegithub · planejamento") }
-                                                item { WorkCard("PR #12", "Adicionar tema e navegação", "controlegithub · em revisão") }
-                                                item { WorkCard("ISSUE #7", "Documentar padrões de projeto", "ideias_standard · documentação") }
-                                                item { Text("Triagem e ações no GitHub estarão disponíveis após a integração da conta.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                            }
-                                        }
-
                                         3 -> {
-                                            if (session != null) {
-                                                item { NotIntegratedScreen("Avisos", "Notificações do GitHub") }
-                                            } else {
-                                                item { Section("Caixa de entrada") }
-                                                item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
-                                                item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
-                                                item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                            }
+                                            item { Section("Caixa de entrada") }
+                                            item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
+                                            item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
+                                            item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                         }
                                     }
                                 }

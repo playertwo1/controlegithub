@@ -154,16 +154,7 @@ internal fun parseGitHubIssueDetail(
             else -> throw IOException("Issue inválida")
         }
     val url = item.requiredIssueDetailString("html_url")
-    val uri =
-        try {
-            java.net.URI(url)
-        } catch (_: Exception) {
-            throw IOException("Issue inválida")
-        }
-    val expectedPath = "/${expected.repository}/issues/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", true) || uri.port != -1 ||
-        uri.userInfo != null || uri.query != null || uri.fragment != null || !uri.path.equals(expectedPath, true)
-    ) {
+    if (parseTrustedGitHubHttpsUri(url, "github.com", "/${expected.repository}/issues/$number") == null) {
         throw IOException("Issue inválida")
     }
 

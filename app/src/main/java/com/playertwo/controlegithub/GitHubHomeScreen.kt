@@ -726,19 +726,3 @@ private fun AccountMetric(
         }
     }
 }
-
-@Composable
-internal fun NotIntegratedScreen(
-    title: String,
-    feature: String,
-) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Ainda não integrado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        Text("$feature aparecerá aqui quando essa integração estiver disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}

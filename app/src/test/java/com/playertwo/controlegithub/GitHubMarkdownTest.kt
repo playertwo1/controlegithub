@@ -48,27 +48,6 @@ class GitHubMarkdownTest {
         assertNull(parseGitHubMarkdown(manyBlocks))
     }
 
-    @Test fun markdownRouteReusesExistingDestinationInsteadOfGrowingCycles() {
-        val first = GitHubMarkdownDestination.Repository("acme", "mobile")
-        val second = GitHubMarkdownDestination.Repository("acme", "docs")
-        val third = GitHubMarkdownDestination.Issue("acme", "mobile", 7)
-        val stack = listOf(first, second, third)
-
-        assertEquals(listOf(first, second), appendMarkdownRoute(stack, second))
-        assertEquals(stack, appendMarkdownRoute(stack, third))
-    }
-
-    @Test fun markdownRouteDepthIsBounded() {
-        val stack =
-            (0 until MAX_GITHUB_MARKDOWN_ROUTE_DEPTH).map { index ->
-                GitHubMarkdownDestination.Repository("acme", "repo-$index")
-            }
-        val next = GitHubMarkdownDestination.Repository("acme", "one-too-many")
-
-        assertEquals(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH, stack.size)
-        assertNull(appendMarkdownRoute(stack, next))
-    }
-
     @Test fun recognizedGithubUrlsMapOnlyToUnambiguousInAppRoutes() {
         assertEquals(
             GitHubMarkdownLinkTarget.InApp(GitHubMarkdownDestination.Repository("acme", "mobile")),

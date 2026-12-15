@@ -130,23 +130,45 @@ internal fun GitHubRepositoryWorkScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var issues by remember(issuesPager) { mutableStateOf(emptyList<GitHubIssue>()) }
-    var issuesHasNext by remember(issuesPager) { mutableStateOf(false) }
-    var issuesLoaded by remember(issuesPager) { mutableStateOf(false) }
-    var issuesLoading by remember(issuesPager) { mutableStateOf(false) }
-    var issuesOfflineCache by remember(issuesPager) { mutableStateOf(false) }
-    var issuesCachedAtMillis by remember(issuesPager) { mutableStateOf<Long?>(null) }
-    var issuesError by remember(issuesPager) { mutableStateOf<String?>(null) }
-    var issuesRetryAt by remember(issuesPager) { mutableStateOf<Long?>(null) }
+    val issuesState =
+        rememberPagedListState(
+            pager = issuesPager,
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubRepositoryIssuePager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    hooks = PagedListHooks(onUnauthorized = { onSessionExpired(session) }),
+                ),
+        )
+    val issues = issuesState.items
+    val issuesHasNext = issuesState.hasNext
+    val issuesLoaded = issuesState.loaded
+    val issuesLoading = issuesState.loading
+    val issuesOfflineCache = issuesState.isOfflineCache
+    val issuesCachedAtMillis = issuesState.cachedAtMillis
+    val issuesError = issuesState.errorMessage
+    val issuesRetryAt = issuesState.retryAt
 
-    var pullRequests by remember(pullsPager) { mutableStateOf(emptyList<GitHubPullRequest>()) }
-    var pullsHasNext by remember(pullsPager) { mutableStateOf(false) }
-    var pullsLoaded by remember(pullsPager) { mutableStateOf(false) }
-    var pullsLoading by remember(pullsPager) { mutableStateOf(false) }
-    var pullsOfflineCache by remember(pullsPager) { mutableStateOf(false) }
-    var pullsCachedAtMillis by remember(pullsPager) { mutableStateOf<Long?>(null) }
-    var pullsError by remember(pullsPager) { mutableStateOf<String?>(null) }
-    var pullsRetryAt by remember(pullsPager) { mutableStateOf<Long?>(null) }
+    val pullsState =
+        rememberPagedListState(
+            pager = pullsPager,
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubRepositoryPullRequestPager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    hooks = PagedListHooks(onUnauthorized = { onSessionExpired(session) }),
+                ),
+        )
+    val pullRequests = pullsState.items
+    val pullsHasNext = pullsState.hasNext
+    val pullsLoaded = pullsState.loaded
+    val pullsLoading = pullsState.loading
+    val pullsOfflineCache = pullsState.isOfflineCache
+    val pullsCachedAtMillis = pullsState.cachedAtMillis
+    val pullsError = pullsState.errorMessage
+    val pullsRetryAt = pullsState.retryAt
 
     val appNavigator = LocalAppNavigator.current
     var selectedIssue by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
@@ -162,100 +184,11 @@ internal fun GitHubRepositoryWorkScreen(
         mutableStateOf<GitHubIssue?>(null)
     }
 
-    suspend fun loadNextIssuesPage() {
-        if (issuesLoading || (issuesLoaded && !issuesHasNext && issuesError == null)) return
-        issuesLoading = true
-        issuesError = null
-        issuesRetryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { issuesPager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        issues = result.items
-                        issuesHasNext = result.hasNext
-                        issuesLoaded = true
-                        issuesOfflineCache = result.isOfflineCache
-                        issuesCachedAtMillis = result.cachedAtMillis
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        issuesRetryAt = result.retryAtEpochMillis
-                        issuesError = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        issuesError = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                            onSessionExpired(session)
-                        }
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { issuesLoading = false }
-        }
-    }
-
-    suspend fun loadNextPullsPage() {
-        if (pullsLoading || (pullsLoaded && !pullsHasNext && pullsError == null)) return
-        pullsLoading = true
-        pullsError = null
-        pullsRetryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { pullsPager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        pullRequests = result.items
-                        pullsHasNext = result.hasNext
-                        pullsLoaded = true
-                        pullsOfflineCache = result.isOfflineCache
-                        pullsCachedAtMillis = result.cachedAtMillis
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        if (result.items.isNotEmpty() || pullRequests.isEmpty()) {
-                            pullRequests = result.items
-                        }
-                        pullsRetryAt = result.retryAtEpochMillis
-                        pullsError = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        if (result.items.isNotEmpty() || pullRequests.isEmpty()) {
-                            pullRequests = result.items
-                        }
-                        pullsError = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                            onSessionExpired(session)
-                        }
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { pullsLoading = false }
-        }
-    }
-
     LaunchedEffect(selectedTab, issuesPager, pullsPager) {
         when (selectedTab) {
-            RepositoryWorkTab.ISSUES -> if (!issuesLoaded) loadNextIssuesPage()
-            RepositoryWorkTab.PULL_REQUESTS -> if (!pullsLoaded) loadNextPullsPage()
+            RepositoryWorkTab.ISSUES -> if (!issuesLoaded) issuesState.loadNext()
+            RepositoryWorkTab.PULL_REQUESTS -> if (!pullsLoaded) pullsState.loadNext()
         }
-    }
-
-    DisposableEffect(issuesPager) {
-        onDispose { issuesPager.cancel() }
-    }
-    DisposableEffect(pullsPager) {
-        onDispose { pullsPager.cancel() }
     }
 
     if (createIssueOpen) {
@@ -278,7 +211,6 @@ internal fun GitHubRepositoryWorkScreen(
         )
         return
     }
-
     val currentIssue = if (appNavigator == null) selectedIssue else null
     if (currentIssue != null) {
         GitHubIssueDetailScreen(
@@ -470,8 +402,8 @@ internal fun GitHubRepositoryWorkScreen(
                     onRetry = {
                         scope.launch {
                             when (selectedTab) {
-                                RepositoryWorkTab.ISSUES -> loadNextIssuesPage()
-                                RepositoryWorkTab.PULL_REQUESTS -> loadNextPullsPage()
+                                RepositoryWorkTab.ISSUES -> issuesState.loadNext()
+                                RepositoryWorkTab.PULL_REQUESTS -> pullsState.loadNext()
                             }
                         }
                     },
@@ -526,7 +458,7 @@ internal fun GitHubRepositoryWorkScreen(
                 if (issuesHasNext && issuesError == null) {
                     item(key = "repo-issues-more") {
                         TextButton(
-                            onClick = { scope.launch { loadNextIssuesPage() } },
+                            onClick = { scope.launch { issuesState.loadNext() } },
                             enabled = !issuesLoading,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -586,7 +518,7 @@ internal fun GitHubRepositoryWorkScreen(
                 if (pullsHasNext && pullsError == null) {
                     item(key = "repo-pulls-more") {
                         TextButton(
-                            onClick = { scope.launch { loadNextPullsPage() } },
+                            onClick = { scope.launch { pullsState.loadNext() } },
                             enabled = !pullsLoading,
                             modifier = Modifier.fillMaxWidth(),
                         ) {

@@ -118,14 +118,27 @@ internal fun GitHubIssuesScreen(
             }
         }
     val scope = rememberCoroutineScope()
-    var issues by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf(emptyList<GitHubIssue>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var isOfflineCache by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf(false) }
-    var cachedAtMillis by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf<Long?>(null) }
-    var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
+    val issuesState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = listOf(client, session?.user?.login, selectedScope, selectedState),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubIssuePager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    preserveItemsAcrossPagerReset = true,
+                    hooks = PagedListHooks(onUnauthorized = { session?.let(onSessionExpired) }),
+                ),
+        )
+    val issues = issuesState.items
+    val hasNext = issuesState.hasNext
+    val loaded = issuesState.loaded
+    val loading = issuesState.loading
+    val isOfflineCache = issuesState.isOfflineCache
+    val cachedAtMillis = issuesState.cachedAtMillis
+    val errorMessage = issuesState.errorMessage
+    val retryAt = issuesState.retryAt
     var openedIssue by rememberSaveable(stateSaver = GitHubIssueSaver) { mutableStateOf<GitHubIssue?>(null) }
     var openedIssueAccountLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
     LaunchedEffect(session?.user?.login, sessionRestoring) {
@@ -151,53 +164,8 @@ internal fun GitHubIssuesScreen(
         }
     }
 
-    suspend fun loadNextPage() {
-        val activePager = pager ?: return
-        if (loading || (loaded && !hasNext && errorMessage == null)) return
-        loading = true
-        errorMessage = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { activePager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        issues = result.items
-                        hasNext = result.hasNext
-                        loaded = true
-                        isOfflineCache = result.isOfflineCache
-                        cachedAtMillis = result.cachedAtMillis
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        retryAt = result.retryAtEpochMillis
-                        errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        errorMessage = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && session != null) {
-                            onSessionExpired(session)
-                        }
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
-
     LaunchedEffect(pager, sessionRestoring) {
-        if (pager != null && !sessionRestoring) loadNextPage()
-    }
-    DisposableEffect(pager) {
-        onDispose { pager?.cancel() }
+        if (pager != null && !sessionRestoring) issuesState.loadNext()
     }
 
     if (movingIssue != null && session != null) {
@@ -300,8 +268,8 @@ internal fun GitHubIssuesScreen(
             onScopeChange = { selectedScope = it },
             onStateChange = { selectedState = it },
             onRefresh = { refreshVersion++ },
-            onRetry = { scope.launch { loadNextPage() } },
-            onLoadMore = { scope.launch { loadNextPage() } },
+            onRetry = { scope.launch { issuesState.loadNext() } },
+            onLoadMore = { scope.launch { issuesState.loadNext() } },
             onAppearance = onAppearance,
             onShowPullRequests = onShowPullRequests,
             onSwitchToList = { viewMode = WorkIssueViewMode.LIST },
@@ -422,7 +390,7 @@ internal fun GitHubIssuesScreen(
                                 message = errorMessage!!,
                                 retryAtEpochMillis = retryAt,
                                 retryEnabled = !loading,
-                                onRetry = { scope.launch { loadNextPage() } },
+                                onRetry = { scope.launch { issuesState.loadNext() } },
                             )
                         } else {
                             Spacer(Modifier.height(0.dp))
@@ -439,7 +407,7 @@ internal fun GitHubIssuesScreen(
                     item(key = "issues-more") {
                         if (hasNext && errorMessage == null) {
                             TextButton(
-                                onClick = { scope.launch { loadNextPage() } },
+                                onClick = { scope.launch { issuesState.loadNext() } },
                                 enabled = !loading,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {

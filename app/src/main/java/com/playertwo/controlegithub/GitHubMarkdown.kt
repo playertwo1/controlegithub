@@ -148,17 +148,6 @@ internal sealed interface GitHubMarkdownDestination {
     ) : GitHubMarkdownDestination
 }
 
-/** Reuses an existing destination or appends one until the bounded route depth is reached. */
-internal fun appendMarkdownRoute(
-    stack: List<GitHubMarkdownDestination>,
-    destination: GitHubMarkdownDestination,
-): List<GitHubMarkdownDestination>? {
-    val existingIndex = stack.indexOf(destination)
-    if (existingIndex >= 0) return stack.take(existingIndex + 1)
-    if (stack.size >= MAX_GITHUB_MARKDOWN_ROUTE_DEPTH) return null
-    return stack + destination
-}
-
 internal sealed interface GitHubMarkdownLinkTarget {
     data class InApp(
         val destination: GitHubMarkdownDestination,

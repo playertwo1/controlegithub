@@ -290,17 +290,7 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
             else -> throw IOException("Pull request inválido")
         }
     val htmlUrl = requiredNonBlankString("html_url")
-    val uri =
-        try {
-            URI(htmlUrl)
-        } catch (_: Exception) {
-            throw IOException("Pull request inválido")
-        }
-    val expectedPath = "/$repository/pull/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null ||
-        !uri.path.equals(expectedPath, ignoreCase = true)
-    ) {
+    if (parseTrustedGitHubHttpsUri(htmlUrl, "github.com", "/$repository/pull/$number") == null) {
         throw IOException("Pull request inválido")
     }
 
