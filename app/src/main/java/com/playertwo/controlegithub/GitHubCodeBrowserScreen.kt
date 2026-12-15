@@ -58,7 +58,8 @@ internal fun GitHubCodeBrowserScreen(
     defaultBranch: String?,
     isOffline: Boolean = false,
     onBack: () -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
+    isActive: Boolean = true
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
@@ -84,7 +85,7 @@ internal fun GitHubCodeBrowserScreen(
         }
     }
 
-    BackHandler {
+    BackHandler(enabled = isActive) {
         if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
     }
     LaunchedEffect(owner, name, accessToken, isOffline) {

@@ -247,7 +247,23 @@ internal fun GitHubIssuesScreen(
         )
     }
 
-    val visibleIssue = openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
+    val appNavigator = LocalAppNavigator.current
+    val openIssueDetail: (GitHubIssue) -> Unit = { issue ->
+        if (appNavigator != null && session != null) {
+            appNavigator.push(
+                AppRoute.IssueDetail(
+                    issue = issue,
+                    isOffline = isOfflineCache || session.isOffline
+                )
+            )
+        } else {
+            openedIssue = issue
+        }
+    }
+
+    val visibleIssue = if (appNavigator == null) {
+        openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
+    } else null
     if (visibleIssue != null && session != null) {
         GitHubIssueDetailScreen(
             modifier = modifier,
@@ -281,7 +297,7 @@ internal fun GitHubIssuesScreen(
             onAppearance = onAppearance,
             onShowPullRequests = onShowPullRequests,
             onSwitchToList = { viewMode = WorkIssueViewMode.LIST },
-            onOpenIssue = { issue -> openedIssue = issue },
+            onOpenIssue = openIssueDetail,
             onMoveIssue = { issue -> movingIssue = issue }
         )
     } else LazyColumn(
@@ -398,7 +414,7 @@ internal fun GitHubIssuesScreen(
                         Text("Nenhuma issue encontrada com estes filtros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Spacer(Modifier.height(0.dp))
                 }
-                items(issues, key = GitHubIssue::identity) { issue -> GitHubIssueCard(issue) { openedIssue = issue } }
+                items(issues, key = GitHubIssue::identity) { issue -> GitHubIssueCard(issue) { openIssueDetail(issue) } }
                 item(key = "issues-more") {
                     if (hasNext && errorMessage == null) {
                         TextButton(

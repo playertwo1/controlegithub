@@ -416,8 +416,24 @@ internal fun GitHubRepositoriesScreen(
         onDispose { globalPager?.cancel() }
     }
 
+    val appNavigator = LocalAppNavigator.current
+    val openRepositoryDetail: (GitHubRepository) -> Unit = { repository ->
+        if (appNavigator != null && session != null) {
+            appNavigator.push(
+                AppRoute.RepositoryDetail(
+                    repository = repository,
+                    isOffline = isOfflineCache || session.isOffline
+                )
+            )
+        } else {
+            selectedRepository = repository
+        }
+    }
+
     // O efeito acima só limpa depois da composição; isto impede um quadro com a seleção de outra conta.
-    val openRepository = selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    val openRepository = if (appNavigator == null) {
+        selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    } else null
     if (openRepository != null && session != null) {
         GitHubRepositoryDetailScreen(
             modifier = modifier,
@@ -651,7 +667,7 @@ internal fun GitHubRepositoriesScreen(
                         isFavorite = repository.id in favoriteIds.orEmpty(),
                         favoriteEnabled = favoriteIds != null && !favoritesSaving,
                         onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                        onClick = { selectedRepository = repository },
+                        onClick = { openRepositoryDetail(repository) },
                         columns = gridColumns,
                         showOwnerInCompact = true
                     )
@@ -685,9 +701,10 @@ internal fun GitHubRepositoriesScreen(
                             if (accountLogin != null) confirmClearRecentHistory = true
                         },
                         onSelectEntry = { entry ->
-                            selectedRepository = repositories.firstOrNull {
+                            val target = repositories.firstOrNull {
                                 it.fullName.equals(entry.fullName, ignoreCase = true)
                             } ?: entry.toGitHubRepository()
+                            openRepositoryDetail(target)
                         },
                         modifier = Modifier.testTag("recent_repositories_section")
                     )
@@ -905,7 +922,7 @@ internal fun GitHubRepositoriesScreen(
                     isFavorite = repository.id in favoriteIds.orEmpty(),
                     favoriteEnabled = favoriteIds != null && !favoritesSaving,
                     onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                    onClick = { selectedRepository = repository },
+                    onClick = { openRepositoryDetail(repository) },
                     columns = gridColumns,
                     highlightPoorHealth = true
                 )

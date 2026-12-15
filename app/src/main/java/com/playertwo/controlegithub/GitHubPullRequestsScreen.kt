@@ -156,7 +156,10 @@ internal fun GitHubPullRequestsScreen(
     }
     DisposableEffect(pager) { onDispose { pager?.cancel() } }
 
-    val selected = selectedPullRequest.takeIf { selectedPullRequestAccountLogin == session?.user?.login }
+    val appNavigator = LocalAppNavigator.current
+    val selected = if (appNavigator == null) {
+        selectedPullRequest.takeIf { selectedPullRequestAccountLogin == session?.user?.login }
+    } else null
     if (selected != null && session != null) {
         GitHubPullRequestDetailScreen(
             modifier = modifier,
@@ -280,7 +283,18 @@ internal fun GitHubPullRequestsScreen(
                     }
                 }
                 items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
-                    PullRequestCard(pullRequest) { selectedPullRequest = pullRequest }
+                    PullRequestCard(pullRequest) {
+                        if (appNavigator != null && session != null) {
+                            appNavigator.push(
+                                AppRoute.PullRequestDetail(
+                                    pullRequest = pullRequest,
+                                    isOffline = session.isOffline
+                                )
+                            )
+                        } else {
+                            selectedPullRequest = pullRequest
+                        }
+                    }
                 }
                 item(key = "pull-requests-more") {
                     if (hasNext && errorMessage == null) {

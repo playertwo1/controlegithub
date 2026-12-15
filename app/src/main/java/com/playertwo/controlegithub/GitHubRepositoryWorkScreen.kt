@@ -139,6 +139,7 @@ internal fun GitHubRepositoryWorkScreen(
     var pullsError by remember(pullsPager) { mutableStateOf<String?>(null) }
     var pullsRetryAt by remember(pullsPager) { mutableStateOf<Long?>(null) }
 
+    val appNavigator = LocalAppNavigator.current
     var selectedIssue by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
         mutableStateOf<GitHubIssue?>(null)
     }
@@ -238,7 +239,7 @@ internal fun GitHubRepositoryWorkScreen(
         onDispose { pullsPager.cancel() }
     }
 
-    val currentIssue = selectedIssue
+    val currentIssue = if (appNavigator == null) selectedIssue else null
     if (currentIssue != null) {
         GitHubIssueDetailScreen(
             modifier = modifier,
@@ -254,7 +255,7 @@ internal fun GitHubRepositoryWorkScreen(
         return
     }
 
-    val currentPullRequest = selectedPullRequest
+    val currentPullRequest = if (appNavigator == null) selectedPullRequest else null
     if (currentPullRequest != null) {
         GitHubPullRequestDetailScreen(
             modifier = modifier,
@@ -421,7 +422,21 @@ internal fun GitHubRepositoryWorkScreen(
                     }
                 }
                 items(issues, key = GitHubIssue::identity) { issue ->
-                    RepositoryIssueCard(issue = issue, onClick = { selectedIssue = issue })
+                    RepositoryIssueCard(
+                        issue = issue,
+                        onClick = {
+                            if (appNavigator != null) {
+                                appNavigator.push(
+                                    AppRoute.IssueDetail(
+                                        issue = issue,
+                                        isOffline = isOffline || issuesOfflineCache
+                                    )
+                                )
+                            } else {
+                                selectedIssue = issue
+                            }
+                        }
+                    )
                 }
                 if (issuesHasNext && issuesError == null) {
                     item(key = "repo-issues-more") {
@@ -468,7 +483,18 @@ internal fun GitHubRepositoryWorkScreen(
                 items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
                     RepositoryPullRequestCard(
                         pullRequest = pullRequest,
-                        onClick = { selectedPullRequest = pullRequest }
+                        onClick = {
+                            if (appNavigator != null) {
+                                appNavigator.push(
+                                    AppRoute.PullRequestDetail(
+                                        pullRequest = pullRequest,
+                                        isOffline = isOffline || pullsOfflineCache
+                                    )
+                                )
+                            } else {
+                                selectedPullRequest = pullRequest
+                            }
+                        }
                     )
                 }
                 if (pullsHasNext && pullsError == null) {
