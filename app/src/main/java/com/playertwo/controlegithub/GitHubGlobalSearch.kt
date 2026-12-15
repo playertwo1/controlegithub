@@ -8,30 +8,35 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 
-internal enum class GitHubTrendingPeriod(val label: String) {
+internal enum class GitHubTrendingPeriod(
+    val label: String,
+) {
     DAY("Hoje"),
     WEEK("Esta semana"),
-    MONTH("Este mês");
+    MONTH("Este mês"),
+    ;
 
-    fun since(today: LocalDate): LocalDate = when (this) {
-        DAY -> today
-        WEEK -> today.minusWeeks(1)
-        MONTH -> today.minusMonths(1)
-    }
+    fun since(today: LocalDate): LocalDate =
+        when (this) {
+            DAY -> today
+            WEEK -> today.minusWeeks(1)
+            MONTH -> today.minusMonths(1)
+        }
 }
 
 internal fun githubTrendingRepositoryQuery(
     query: String,
     period: GitHubTrendingPeriod,
-    today: LocalDate = LocalDate.now()
-): String = listOf(query.trim(), "pushed:>=${period.since(today)}")
-    .filter(String::isNotBlank)
-    .joinToString(" ")
+    today: LocalDate = LocalDate.now(),
+): String =
+    listOf(query.trim(), "pushed:>=${period.since(today)}")
+        .filter(String::isNotBlank)
+        .joinToString(" ")
 
 internal fun githubGlobalRepositorySearchPath(
     query: String,
     page: Int = 1,
-    perPage: Int = 30
+    perPage: Int = 30,
 ): String {
     val trimmed = query.trim()
     require(trimmed.isNotEmpty()) { "O termo de busca não pode ser vazio." }
@@ -42,11 +47,12 @@ internal fun githubGlobalRepositorySearchPath(
 }
 
 internal fun parseGitHubRepositorySearch(jsonBody: String): List<GitHubRepository> {
-    val root = try {
-        JSONObject(jsonBody)
-    } catch (exception: JSONException) {
-        throw IOException("Resposta de repositórios inválida", exception)
-    }
+    val root =
+        try {
+            JSONObject(jsonBody)
+        } catch (exception: JSONException) {
+            throw IOException("Resposta de repositórios inválida", exception)
+        }
     if (root.has("items") && !root.isNull("items") && root.optJSONArray("items") == null) {
         throw IOException("Resposta de repositórios inválida")
     }
@@ -58,15 +64,16 @@ internal class GitHubGlobalRepositorySearchPager(
     private val client: GitHubHttpClient,
     private val accessToken: String,
     private val query: String,
-    private val perPage: Int = 30
+    private val perPage: Int = 30,
 ) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = githubGlobalRepositorySearchPath(query = query, page = 1, perPage = perPage),
-        accessToken = accessToken,
-        decode = ::parseGitHubRepositorySearch,
-        itemKey = { it.id.toString() }
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = githubGlobalRepositorySearchPath(query = query, page = 1, perPage = perPage),
+            accessToken = accessToken,
+            decode = ::parseGitHubRepositorySearch,
+            itemKey = { it.id.toString() },
+        )
 
     fun loadNext(): GitHubPageResult<GitHubRepository> = pager.loadNext()
 

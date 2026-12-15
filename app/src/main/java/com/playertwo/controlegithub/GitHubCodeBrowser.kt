@@ -1,5 +1,7 @@
 package com.playertwo.controlegithub
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.ByteBuffer
@@ -7,8 +9,6 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal const val MAX_CODE_FILE_BYTES = 1_048_576
 
@@ -18,52 +18,91 @@ internal enum class CodeEntryKind { DIR, FILE, OTHER }
 
 internal enum class CodeTokenKind { KEYWORD, STRING, COMMENT }
 
-internal data class CodeEntry(val name: String, val path: String, val kind: CodeEntryKind)
+internal data class CodeEntry(
+    val name: String,
+    val path: String,
+    val kind: CodeEntryKind,
+)
 
-internal data class CodeToken(val start: Int, val end: Int, val kind: CodeTokenKind)
+internal data class CodeToken(
+    val start: Int,
+    val end: Int,
+    val kind: CodeTokenKind,
+)
 
 internal sealed interface CodeFileBody {
-    data class Text(val text: String, val language: CodeLanguage) : CodeFileBody
-    data class Unavailable(val htmlUrl: String?) : CodeFileBody
+    data class Text(
+        val text: String,
+        val language: CodeLanguage,
+    ) : CodeFileBody
+
+    data class Unavailable(
+        val htmlUrl: String?,
+    ) : CodeFileBody
 }
 
 internal sealed interface CodeListing {
-    data class Directory(val entries: List<CodeEntry>) : CodeListing
-    data class File(val body: CodeFileBody) : CodeListing
+    data class Directory(
+        val entries: List<CodeEntry>,
+    ) : CodeListing
+
+    data class File(
+        val body: CodeFileBody,
+    ) : CodeListing
 }
 
 internal sealed interface CodeLoad {
-    data class Found(val listing: CodeListing) : CodeLoad
+    data class Found(
+        val listing: CodeListing,
+    ) : CodeLoad
+
     data object Unauthorized : CodeLoad
-    data class Failed(val message: String) : CodeLoad
+
+    data class Failed(
+        val message: String,
+    ) : CodeLoad
 }
 
 internal sealed interface RefLoad {
-    data class Found(val names: List<String>) : RefLoad
+    data class Found(
+        val names: List<String>,
+    ) : RefLoad
+
     data object Unauthorized : RefLoad
+
     data object Failed : RefLoad
 }
 
-internal fun codeLanguage(name: String): CodeLanguage = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-    "kt", "kts" -> CodeLanguage.KOTLIN
-    "java" -> CodeLanguage.JAVA
-    "js", "jsx", "mjs", "cjs", "ts", "tsx" -> CodeLanguage.JAVASCRIPT
-    "py" -> CodeLanguage.PYTHON
-    "json" -> CodeLanguage.JSON
-    "xml" -> CodeLanguage.XML
-    "yml", "yaml" -> CodeLanguage.YAML
-    "md", "markdown" -> CodeLanguage.MARKDOWN
-    else -> CodeLanguage.PLAIN
-}
+internal fun codeLanguage(name: String): CodeLanguage =
+    when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "kt", "kts" -> CodeLanguage.KOTLIN
+        "java" -> CodeLanguage.JAVA
+        "js", "jsx", "mjs", "cjs", "ts", "tsx" -> CodeLanguage.JAVASCRIPT
+        "py" -> CodeLanguage.PYTHON
+        "json" -> CodeLanguage.JSON
+        "xml" -> CodeLanguage.XML
+        "yml", "yaml" -> CodeLanguage.YAML
+        "md", "markdown" -> CodeLanguage.MARKDOWN
+        else -> CodeLanguage.PLAIN
+    }
 
-internal fun githubContentsPath(owner: String, name: String, path: String, ref: String): String {
+internal fun githubContentsPath(
+    owner: String,
+    name: String,
+    path: String,
+    ref: String,
+): String {
     val root = "/repos/${encodeSegment(owner)}/${encodeSegment(name)}/contents"
     val suffix = path.split('/').filter(String::isNotEmpty).joinToString("/") { encodeSegment(it) }
     val target = if (suffix.isEmpty()) root else "$root/$suffix"
     return "$target?ref=${encodeSegment(ref)}"
 }
 
-internal fun githubRefListPath(owner: String, name: String, kind: String): String {
+internal fun githubRefListPath(
+    owner: String,
+    name: String,
+    kind: String,
+): String {
     require(kind == "branches" || kind == "tags")
     return "/repos/${encodeSegment(owner)}/${encodeSegment(name)}/$kind?per_page=100"
 }
@@ -72,7 +111,12 @@ internal fun parseRefNames(json: String): List<String> {
     val array = JSONArray(json)
     return buildList {
         for (index in 0 until array.length()) {
-            val name = array.optJSONObject(index)?.optString("name")?.trim().orEmpty()
+            val name =
+                array
+                    .optJSONObject(index)
+                    ?.optString("name")
+                    ?.trim()
+                    .orEmpty()
             if (name.isNotEmpty() && none { it.equals(name, ignoreCase = true) }) add(name)
         }
     }
@@ -89,36 +133,51 @@ internal fun loadCodeListing(
     owner: String,
     name: String,
     path: String,
-    ref: String
-): CodeLoad = when (val result = client.get(githubContentsPath(owner, name, path, ref), accessToken).execute()) {
-    is GitHubHttpResult.Success -> if (result.statusCode == 200) {
-        runCatching { CodeLoad.Found(parseCodeListing(result.body)) }.getOrElse { CodeLoad.Failed("Resposta de código inválida.") }
-    } else {
-        CodeLoad.Failed("Não foi possível ler este caminho.")
+    ref: String,
+): CodeLoad =
+    when (val result = client.get(githubContentsPath(owner, name, path, ref), accessToken).execute()) {
+        is GitHubHttpResult.Success -> {
+            if (result.statusCode == 200) {
+                runCatching { CodeLoad.Found(parseCodeListing(result.body)) }.getOrElse { CodeLoad.Failed("Resposta de código inválida.") }
+            } else {
+                CodeLoad.Failed("Não foi possível ler este caminho.")
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                CodeLoad.Unauthorized
+            } else {
+                CodeLoad.Failed(result.error.userMessage)
+            }
+        }
     }
-    is GitHubHttpResult.Failure -> if (result.error == GitHubHttpError.UNAUTHORIZED) {
-        CodeLoad.Unauthorized
-    } else {
-        CodeLoad.Failed(result.error.userMessage)
-    }
-}
 
 internal fun loadRefNames(
     client: GitHubHttpClient,
     accessToken: String,
     owner: String,
     name: String,
-    kind: String
-): RefLoad = when (val result = client.get(githubRefListPath(owner, name, kind), accessToken).execute()) {
-    is GitHubHttpResult.Success -> if (result.statusCode == 200) {
-        runCatching { RefLoad.Found(parseRefNames(result.body)) }.getOrElse { RefLoad.Failed }
-    } else {
-        RefLoad.Failed
-    }
-    is GitHubHttpResult.Failure -> if (result.error == GitHubHttpError.UNAUTHORIZED) RefLoad.Unauthorized else RefLoad.Failed
-}
+    kind: String,
+): RefLoad =
+    when (val result = client.get(githubRefListPath(owner, name, kind), accessToken).execute()) {
+        is GitHubHttpResult.Success -> {
+            if (result.statusCode == 200) {
+                runCatching { RefLoad.Found(parseRefNames(result.body)) }.getOrElse { RefLoad.Failed }
+            } else {
+                RefLoad.Failed
+            }
+        }
 
-internal fun highlightCode(line: String, language: CodeLanguage): List<CodeToken> {
+        is GitHubHttpResult.Failure -> {
+            if (result.error == GitHubHttpError.UNAUTHORIZED) RefLoad.Unauthorized else RefLoad.Failed
+        }
+    }
+
+internal fun highlightCode(
+    line: String,
+    language: CodeLanguage,
+): List<CodeToken> {
     if (language == CodeLanguage.PLAIN || language == CodeLanguage.MARKDOWN) return emptyList()
     val keywords = keywords(language)
     val comment = if (language == CodeLanguage.PYTHON || language == CodeLanguage.YAML) "#" else "//"
@@ -160,24 +219,30 @@ internal fun highlightCode(line: String, language: CodeLanguage): List<CodeToken
 }
 
 internal fun parentCodePath(path: String): String =
-    path.split('/').filter(String::isNotEmpty).dropLast(1).joinToString("/")
+    path
+        .split('/')
+        .filter(String::isNotEmpty)
+        .dropLast(1)
+        .joinToString("/")
 
 private fun parseDirectory(json: String): CodeListing.Directory {
     val array = JSONArray(json)
-    val entries = buildList {
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: throw IOException("Diretório inválido")
-            val name = item.optString("name").trim()
-            if (name.isEmpty()) throw IOException("Diretório inválido")
-            val path = item.optString("path").trim().ifEmpty { name }
-            val kind = when (item.optString("type")) {
-                "dir" -> CodeEntryKind.DIR
-                "file" -> CodeEntryKind.FILE
-                else -> CodeEntryKind.OTHER
+    val entries =
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: throw IOException("Diretório inválido")
+                val name = item.optString("name").trim()
+                if (name.isEmpty()) throw IOException("Diretório inválido")
+                val path = item.optString("path").trim().ifEmpty { name }
+                val kind =
+                    when (item.optString("type")) {
+                        "dir" -> CodeEntryKind.DIR
+                        "file" -> CodeEntryKind.FILE
+                        else -> CodeEntryKind.OTHER
+                    }
+                add(CodeEntry(name, path, kind))
             }
-            add(CodeEntry(name, path, kind))
-        }
-    }.sortedWith(compareBy<CodeEntry> { it.kind.ordinal }.thenBy { it.name.lowercase(Locale.ROOT) })
+        }.sortedWith(compareBy<CodeEntry> { it.kind.ordinal }.thenBy { it.name.lowercase(Locale.ROOT) })
     return CodeListing.Directory(entries)
 }
 
@@ -192,34 +257,41 @@ private fun parseFile(item: JSONObject): CodeListing.File {
     if (item.optString("encoding") != "base64") {
         return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
     }
-    val bytes = try {
-        Base64.getMimeDecoder().decode(item.optString("content"))
-    } catch (_: IllegalArgumentException) {
-        return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
-    }
+    val bytes =
+        try {
+            Base64.getMimeDecoder().decode(item.optString("content"))
+        } catch (_: IllegalArgumentException) {
+            return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
+        }
     if (bytes.any { it == 0.toByte() }) return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
-    val text = try {
-        StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
-    } catch (_: Exception) {
-        return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
-    }
+    val text =
+        try {
+            StandardCharsets.UTF_8
+                .newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (_: Exception) {
+            return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
+        }
     return CodeListing.File(CodeFileBody.Text(text, codeLanguage(name)))
 }
 
-private fun keywords(language: CodeLanguage): Set<String> = when (language) {
-    CodeLanguage.KOTLIN -> setOf("fun", "val", "var", "class", "object", "if", "else", "when", "return", "package", "import", "true", "false", "null")
-    CodeLanguage.JAVA -> setOf("class", "public", "private", "static", "void", "if", "else", "return", "import", "package", "new", "true", "false", "null")
-    CodeLanguage.JAVASCRIPT -> setOf("function", "const", "let", "var", "class", "if", "else", "return", "import", "export", "true", "false", "null")
-    CodeLanguage.PYTHON -> setOf("def", "class", "if", "else", "elif", "return", "import", "from", "for", "while", "True", "False", "None")
-    CodeLanguage.JSON, CodeLanguage.YAML -> setOf("true", "false", "null")
-    else -> emptySet()
-}
+private fun keywords(language: CodeLanguage): Set<String> =
+    when (language) {
+        CodeLanguage.KOTLIN -> setOf("fun", "val", "var", "class", "object", "if", "else", "when", "return", "package", "import", "true", "false", "null")
+        CodeLanguage.JAVA -> setOf("class", "public", "private", "static", "void", "if", "else", "return", "import", "package", "new", "true", "false", "null")
+        CodeLanguage.JAVASCRIPT -> setOf("function", "const", "let", "var", "class", "if", "else", "return", "import", "export", "true", "false", "null")
+        CodeLanguage.PYTHON -> setOf("def", "class", "if", "else", "elif", "return", "import", "from", "for", "while", "True", "False", "None")
+        CodeLanguage.JSON, CodeLanguage.YAML -> setOf("true", "false", "null")
+        else -> emptySet()
+    }
 
-private fun endOfString(line: String, start: Int): Int {
+private fun endOfString(
+    line: String,
+    start: Int,
+): Int {
     val quote = line[start]
     var index = start + 1
     while (index < line.length) {
@@ -233,5 +305,4 @@ private fun endOfString(line: String, start: Int): Int {
     return line.length
 }
 
-private fun encodeSegment(value: String) =
-    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodeSegment(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")

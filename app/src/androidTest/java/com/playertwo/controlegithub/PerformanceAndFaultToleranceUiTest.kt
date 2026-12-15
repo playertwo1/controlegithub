@@ -16,17 +16,18 @@ import kotlin.system.measureTimeMillis
 
 @RunWith(AndroidJUnit4::class)
 class PerformanceAndFaultToleranceUiTest {
-
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession(login: String = "perf-user") = GitHubSession(
-        user = GitHubUser(
-            login = login,
-            profileUrl = "https://github.com/$login"
-        ),
-        credentials = SessionCredentials(accessToken = "valid-token-perf", userLogin = login)
-    )
+    private fun fixtureSession(login: String = "perf-user") =
+        GitHubSession(
+            user =
+                GitHubUser(
+                    login = login,
+                    profileUrl = "https://github.com/$login",
+                ),
+            credentials = SessionCredentials(accessToken = "valid-token-perf", userLogin = login),
+        )
 
     @Test
     fun testDashboardCacheLoadingPerformanceBudget() {
@@ -35,14 +36,15 @@ class PerformanceAndFaultToleranceUiTest {
         val account = "perf-tester"
 
         // Setup fixture data: 10 repositories
-        val repoJson = buildString {
-            append("[")
-            for (i in 1..10) {
-                if (i > 1) append(",")
-                append("""{"id":$i,"name":"repo-$i","full_name":"$account/repo-$i","owner":{"login":"$account"},"private":false,"html_url":"https://github.com/$account/repo-$i","description":"Description for repo $i","stargazers_count":${i * 10},"updated_at":"2026-10-17T20:00:00Z"}""")
+        val repoJson =
+            buildString {
+                append("[")
+                for (i in 1..10) {
+                    if (i > 1) append(",")
+                    append("""{"id":$i,"name":"repo-$i","full_name":"$account/repo-$i","owner":{"login":"$account"},"private":false,"html_url":"https://github.com/$account/repo-$i","description":"Description for repo $i","stargazers_count":${i * 10},"updated_at":"2026-10-17T20:00:00Z"}""")
+                }
+                append("]")
             }
-            append("]")
-        }
 
         runBlocking {
             cacheStore.clear(account)
@@ -52,12 +54,13 @@ class PerformanceAndFaultToleranceUiTest {
         // Measure 5 consecutive read iterations
         val measurements = mutableListOf<Long>()
         for (iteration in 1..5) {
-            val elapsed = measureTimeMillis {
-                val cached = cacheStore.get(account, "/user/repos?per_page=100&sort=updated")
-                assertTrue("Cache must not be null in iteration $iteration", cached != null)
-                val parsed = parseGitHubRepositories(cached!!.payload)
-                assertTrue("Must parse 10 repositories", parsed.size == 10)
-            }
+            val elapsed =
+                measureTimeMillis {
+                    val cached = cacheStore.get(account, "/user/repos?per_page=100&sort=updated")
+                    assertTrue("Cache must not be null in iteration $iteration", cached != null)
+                    val parsed = parseGitHubRepositories(cached!!.payload)
+                    assertTrue("Must parse 10 repositories", parsed.size == 10)
+                }
             measurements.add(elapsed)
             // Assert budget: <= 2000 ms (2.0s) per iteration
             assertTrue("Iteration $iteration exceeded 2000ms budget: ${elapsed}ms", elapsed <= 2000)
@@ -89,7 +92,7 @@ class PerformanceAndFaultToleranceUiTest {
                     onConnected = { true },
                     onSessionExpired = {},
                     onLogout = {},
-                    onAppearance = {}
+                    onAppearance = {},
                 )
             }
         }

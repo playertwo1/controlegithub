@@ -7,10 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootNavigationStateTest {
-    private val activeSession = GitHubSession(
-        GitHubUser("playertwo1", "https://github.com/playertwo1"),
-        SessionCredentials("fixture-token")
-    )
+    private val activeSession =
+        GitHubSession(
+            GitHubUser("playertwo1", "https://github.com/playertwo1"),
+            SessionCredentials("fixture-token"),
+        )
 
     private val sampleRepo = GitHubRepository(
         id = 1L,
@@ -37,29 +38,29 @@ class RootNavigationStateTest {
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = true
-            )
+                sessionRestoring = true,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = false,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = activeSession,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
     }
 

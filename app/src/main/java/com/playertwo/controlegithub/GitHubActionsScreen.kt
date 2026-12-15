@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,14 +47,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 @Composable
 internal fun GitHubActionsScreen(
@@ -79,25 +79,37 @@ internal fun GitHubActionsScreen(
     var allRuns by rememberSaveable(repository.id, repository.fullName) { mutableStateOf(false) }
     var sessionExpiryReported by remember(repository.id, accessToken) { mutableStateOf(false) }
     var activeLoading by remember { mutableStateOf(false) }
-    val actions = remember(client, accessToken, repository) {
-        GitHubActionsRepository(client, accessToken, repository)
-    }
-    val title = when {
-        selectedJob != null -> "Logs do job"
-        selectedRun != null -> "Execução #${selectedRun!!.runNumber}"
-        selectedWorkflow != null -> selectedWorkflow!!.name
-        allRuns -> "Todas as execuções"
-        else -> "GitHub Actions"
-    }
+    val actions =
+        remember(client, accessToken, repository) {
+            GitHubActionsRepository(client, accessToken, repository)
+        }
+    val title =
+        when {
+            selectedJob != null -> "Logs do job"
+            selectedRun != null -> "Execução #${selectedRun!!.runNumber}"
+            selectedWorkflow != null -> selectedWorkflow!!.name
+            allRuns -> "Todas as execuções"
+            else -> "GitHub Actions"
+        }
+
     fun back() {
         when {
-            selectedJob != null -> selectedJob = null
-            selectedRun != null -> selectedRun = null
+            selectedJob != null -> {
+                selectedJob = null
+            }
+
+            selectedRun != null -> {
+                selectedRun = null
+            }
+
             selectedWorkflow != null || allRuns -> {
                 selectedWorkflow = null
                 allRuns = false
             }
-            else -> onBack()
+
+            else -> {
+                onBack()
+            }
         }
     }
 
@@ -108,7 +120,7 @@ internal fun GitHubActionsScreen(
             subtitle = repository.fullName,
             onBack = ::back,
             titleFontSize = 21.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
@@ -134,9 +146,10 @@ internal fun GitHubActionsScreen(
                             sessionExpiryReported = true
                             onSessionExpired()
                         }
-                    }
+                    },
                 )
             }
+
             selectedRun != null -> {
                 val run = selectedRun!!
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -154,7 +167,7 @@ internal fun GitHubActionsScreen(
                     itemKey = { it.id },
                     emptyMessage = "Esta execução ainda não tem jobs disponíveis.",
                     onLoadingChange = { activeLoading = it },
-                    onSessionExpired = onSessionExpired
+                    onSessionExpired = onSessionExpired,
                 ) { job ->
                     ActionsCard {
                         Text(job.name, fontWeight = FontWeight.SemiBold)
@@ -164,36 +177,42 @@ internal fun GitHubActionsScreen(
                     }
                 }
             }
+
             selectedWorkflow != null || allRuns -> {
-                selectedWorkflow?.let { workflow -> Text(
-                    "Execuções de ${workflow.name}",
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                ) }
-                val pager = remember(actions, refreshVersion, selectedWorkflow?.id, allRuns) {
-                    actions.runs(selectedWorkflow?.id)
+                selectedWorkflow?.let { workflow ->
+                    Text(
+                        "Execuções de ${workflow.name}",
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                val pager =
+                    remember(actions, refreshVersion, selectedWorkflow?.id, allRuns) {
+                        actions.runs(selectedWorkflow?.id)
+                    }
                 ActionsPagedList(
                     modifier = Modifier.weight(1f),
                     pager = pager,
                     itemKey = { it.id },
-                    emptyMessage = if (allRuns && selectedWorkflow == null) {
-                        "Este repositório ainda não tem execuções do GitHub Actions."
-                    } else {
-                        "Este workflow ainda não tem execuções."
-                    },
+                    emptyMessage =
+                        if (allRuns && selectedWorkflow == null) {
+                            "Este repositório ainda não tem execuções do GitHub Actions."
+                        } else {
+                            "Este workflow ainda não tem execuções."
+                        },
                     onLoadingChange = { activeLoading = it },
-                    onSessionExpired = onSessionExpired
+                    onSessionExpired = onSessionExpired,
                 ) { run ->
                     RunCard(run, selectedWorkflow?.name ?: run.workflowName ?: "Workflow", { selectedRun = run })
                 }
             }
+
             else -> {
                 val workflowPager = remember(actions, refreshVersion) { actions.workflows() }
                 Column(Modifier.weight(1f)) {
                     Button(
                         onClick = { allRuns = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                     ) { Text("Todas as execuções") }
                     ActionsPagedList(
                         modifier = Modifier.weight(1f),
@@ -201,7 +220,7 @@ internal fun GitHubActionsScreen(
                         itemKey = { it.id },
                         emptyMessage = "Este repositório não tem workflows do GitHub Actions.",
                         onLoadingChange = { activeLoading = it },
-                        onSessionExpired = onSessionExpired
+                        onSessionExpired = onSessionExpired,
                     ) { workflow ->
                         ActionsCard(onClick = { selectedWorkflow = workflow }) {
                             Text(workflow.name, fontWeight = FontWeight.SemiBold)
@@ -216,7 +235,11 @@ internal fun GitHubActionsScreen(
 }
 
 @Composable
-private fun RunCard(run: GitHubWorkflowRun, fallbackWorkflowName: String, onClick: () -> Unit) {
+private fun RunCard(
+    run: GitHubWorkflowRun,
+    fallbackWorkflowName: String,
+    onClick: () -> Unit,
+) {
     ActionsCard(onClick) {
         Text(run.workflowName ?: fallbackWorkflowName, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -237,7 +260,7 @@ private fun <T> ActionsPagedList(
     emptyMessage: String,
     onLoadingChange: (Boolean) -> Unit,
     onSessionExpired: () -> Unit,
-    item: @Composable (T) -> Unit
+    item: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var values by remember(pager) { mutableStateOf(emptyList<T>()) }
@@ -248,6 +271,7 @@ private fun <T> ActionsPagedList(
     var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
     var sessionExpiryReported by remember(pager) { mutableStateOf(false) }
     val listState = remember(pager) { LazyListState() }
+
     suspend fun loadNext() {
         if (loading) return
         loading = true
@@ -262,12 +286,14 @@ private fun <T> ActionsPagedList(
                         hasNext = result.hasNext
                         loaded = true
                     }
+
                     is GitHubPageResult.RateLimited -> {
                         values = result.items
                         loaded = true
                         retryAt = result.retryAtEpochMillis
                         error = GitHubHttpError.RATE_LIMITED.userMessage
                     }
+
                     is GitHubPageResult.Failed -> {
                         values = result.items
                         loaded = true
@@ -309,36 +335,47 @@ private fun <T> ActionsPagedList(
         modifier,
         state = listState,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (loading && !loaded) item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Carregando dados do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (loading && !loaded) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Carregando dados do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        if (loaded && values.isEmpty() && error == null) item {
-            Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (loaded && values.isEmpty() && error == null) {
+            item {
+                Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         items(values, key = itemKey) { value -> item(value) }
-        error?.let { message -> item {
-            GitHubErrorBanner(
-                message = message,
-                retryAtEpochMillis = retryAt,
-                retryEnabled = !loading,
-                onRetry = { scope.launch { loadNext() } }
-            )
-        } }
-        if (hasNext && error == null) item {
-            TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
-                Text(if (loading) "Carregando…" else "Carregar mais")
+        error?.let { message ->
+            item {
+                GitHubErrorBanner(
+                    message = message,
+                    retryAtEpochMillis = retryAt,
+                    retryEnabled = !loading,
+                    onRetry = { scope.launch { loadNext() } },
+                )
+            }
+        }
+        if (hasNext && error == null) {
+            item {
+                TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
+                    Text(if (loading) "Carregando…" else "Carregar mais")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ActionsCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun ActionsCard(
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -346,7 +383,7 @@ private fun ActionsCard(onClick: (() -> Unit)? = null, content: @Composable Colu
         tonalElevation = 1.dp,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        content = content
+        content = content,
     )
 }
 
@@ -361,11 +398,12 @@ private fun JobLogsContent(
     runNumber: Long?,
     onLoadingChange: (Boolean) -> Unit,
     onRetry: () -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
 ) {
-    val loader = remember(client, accessToken, repository, job.id, refreshVersion) {
-        GitHubActionJobLogsLoader(client, accessToken, repository)
-    }
+    val loader =
+        remember(client, accessToken, repository, job.id, refreshVersion) {
+            GitHubActionJobLogsLoader(client, accessToken, repository)
+        }
     var result by remember(loader) { mutableStateOf<GitHubActionJobLogsResult?>(null) }
 
     LaunchedEffect(loader) {
@@ -390,7 +428,7 @@ private fun JobLogsContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Text(workflowName, fontWeight = FontWeight.SemiBold)
@@ -405,14 +443,19 @@ private fun JobLogsContent(
             )
         }
         when (val current = result) {
-            null -> item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Carregando logs do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            null -> {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Carregando logs do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            GitHubActionJobLogsResult.Empty -> item {
-                Text("Este job ainda não tem logs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            GitHubActionJobLogsResult.Empty -> {
+                item {
+                    Text("Este job ainda não tem logs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             is GitHubActionJobLogsResult.Failed -> item {
                 GitHubErrorBanner(
@@ -429,12 +472,23 @@ private fun JobLogsContent(
                         leadingIcon = Icons.Outlined.Description
                     )
                 }
+            }
+
+            is GitHubActionJobLogsResult.Loaded -> {
+                if (current.truncated) {
+                    item {
+                        AccessibleStatusBanner(
+                            text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
+                            isError = true,
+                        )
+                    }
+                }
                 item {
                     val chunks = remember(current.text) { splitJobLogPreview(current.text) }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         SelectionContainer {
                             Column(
@@ -460,8 +514,9 @@ private fun JobLogsContent(
     }
 }
 
-private fun formatActionsDate(instant: java.time.Instant): String = DateTimeFormatter
-    .ofLocalizedDateTime(FormatStyle.MEDIUM)
-    .withLocale(Locale.forLanguageTag("pt-BR"))
-    .withZone(ZoneId.systemDefault())
-    .format(instant)
+private fun formatActionsDate(instant: java.time.Instant): String =
+    DateTimeFormatter
+        .ofLocalizedDateTime(FormatStyle.MEDIUM)
+        .withLocale(Locale.forLanguageTag("pt-BR"))
+        .withZone(ZoneId.systemDefault())
+        .format(instant)

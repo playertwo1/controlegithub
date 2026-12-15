@@ -1,23 +1,23 @@
 package com.playertwo.controlegithub
 
-import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.IOException
 
 class CreatePullRequestCommentAndroidTest {
-
     @Test
     fun parseCreatedPullRequestCommentMapsFieldsCorrectly() {
-        val json = """
+        val json =
+            """
             {
                 "id": 2002,
                 "user": {"login": "playertwo1"},
                 "body": "Comentário no PR de teste",
                 "created_at": "2026-10-17T20:15:00Z"
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val comment = parseCreatedPullRequestComment(json)
         assertEquals(2002L, comment.id)

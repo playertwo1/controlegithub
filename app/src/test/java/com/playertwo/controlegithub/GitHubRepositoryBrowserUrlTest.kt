@@ -12,9 +12,17 @@ class GitHubRepositoryBrowserUrlTest {
 
     @Test fun rejectsAnythingOtherThanOwnerAndRepository() {
         listOf(
-            "", "acme", "acme/project/issues", "acme/.", "acme/..", "acme///project",
-            "acme/project?token=123", "acme/project#readme", "acme/%2e%2e",
-            "https://example.com/acme/project", "acme/project\n"
+            "",
+            "acme",
+            "acme/project/issues",
+            "acme/.",
+            "acme/..",
+            "acme///project",
+            "acme/project?token=123",
+            "acme/project#readme",
+            "acme/%2e%2e",
+            "https://example.com/acme/project",
+            "acme/project\n",
         ).forEach { assertNull(it, githubRepositoryBrowserUrl(it)) }
     }
 }

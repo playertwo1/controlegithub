@@ -7,20 +7,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 
-internal enum class KanbanColumn(val label: String) {
+internal enum class KanbanColumn(
+    val label: String,
+) {
     TODO("A fazer"),
     IN_PROGRESS("Em andamento"),
     IN_REVIEW("Em revisão"),
-    DONE("Concluído")
+    DONE("Concluído"),
 }
 
 internal interface KanbanStore {
     suspend fun load(accountLogin: String): Map<String, KanbanColumn>
-    suspend fun setColumn(accountLogin: String, issueIdentity: String, column: KanbanColumn): Map<String, KanbanColumn>
+
+    suspend fun setColumn(
+        accountLogin: String,
+        issueIdentity: String,
+        column: KanbanColumn,
+    ): Map<String, KanbanColumn>
+
     suspend fun clear(accountLogin: String)
 }
 
-internal class DataStoreKanbanStore(context: Context) : KanbanStore {
+internal class DataStoreKanbanStore(
+    context: Context,
+) : KanbanStore {
     private val dataStore = context.applicationContext.preferencesDataStore
 
     override suspend fun load(accountLogin: String): Map<String, KanbanColumn> {
@@ -31,7 +41,7 @@ internal class DataStoreKanbanStore(context: Context) : KanbanStore {
     override suspend fun setColumn(
         accountLogin: String,
         issueIdentity: String,
-        column: KanbanColumn
+        column: KanbanColumn,
     ): Map<String, KanbanColumn> {
         require(issueIdentity.isNotBlank())
         var result = emptyMap<String, KanbanColumn>()
@@ -52,8 +62,7 @@ internal class DataStoreKanbanStore(context: Context) : KanbanStore {
         }
     }
 
-    private fun key(accountLogin: String) =
-        stringSetPreferencesKey("kanban_issue_columns_${accountLogin.lowercase(Locale.ROOT)}")
+    private fun key(accountLogin: String) = stringSetPreferencesKey("kanban_issue_columns_${accountLogin.lowercase(Locale.ROOT)}")
 
     companion object {
         internal fun parseEntries(entries: Set<String>): Map<String, KanbanColumn> {
@@ -63,11 +72,12 @@ internal class DataStoreKanbanStore(context: Context) : KanbanStore {
                 if (separatorIndex <= 0 || separatorIndex == entry.length - 1) continue
                 val identity = entry.substring(0, separatorIndex).trim().lowercase(Locale.ROOT)
                 val rawCol = entry.substring(separatorIndex + 1).trim()
-                val col = try {
-                    KanbanColumn.valueOf(rawCol)
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
+                val col =
+                    try {
+                        KanbanColumn.valueOf(rawCol)
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    }
                 if (identity.isNotBlank() && col != null) {
                     map[identity] = col
                 }
@@ -79,20 +89,20 @@ internal class DataStoreKanbanStore(context: Context) : KanbanStore {
 
 internal fun resolveKanbanColumn(
     issue: GitHubIssue,
-    mapping: Map<String, KanbanColumn>
-): KanbanColumn {
-    return mapping[issue.identity.lowercase(Locale.ROOT)]
+    mapping: Map<String, KanbanColumn>,
+): KanbanColumn =
+    mapping[issue.identity.lowercase(Locale.ROOT)]
         ?: if (issue.state == GitHubIssueState.CLOSED) KanbanColumn.DONE else KanbanColumn.TODO
-}
 
 internal suspend fun clearKanbanBeforeLogout(
     accountLogin: String,
-    store: KanbanStore
-): Boolean = try {
-    store.clear(accountLogin)
-    true
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (_: Exception) {
-    false
-}
+    store: KanbanStore,
+): Boolean =
+    try {
+        store.clear(accountLogin)
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }

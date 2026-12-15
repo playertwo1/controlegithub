@@ -32,35 +32,38 @@ internal fun ResponsiveScreenColumn(
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     fillViewport: Boolean = false,
     scrollState: ScrollState = rememberScrollState(),
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     if (fillViewport) {
         BoxWithConstraints(
-            modifier = modifier
-                .fillMaxSize()
-                .imePadding()
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .imePadding(),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .heightIn(min = maxHeight)
-                    .padding(contentPadding),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .heightIn(min = maxHeight)
+                        .padding(contentPadding),
                 verticalArrangement = verticalArrangement,
                 horizontalAlignment = horizontalAlignment,
-                content = content
+                content = content,
             )
         }
     } else {
         Column(
-            modifier = modifier
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(scrollState)
-                .padding(contentPadding),
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(scrollState)
+                    .padding(contentPadding),
             verticalArrangement = verticalArrangement,
             horizontalAlignment = horizontalAlignment,
-            content = content
+            content = content,
         )
     }
 }
@@ -71,23 +74,23 @@ internal fun ResponsiveKeyValueRow(
     value: String?,
     modifier: Modifier = Modifier,
     fallbackValue: String = "Indisponível",
-    horizontalSpacing: Dp = 12.dp
+    horizontalSpacing: Dp = 12.dp,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.9f)
+            modifier = Modifier.weight(0.9f),
         )
         Text(
             text = value ?: fallbackValue,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.1f)
+            modifier = Modifier.weight(1.1f),
         )
     }
 }

@@ -1,18 +1,19 @@
 package com.playertwo.controlegithub
 
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ResponsiveLayoutStructureTest {
     private fun appFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../app/$relativePath")
-        )
+        val candidates =
+            listOf(
+                File(relativePath),
+                File("app/$relativePath"),
+                File("../app/$relativePath"),
+            )
         return candidates.first { it.exists() }
     }
 
@@ -22,7 +23,7 @@ class ResponsiveLayoutStructureTest {
         assertTrue(
             "MainActivity must declare android:windowSoftInputMode=\"adjustResize\"",
             manifest.contains("android:name=\".MainActivity\"") &&
-                manifest.contains("android:windowSoftInputMode=\"adjustResize\"")
+                manifest.contains("android:windowSoftInputMode=\"adjustResize\""),
         )
     }
 
@@ -43,14 +44,17 @@ class ResponsiveLayoutStructureTest {
     @Test
     fun activeSessionAppearanceOverlayDoesNotDuplicateScaffoldPadding() {
         val source = appFile("src/main/java/com/playertwo/controlegithub/MainActivity.kt").readText()
-        val overlayStart = source.indexOf("if (activeSession != null) Box(Modifier.padding(padding).fillMaxSize())")
-        val overlayEnd = source.indexOf("if (logoutConfirm)", startIndex = overlayStart)
+        val overlayMatch =
+            Regex("""if\s*\(activeSession != null\)\s*\{?\s*Box\(Modifier\.padding\(padding\)\.fillMaxSize\(\)\)""")
+                .find(source)
+        val overlayStart = overlayMatch?.range?.first ?: -1
+        val overlayEnd = if (overlayStart >= 0) source.indexOf("if (logoutConfirm)", startIndex = overlayStart) else -1
         assertTrue("Active-session overlay should be found", overlayStart >= 0 && overlayEnd > overlayStart)
 
         val overlayBody = source.substring(overlayStart, overlayEnd)
         assertFalse(
             "AppearanceScreen inside padded active-session Box must not re-apply Modifier.padding(padding)",
-            overlayBody.contains("AppearanceScreen(\n                            Modifier.padding(padding)")
+            Regex("""AppearanceScreen\(\s*Modifier\.padding\(padding\)""").containsMatchIn(overlayBody),
         )
     }
 }

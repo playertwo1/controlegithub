@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun GitHubSignIn(
     onConnected: suspend (GitHubSession) -> Boolean,
-    enabled: Boolean = true
+    enabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
@@ -54,53 +54,63 @@ internal fun GitHubSignIn(
                     authorization = null
                     message = "Aguardando autorização no GitHub…"
                     connecting = true
-                    job = scope.launch {
-                        try {
-                            val client = GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID)
-                            val session = authorizeDeviceFlow(
-                                requestCode = { client.requestDeviceCode().await() },
-                                poll = { deviceCode, interval -> client.poll(deviceCode, interval).await() },
-                                loadProfile = { token ->
-                                    when (val response = client.user(token).await()) {
-                                        is GitHubHttpResult.Success -> if (response.statusCode == 200) {
-                                            runCatching { GitHubUser.parse(response.body) }.getOrNull()
-                                        } else null
-                                        is GitHubHttpResult.Failure -> null
-                                    }
-                                },
-                                onAuthorization = {
-                                    authorization = it
-                                    message = "Insira o código no GitHub para continuar."
-                                },
-                                nowMillis = android.os.SystemClock::elapsedRealtime
-                            )
-                            if (onConnected(session)) {
+                    job =
+                        scope.launch {
+                            try {
+                                val client = GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID)
+                                val session =
+                                    authorizeDeviceFlow(
+                                        requestCode = { client.requestDeviceCode().await() },
+                                        poll = { deviceCode, interval -> client.poll(deviceCode, interval).await() },
+                                        loadProfile = { token ->
+                                            when (val response = client.user(token).await()) {
+                                                is GitHubHttpResult.Success -> {
+                                                    if (response.statusCode == 200) {
+                                                        runCatching { GitHubUser.parse(response.body) }.getOrNull()
+                                                    } else {
+                                                        null
+                                                    }
+                                                }
+
+                                                is GitHubHttpResult.Failure -> {
+                                                    null
+                                                }
+                                            }
+                                        },
+                                        onAuthorization = {
+                                            authorization = it
+                                            message = "Insira o código no GitHub para continuar."
+                                        },
+                                        nowMillis = android.os.SystemClock::elapsedRealtime,
+                                    )
+                                if (onConnected(session)) {
+                                    authorization = null
+                                    message = null
+                                } else {
+                                    message = "Não foi possível salvar a sessão segura. Tente novamente."
+                                }
+                            } catch (error: SignInException) {
                                 authorization = null
-                                message = null
-                            } else {
-                                message = "Não foi possível salvar a sessão segura. Tente novamente."
+                                message =
+                                    when (error.reason) {
+                                        SignInFailure.DENIED -> "Autorização negada. Você pode tentar novamente."
+                                        SignInFailure.EXPIRED -> "O código expirou. Solicite outro para tentar novamente."
+                                        SignInFailure.INVALID_PROFILE -> "Não foi possível confirmar o perfil no GitHub."
+                                        SignInFailure.FAILED -> "O GitHub não concluiu a autorização. Tente novamente."
+                                    }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                authorization = null
+                                message = "Não foi possível conectar ao GitHub. Verifique a rede e tente novamente."
+                            } finally {
+                                connecting = false
                             }
-                        } catch (error: SignInException) {
-                            authorization = null
-                            message = when (error.reason) {
-                                SignInFailure.DENIED -> "Autorização negada. Você pode tentar novamente."
-                                SignInFailure.EXPIRED -> "O código expirou. Solicite outro para tentar novamente."
-                                SignInFailure.INVALID_PROFILE -> "Não foi possível confirmar o perfil no GitHub."
-                                SignInFailure.FAILED -> "O GitHub não concluiu a autorização. Tente novamente."
-                            }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: Exception) {
-                            authorization = null
-                            message = "Não foi possível conectar ao GitHub. Verifique a rede e tente novamente."
-                        } finally {
-                            connecting = false
                         }
-                    }
                 }
             },
             enabled = !connecting && enabled,
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             Text("Conectar ao GitHub", fontWeight = FontWeight.Bold)
         }
@@ -118,10 +128,11 @@ internal fun GitHubSignIn(
         if (connecting) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .padding(vertical = 4.dp)
-                    .politeLiveRegion()
-                    .testTag("github_signin_status")
+                modifier =
+                    Modifier
+                        .padding(vertical = 4.dp)
+                        .politeLiveRegion()
+                        .testTag("github_signin_status"),
             ) {
                 CircularProgressIndicator(strokeWidth = 2.dp)
                 Text(message.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -134,7 +145,7 @@ internal fun GitHubSignIn(
                     authorization = null
                     message = "Conexão cancelada. Nenhuma sessão foi criada."
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Cancelar autorização") }
         } else {
             message?.let {
@@ -142,9 +153,10 @@ internal fun GitHubSignIn(
                     it,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
-                    modifier = Modifier
-                        .politeLiveRegion()
-                        .testTag("github_signin_status")
+                    modifier =
+                        Modifier
+                            .politeLiveRegion()
+                            .testTag("github_signin_status"),
                 )
             }
         }

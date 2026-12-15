@@ -3,17 +3,19 @@ package com.playertwo.controlegithub
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.core.util.Consumer
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -22,17 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.zIndex
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.core.util.Consumer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -76,18 +76,20 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(intent?.takeIf { it.action == LocalNotificationManager.OPEN_ALERT } ?: Intent())
             }
             DisposableEffect(this@MainActivity) {
-                val listener = Consumer<Intent> { newIntent ->
-                    if (newIntent.action == LocalNotificationManager.OPEN_ALERT) {
-                        alertRequest = newIntent
+                val listener =
+                    Consumer<Intent> { newIntent ->
+                        if (newIntent.action == LocalNotificationManager.OPEN_ALERT) {
+                            alertRequest = newIntent
+                        }
+                        val resolved = resolveAppShortcutPage(newIntent.action, newIntent.dataString)
+                        if (resolved != null) {
+                            shortcutRequestPage = resolved
+                        }
                     }
-                    val resolved = resolveAppShortcutPage(newIntent.action, newIntent.dataString)
-                    if (resolved != null) {
-                        shortcutRequestPage = resolved
-                    }
-                }
                 addOnNewIntentListener(listener)
                 onDispose { removeOnNewIntentListener(listener) }
             }
+
             suspend fun restoreSession() {
                 sessionRestoring = true
                 sessionRetry = false
@@ -98,12 +100,19 @@ class MainActivity : ComponentActivity() {
                         if (!result.session.isOffline) {
                             SyncScheduler.schedule(
                                 context = this@MainActivity,
-                                preferences = syncPreferences
+                                preferences = syncPreferences,
                             )
                         }
                     }
-                    SessionRestoreResult.SignedOut -> session = null
-                    SessionRestoreResult.Retry -> sessionRetry = true
+
+                    SessionRestoreResult.SignedOut -> {
+                        session = null
+                    }
+
+                    SessionRestoreResult.Retry -> {
+                        sessionRetry = true
+                    }
+
                     SessionRestoreResult.CleanupFailed -> {
                         session = null
                         sessionStorageError = true
@@ -118,147 +127,180 @@ class MainActivity : ComponentActivity() {
             val darkSystemBars = appIsDark(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
             DisposableEffect(darkSystemBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (darkSystemBars) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-                    navigationBarStyle = if (darkSystemBars) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    statusBarStyle =
+                        if (darkSystemBars) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                    navigationBarStyle =
+                        if (darkSystemBars) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
                 )
                 onDispose {}
             }
             ControleTheme(themeMode) {
                 CompositionLocalProvider(LocalMarkdownDraftStore provides draftStore) {
-                ControleApp(
-                    themeMode = themeMode,
-                    preferenceError = preferenceError,
-                    apiClient = apiClient,
-                    session = session,
-                    sessionRestoring = sessionRestoring,
-                    sessionRetry = sessionRetry,
-                    sessionStorageError = sessionStorageError,
-                    favoriteCleanupError = favoriteCleanupError,
-                    favoritesStore = favoritesStore,
-                    favoriteOperations = favoriteOperations,
-                    cacheStore = cacheStore,
-                    kanbanStore = kanbanStore,
-                    recentRepositoriesStore = recentRepositoriesStore,
-                    initialShortcutPage = shortcutRequestPage,
-                    alertIntent = alertRequest.takeIf { it.action == LocalNotificationManager.OPEN_ALERT },
-                    onAlertConsumed = { alertRequest = Intent() },
-                    onShortcutConsumed = { shortcutRequestPage = null },
-                    onRetrySession = { scope.launch { restoreSession() } },
-                    onRetrySessionCleanup = {
-                        scope.launch {
-                            try {
-                                SyncScheduler.cancel(this@MainActivity)
-                                LocalNotificationManager.cancelAll(this@MainActivity)
-                                cancelReleaseDownloads(this@MainActivity)
-                                sessions.logout()
-                                sessionStorageError = false
-                                sessionRetry = false
-                            } catch (_: Exception) {
-                                sessionStorageError = true
-                            } finally {
-                                session = null
-                            }
-                        }
-                    },
-                    onConnected = { connected ->
-                        try {
-                            sessions.persist(connected)
-                            session = connected
-                            sessionStorageError = false
-                            favoriteCleanupError = false
+                    ControleApp(
+                        themeMode = themeMode,
+                        preferenceError = preferenceError,
+                        apiClient = apiClient,
+                        session = session,
+                        sessionRestoring = sessionRestoring,
+                        sessionRetry = sessionRetry,
+                        sessionStorageError = sessionStorageError,
+                        favoriteCleanupError = favoriteCleanupError,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        cacheStore = cacheStore,
+                        kanbanStore = kanbanStore,
+                        recentRepositoriesStore = recentRepositoriesStore,
+                        initialShortcutPage = shortcutRequestPage,
+                        alertIntent = alertRequest.takeIf { it.action == LocalNotificationManager.OPEN_ALERT },
+                        onAlertConsumed = { alertRequest = Intent() },
+                        onShortcutConsumed = { shortcutRequestPage = null },
+                        onRetrySession = { scope.launch { restoreSession() } },
+                        onRetrySessionCleanup = {
                             scope.launch {
-                                SyncScheduler.schedule(
-                                    context = this@MainActivity,
-                                    preferences = syncPreferences
-                                )
-                            }
-                            true
-                        } catch (_: Exception) {
-                            sessionStorageError = true
-                            false
-                        }
-                    },
-                    onSessionExpired = { expired ->
-                        scope.launch {
-                            if (session?.accessToken == expired.accessToken) {
-                                SyncScheduler.cancel(this@MainActivity)
-                                LocalNotificationManager.cancelAll(this@MainActivity)
-                                cancelReleaseDownloads(this@MainActivity)
-                                val login = expired.user.login
-                                withContext(Dispatchers.IO) {
-                                    try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
-                                    try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
-                                }
                                 try {
+                                    SyncScheduler.cancel(this@MainActivity)
+                                    LocalNotificationManager.cancelAll(this@MainActivity)
+                                    cancelReleaseDownloads(this@MainActivity)
                                     sessions.logout()
                                     sessionStorageError = false
+                                    sessionRetry = false
                                 } catch (_: Exception) {
                                     sessionStorageError = true
                                 } finally {
                                     session = null
                                 }
                             }
-                        }
-                    },
-                    onLogout = {
-                        scope.launch {
-                            SyncScheduler.cancel(this@MainActivity)
-                            LocalNotificationManager.cancelAll(this@MainActivity)
-                            cancelReleaseDownloads(this@MainActivity)
-                            val login = session?.user?.login
-                            if (login != null) {
-                                withContext(Dispatchers.IO) {
-                                    try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
-                                    try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
-                                }
-                            }
-                            if (login == null) {
-                                try {
-                                    sessions.logout()
-                                    sessionStorageError = false
-                                    session = null
-                                } catch (_: Exception) {
-                                    sessionStorageError = true
-                                }
-                                return@launch
-                            }
-                            when (logoutWithFavoriteCleanup(login, favoritesStore, favoriteOperations) {
-                                clearKanbanBeforeLogout(login, kanbanStore)
-                                clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
-                                sessions.logout()
-                            }) {
-                                FavoriteLogoutResult.LOGGED_OUT -> {
-                                    favoriteCleanupError = false
-                                    sessionStorageError = false
-                                    session = null
-                                }
-                                FavoriteLogoutResult.FAVORITES_NOT_CLEARED -> favoriteCleanupError = true
-                                FavoriteLogoutResult.SESSION_NOT_CLOSED -> {
-                                    favoriteCleanupError = false
-                                    sessionStorageError = true
-                                }
-                                FavoriteLogoutResult.RESTORE_FAILED -> {
-                                    favoriteCleanupError = true
-                                    sessionStorageError = true
-                                }
-                            }
-                        }
-                    },
-                    onThemeModeChange = { mode ->
-                        scope.launch {
+                        },
+                        onConnected = { connected ->
                             try {
-                                preferences.setThemeMode(mode)
-                                preferenceError = false
+                                sessions.persist(connected)
+                                session = connected
+                                sessionStorageError = false
+                                favoriteCleanupError = false
+                                scope.launch {
+                                    SyncScheduler.schedule(
+                                        context = this@MainActivity,
+                                        preferences = syncPreferences,
+                                    )
+                                }
+                                true
                             } catch (_: Exception) {
-                                preferenceError = true
+                                sessionStorageError = true
+                                false
                             }
-                        }
-                    }
-                )
+                        },
+                        onSessionExpired = { expired ->
+                            scope.launch {
+                                if (session?.accessToken == expired.accessToken) {
+                                    SyncScheduler.cancel(this@MainActivity)
+                                    LocalNotificationManager.cancelAll(this@MainActivity)
+                                    cancelReleaseDownloads(this@MainActivity)
+                                    val login = expired.user.login
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            cacheStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            draftStore.clearAccount(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            recentRepositoriesStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    try {
+                                        sessions.logout()
+                                        sessionStorageError = false
+                                    } catch (_: Exception) {
+                                        sessionStorageError = true
+                                    } finally {
+                                        session = null
+                                    }
+                                }
+                            }
+                        },
+                        onLogout = {
+                            scope.launch {
+                                SyncScheduler.cancel(this@MainActivity)
+                                LocalNotificationManager.cancelAll(this@MainActivity)
+                                cancelReleaseDownloads(this@MainActivity)
+                                val login = session?.user?.login
+                                if (login != null) {
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            cacheStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            draftStore.clearAccount(login)
+                                        } catch (_: Exception) {
+                                        }
+                                        try {
+                                            recentRepositoriesStore.clear(login)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                                if (login == null) {
+                                    try {
+                                        sessions.logout()
+                                        sessionStorageError = false
+                                        session = null
+                                    } catch (_: Exception) {
+                                        sessionStorageError = true
+                                    }
+                                    return@launch
+                                }
+                                when (
+                                    logoutWithFavoriteCleanup(login, favoritesStore, favoriteOperations) {
+                                        clearKanbanBeforeLogout(login, kanbanStore)
+                                        clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
+                                        sessions.logout()
+                                    }
+                                ) {
+                                    FavoriteLogoutResult.LOGGED_OUT -> {
+                                        favoriteCleanupError = false
+                                        sessionStorageError = false
+                                        session = null
+                                    }
+
+                                    FavoriteLogoutResult.FAVORITES_NOT_CLEARED -> {
+                                        favoriteCleanupError = true
+                                    }
+
+                                    FavoriteLogoutResult.SESSION_NOT_CLOSED -> {
+                                        favoriteCleanupError = false
+                                        sessionStorageError = true
+                                    }
+
+                                    FavoriteLogoutResult.RESTORE_FAILED -> {
+                                        favoriteCleanupError = true
+                                        sessionStorageError = true
+                                    }
+                                }
+                            }
+                        },
+                        onThemeModeChange = { mode ->
+                            scope.launch {
+                                try {
+                                    preferences.setThemeMode(mode)
+                                    preferenceError = false
+                                } catch (_: Exception) {
+                                    preferenceError = true
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -290,12 +332,13 @@ internal fun ControleApp(
     initialShortcutPage: Int? = null,
     onShortcutConsumed: () -> Unit = {},
     alertIntent: Intent? = null,
-    onAlertConsumed: () -> Unit = {}
+    onAlertConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val activeRecentRepositoriesStore = remember(context, recentRepositoriesStore) {
-        recentRepositoriesStore ?: DataStoreRecentRepositoriesStore(context)
-    }
+    val activeRecentRepositoriesStore =
+        remember(context, recentRepositoriesStore) {
+            recentRepositoriesStore ?: DataStoreRecentRepositoriesStore(context)
+        }
     var started by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
     var hadActiveSession by rememberSaveable { mutableStateOf(shouldAutoEnterDashboard(session, sessionRestoring)) }
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
@@ -400,15 +443,27 @@ internal fun ControleApp(
     )
     BackHandler(enabled = rootBackAction != RootBackAction.NONE) {
         when (rootBackAction) {
-            RootBackAction.CLOSE_APPEARANCE -> appearanceOpen = false
-            RootBackAction.CLEAR_DEMO_SELECTION -> selectedName = null
+            RootBackAction.CLOSE_APPEARANCE -> {
+                appearanceOpen = false
+            }
+
+            RootBackAction.CLEAR_DEMO_SELECTION -> {
+                selectedName = null
+            }
+
             RootBackAction.RETURN_TO_HOME_TAB -> {
                 page = 0
                 workAreaPullRequests = false
                 workAreaKanban = false
             }
-            RootBackAction.EXIT_DEMO_TO_WELCOME -> started = false
-            RootBackAction.NONE -> Unit
+
+            RootBackAction.EXIT_DEMO_TO_WELCOME -> {
+                started = false
+            }
+
+            RootBackAction.NONE -> {
+                Unit
+            }
         }
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
@@ -450,7 +505,7 @@ internal fun ControleApp(
                         markdownRouteDepthExceeded = false
                     }
                 }
-            }
+            },
         ) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
@@ -759,20 +814,26 @@ internal fun ControleApp(
             }
         }
     }
+    if (logoutConfirm) {
+        LogoutConfirmation(
+            storageError = sessionStorageError,
+            onDismiss = { logoutConfirm = false },
+            onConfirm = {
+                logoutConfirm = false
+                onLogout()
+            },
+        )
     }
-    if (logoutConfirm) LogoutConfirmation(
-        storageError = sessionStorageError,
-        onDismiss = { logoutConfirm = false },
-        onConfirm = { logoutConfirm = false; onLogout() }
-    )
-    if (markdownRouteDepthExceeded) AlertDialog(
-        onDismissRequest = { markdownRouteDepthExceeded = false },
-        title = { Text("Limite de navegação atingido") },
-        text = { Text("Volte a um destino anterior para continuar navegando por links internos.") },
-        confirmButton = {
-            TextButton(onClick = { markdownRouteDepthExceeded = false }) { Text("Entendi") }
-        }
-    )
+    if (markdownRouteDepthExceeded) {
+        AlertDialog(
+            onDismissRequest = { markdownRouteDepthExceeded = false },
+            title = { Text("Limite de navegação atingido") },
+            text = { Text("Volte a um destino anterior para continuar navegando por links internos.") },
+            confirmButton = {
+                TextButton(onClick = { markdownRouteDepthExceeded = false }) { Text("Entendi") }
+            },
+        )
+    }
 }
 
 internal enum class RootBackAction {
@@ -780,16 +841,18 @@ internal enum class RootBackAction {
     CLEAR_DEMO_SELECTION,
     RETURN_TO_HOME_TAB,
     EXIT_DEMO_TO_WELCOME,
-    NONE
+    NONE,
 }
 
-internal fun shouldAutoEnterDashboard(session: GitHubSession?, sessionRestoring: Boolean): Boolean =
-    session != null && !sessionRestoring
+internal fun shouldAutoEnterDashboard(
+    session: GitHubSession?,
+    sessionRestoring: Boolean,
+): Boolean = session != null && !sessionRestoring
 
 internal fun shouldResetToWelcomeOnSessionChange(
     hadActiveSession: Boolean,
     session: GitHubSession?,
-    sessionRestoring: Boolean
+    sessionRestoring: Boolean,
 ): Boolean = hadActiveSession && session == null && !sessionRestoring
 
 internal fun resolveRootBackAction(
@@ -818,13 +881,13 @@ internal fun Welcome(
     onRetrySessionCleanup: () -> Unit,
     onConnected: suspend (GitHubSession) -> Boolean,
     onAppearance: () -> Unit,
-    onStart: () -> Unit
+    onStart: () -> Unit,
 ) {
     ResponsiveScreenColumn(
         modifier = modifier,
         contentPadding = PaddingValues(28.dp),
         verticalArrangement = Arrangement.SpaceBetween,
-        fillViewport = true
+        fillViewport = true,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
@@ -879,7 +942,7 @@ private fun LogoutConfirmation(storageError: Boolean, onDismiss: () -> Unit, onC
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Sair") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
 
@@ -891,7 +954,11 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Metric(value: String, label: String, modifier: Modifier) {
+private fun Metric(
+    value: String,
+    label: String,
+    modifier: Modifier,
+) {
     Column(modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp)).padding(18.dp)) {
         Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -899,10 +966,15 @@ private fun Metric(value: String, label: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Section(title: String) { Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp)) }
+private fun Section(title: String) {
+    Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+}
 
 @Composable
-private fun RepoCard(repo: Repository, onClick: () -> Unit) {
+private fun RepoCard(
+    repo: Repository,
+    onClick: () -> Unit,
+) {
     Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("playertwo1 /", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -914,7 +986,11 @@ private fun RepoCard(repo: Repository, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkCard(badge: String, title: String, subtitle: String) {
+private fun WorkCard(
+    badge: String,
+    title: String,
+    subtitle: String,
+) {
     Panel {
         Text(badge, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
@@ -930,7 +1006,7 @@ internal fun AppearanceScreen(
     selectedMode: AppThemeMode,
     preferenceError: Boolean,
     onBack: () -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit
+    onThemeModeChange: (AppThemeMode) -> Unit,
 ) {
     BackHandler(onBack = onBack)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -947,16 +1023,16 @@ internal fun AppearanceScreen(
         Spacer(Modifier.height(16.dp))
         AppThemeMode.entries.forEach { mode ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minTouchTargetHeight()
-                    .selectable(
-                        selected = selectedMode == mode,
-                        role = Role.RadioButton,
-                        onClick = { onThemeModeChange(mode) }
-                    )
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minTouchTargetHeight()
+                        .selectable(
+                            selected = selectedMode == mode,
+                            role = Role.RadioButton,
+                            onClick = { onThemeModeChange(mode) },
+                        ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selectedMode == mode, onClick = null)
                 Spacer(Modifier.width(12.dp))
@@ -968,7 +1044,7 @@ internal fun AppearanceScreen(
             AccessibleStatusBanner(
                 text = "Não foi possível salvar a preferência. O app continuará usando o tema atual.",
                 isError = true,
-                modifier = Modifier.testTag("appearance_preference_error")
+                modifier = Modifier.testTag("appearance_preference_error"),
             )
         }
     }

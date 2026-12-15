@@ -67,15 +67,16 @@ internal fun GitHubCreateIssueScreen(
     val scope = rememberCoroutineScope()
     val drafts = LocalMarkdownDraftStore.current
     val draftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new") }
-    val mentions = rememberMentionLogins(
-        client = client,
-        accessToken = accessToken,
-        accountLogin = accountLogin.orEmpty(),
-        repository = repositoryFullName,
-        participants = emptyList(),
-        enabled = !isOffline && !accountLogin.isNullOrBlank(),
-        onUnauthorized = onSessionExpired
-    )
+    val mentions =
+        rememberMentionLogins(
+            client = client,
+            accessToken = accessToken,
+            accountLogin = accountLogin.orEmpty(),
+            repository = repositoryFullName,
+            participants = emptyList(),
+            enabled = !isOffline && !accountLogin.isNullOrBlank(),
+            onUnauthorized = onSessionExpired,
+        )
 
     BackHandler(enabled = isActive) {
         if (!submitting) onCancel()

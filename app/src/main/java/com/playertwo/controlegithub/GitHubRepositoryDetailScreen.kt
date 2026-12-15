@@ -15,8 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,13 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,20 +69,23 @@ internal fun GitHubRepositoryDetailScreen(
 ) {
     val appNavigator = LocalAppNavigator.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val recentStore = LocalRecentRepositoriesStore.current ?: remember(context) {
-        DataStoreRecentRepositoriesStore(context)
-    }
+    val recentStore =
+        LocalRecentRepositoriesStore.current ?: remember(context) {
+            DataStoreRecentRepositoriesStore(context)
+        }
     var refreshVersion by remember(repository.id, session.accessToken) { mutableIntStateOf(0) }
     var result by remember(repository.id, session.accessToken) {
         mutableStateOf<GitHubRepositoryDetailResult?>(null)
     }
     var loading by remember(repository.id, session.accessToken) { mutableStateOf(false) }
-    val loader = remember(client, session.accessToken) {
-        GitHubRepositoryDetailLoader(client, session.accessToken)
-    }
-    val socialClient = remember(client, session.accessToken) {
-        GitHubRepositorySocialClient(client, session.accessToken)
-    }
+    val loader =
+        remember(client, session.accessToken) {
+            GitHubRepositoryDetailLoader(client, session.accessToken)
+        }
+    val socialClient =
+        remember(client, session.accessToken) {
+            GitHubRepositorySocialClient(client, session.accessToken)
+        }
     val coroutineScope = rememberCoroutineScope()
     var initialStarred by remember(repository.id, session.accessToken) {
         mutableStateOf<Boolean?>(null)
@@ -101,7 +104,7 @@ internal fun GitHubRepositoryDetailScreen(
             accessToken = session.accessToken,
             repository = repository,
             onBack = { actionsOpen = false },
-            onSessionExpired = { onSessionExpired(session) }
+            onSessionExpired = { onSessionExpired(session) },
         )
         return
     }
@@ -120,7 +123,7 @@ internal fun GitHubRepositoryDetailScreen(
                 refreshVersion++
             },
             onCancel = { createIssueOpen = false },
-            onSessionExpired = { onSessionExpired(session) }
+            onSessionExpired = { onSessionExpired(session) },
         )
         return
     }
@@ -131,21 +134,21 @@ internal fun GitHubRepositoryDetailScreen(
         session.user.login,
         initialReleasesOpen,
         initialReleaseId,
-        initialReleaseFallbackMessage
+        initialReleaseFallbackMessage,
     ) {
         mutableStateOf(initialReleasesOpen)
     }
     var pendingInitialReleaseId by rememberSaveable(
         repository.id,
         session.accessToken,
-        initialReleaseId
+        initialReleaseId,
     ) {
         mutableStateOf(initialReleaseId)
     }
     var pendingInitialReleaseFallback by rememberSaveable(
         repository.id,
         session.accessToken,
-        initialReleaseFallbackMessage
+        initialReleaseFallbackMessage,
     ) {
         mutableStateOf(initialReleaseFallbackMessage)
     }
@@ -167,7 +170,7 @@ internal fun GitHubRepositoryDetailScreen(
             },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
-            isActive = isActive
+            isActive = isActive,
         )
         return
     }
@@ -181,7 +184,7 @@ internal fun GitHubRepositoryDetailScreen(
             defaultBranch = codeBranch,
             isOffline = isOffline,
             onBack = { codeOpen = false },
-            onSessionExpired = { onSessionExpired(session) }
+            onSessionExpired = { onSessionExpired(session) },
         )
         return
     }
@@ -200,7 +203,7 @@ internal fun GitHubRepositoryDetailScreen(
                 pendingInitialReleaseId = null
                 pendingInitialReleaseFallback = null
             },
-            onSessionExpired = { onSessionExpired(session) }
+            onSessionExpired = { onSessionExpired(session) },
         )
         return
     }
@@ -209,28 +212,31 @@ internal fun GitHubRepositoryDetailScreen(
     LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion) {
         loading = true
         socialError = null
-        val (loadedResult, loadedSocial) = withContext(Dispatchers.IO) {
-            val detailResult = loader.load(repository)
-            val socialResult = if (
-                detailResult is GitHubRepositoryDetailResult.Loaded &&
-                detailResult.readme !is GitHubReadmeResult.Failed &&
-                !isOffline
-            ) {
-                val parts = detailResult.detail.fullName.split('/')
-                val owner = if (parts.size == 2) parts[0] else repository.owner
-                val name = if (parts.size == 2) parts[1] else repository.name
-                socialClient.loadState(owner, name)
-            } else {
-                null
+        val (loadedResult, loadedSocial) =
+            withContext(Dispatchers.IO) {
+                val detailResult = loader.load(repository)
+                val socialResult =
+                    if (
+                        detailResult is GitHubRepositoryDetailResult.Loaded &&
+                        detailResult.readme !is GitHubReadmeResult.Failed &&
+                        !isOffline
+                    ) {
+                        val parts = detailResult.detail.fullName.split('/')
+                        val owner = if (parts.size == 2) parts[0] else repository.owner
+                        val name = if (parts.size == 2) parts[1] else repository.name
+                        socialClient.loadState(owner, name)
+                    } else {
+                        null
+                    }
+                detailResult to socialResult
             }
-            detailResult to socialResult
-        }
         result = loadedResult
         when (loadedSocial) {
             is GitHubRepositorySocialResult.Loaded -> {
                 initialStarred = loadedSocial.state.starred
                 socialState = loadedSocial.state
             }
+
             is GitHubRepositorySocialResult.Failed -> {
                 if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
                     onSessionExpired(session)
@@ -238,17 +244,28 @@ internal fun GitHubRepositoryDetailScreen(
                     socialError = loadedSocial.message
                 }
             }
-            null -> Unit
+
+            null -> {
+                Unit
+            }
         }
         loading = false
     }
     LaunchedEffect(result, repository.id, repository.fullName, session.user.login) {
-        val expired = when (val current = result) {
-            is GitHubRepositoryDetailResult.Failed -> current.error == GitHubHttpError.UNAUTHORIZED
-            is GitHubRepositoryDetailResult.Loaded ->
-                (current.readme as? GitHubReadmeResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED
-            null -> false
-        }
+        val expired =
+            when (val current = result) {
+                is GitHubRepositoryDetailResult.Failed -> {
+                    current.error == GitHubHttpError.UNAUTHORIZED
+                }
+
+                is GitHubRepositoryDetailResult.Loaded -> {
+                    (current.readme as? GitHubReadmeResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED
+                }
+
+                null -> {
+                    false
+                }
+            }
         if (expired) {
             onSessionExpired(session)
             return@LaunchedEffect
@@ -266,8 +283,8 @@ internal fun GitHubRepositoryDetailScreen(
                                 owner = parts[0],
                                 name = parts[1],
                                 fullName = detail.fullName,
-                                isPrivate = detail.visibility == "private"
-                            )
+                                isPrivate = detail.visibility == "private",
+                            ),
                         )
                     }
                 }
@@ -276,7 +293,7 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     ResponsiveScreenColumn(
-        modifier = modifier
+        modifier = modifier,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -301,7 +318,7 @@ internal fun GitHubRepositoryDetailScreen(
                     }
                 },
                 enabled = result is GitHubRepositoryDetailResult.Loaded,
-                modifier = Modifier.testTag("code_browser_button")
+                modifier = Modifier.testTag("code_browser_button"),
             ) {
                 Text("Código")
             }
@@ -316,7 +333,7 @@ internal fun GitHubRepositoryDetailScreen(
             repository.fullName,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.accessibleHeading()
+            modifier = Modifier.accessibleHeading(),
         )
         val webRepositoryName =
             (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.fullName ?: repository.fullName
@@ -330,35 +347,43 @@ internal fun GitHubRepositoryDetailScreen(
         }
 
         when (val current = result) {
-            null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator()
-                Text("Carregando detalhes do GitHub…")
+            null -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("Carregando detalhes do GitHub…")
+                }
             }
-            is GitHubRepositoryDetailResult.Failed ->
+
+            is GitHubRepositoryDetailResult.Failed -> {
                 DetailError(current.error, current.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
-            is GitHubRepositoryDetailResult.Loaded -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val displayedStars = current.detail.stars?.let { baseStars ->
-                        val activeSocial = socialState
-                        val initial = initialStarred
-                        val delta = when {
-                            activeSocial == null || initial == null -> 0L
-                            activeSocial.starred && !initial -> 1L
-                            !activeSocial.starred && initial -> -1L
-                            else -> 0L
+            }
+
+            is GitHubRepositoryDetailResult.Loaded -> {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val displayedStars =
+                        current.detail.stars?.let { baseStars ->
+                            val activeSocial = socialState
+                            val initial = initialStarred
+                            val delta =
+                                when {
+                                    activeSocial == null || initial == null -> 0L
+                                    activeSocial.starred && !initial -> 1L
+                                    !activeSocial.starred && initial -> -1L
+                                    else -> 0L
+                                }
+                            (baseStars + delta).coerceAtLeast(0L)
                         }
-                        (baseStars + delta).coerceAtLeast(0L)
-                    }
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(current.detail.description?.takeIf(String::isNotBlank) ?: "Sem descrição", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
                                     selected = socialState?.starred == true,
@@ -372,17 +397,21 @@ internal fun GitHubRepositoryDetailScreen(
                                         socialBusy = true
                                         socialError = null
                                         coroutineScope.launch {
-                                            val outcome = withContext(Dispatchers.IO) {
-                                                socialClient.setStarred(
-                                                    owner = owner,
-                                                    repo = name,
-                                                    targetStarred = targetStarred,
-                                                    currentWatching = activeSocial.watching
-                                                )
-                                            }
+                                            val outcome =
+                                                withContext(Dispatchers.IO) {
+                                                    socialClient.setStarred(
+                                                        owner = owner,
+                                                        repo = name,
+                                                        targetStarred = targetStarred,
+                                                        currentWatching = activeSocial.watching,
+                                                    )
+                                                }
                                             socialBusy = false
                                             when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> socialState = outcome.state
+                                                is GitHubRepositorySocialResult.Loaded -> {
+                                                    socialState = outcome.state
+                                                }
+
                                                 is GitHubRepositorySocialResult.Failed -> {
                                                     if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
                                                         onSessionExpired(session)
@@ -399,10 +428,10 @@ internal fun GitHubRepositoryDetailScreen(
                                             if (socialState?.starred == true) "Com estrela no GitHub" else "Estrela no GitHub",
                                             fontSize = 12.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     },
-                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button"),
                                 )
                                 FilterChip(
                                     selected = socialState?.watching == true,
@@ -416,17 +445,21 @@ internal fun GitHubRepositoryDetailScreen(
                                         socialBusy = true
                                         socialError = null
                                         coroutineScope.launch {
-                                            val outcome = withContext(Dispatchers.IO) {
-                                                socialClient.setWatching(
-                                                    owner = owner,
-                                                    repo = name,
-                                                    targetWatching = targetWatching,
-                                                    currentStarred = activeSocial.starred
-                                                )
-                                            }
+                                            val outcome =
+                                                withContext(Dispatchers.IO) {
+                                                    socialClient.setWatching(
+                                                        owner = owner,
+                                                        repo = name,
+                                                        targetWatching = targetWatching,
+                                                        currentStarred = activeSocial.starred,
+                                                    )
+                                                }
                                             socialBusy = false
                                             when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> socialState = outcome.state
+                                                is GitHubRepositorySocialResult.Loaded -> {
+                                                    socialState = outcome.state
+                                                }
+
                                                 is GitHubRepositorySocialResult.Failed -> {
                                                     if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
                                                         onSessionExpired(session)
@@ -443,17 +476,17 @@ internal fun GitHubRepositoryDetailScreen(
                                             if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
                                             fontSize = 12.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     },
-                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button")
+                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button"),
                                 )
                             }
                             socialError?.let { errorMessage ->
                                 AccessibleStatusBanner(
                                     text = errorMessage,
                                     isError = true,
-                                    modifier = Modifier.testTag("repo_social_error")
+                                    modifier = Modifier.testTag("repo_social_error"),
                                 )
                             }
                             ResponsiveKeyValueRow("Visibilidade", current.detail.visibility?.visibilityLabel())
@@ -467,14 +500,14 @@ internal fun GitHubRepositoryDetailScreen(
                                 repositoryHealth(
                                     current.detail.pushedAt,
                                     current.detail.archived,
-                                    confirmedEmpty = current.detail.confirmedEmpty
-                                ).summary
+                                    confirmedEmpty = current.detail.confirmedEmpty,
+                                ).summary,
                             )
                         }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
                             onClick = {
@@ -508,7 +541,7 @@ internal fun GitHubRepositoryDetailScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
                             onClick = {
@@ -541,34 +574,44 @@ internal fun GitHubRepositoryDetailScreen(
                         }
                     }
                     when (val readme = current.readme) {
-                        is GitHubReadmeResult.Found -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AccessibleSectionHeading("README")
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                GitHubMarkdownContent(
-                                    markdown = readme.text.ifBlank { "O README está vazio." },
-                                    contentPadding = PaddingValues(18.dp),
-                                    repositoryImages = current.detail.defaultBranch?.let { branch ->
-                                        val ownerAndName = current.detail.fullName.split('/', limit = 2)
-                                        ownerAndName.takeIf { it.size == 2 }?.let {
-                                            GitHubMarkdownRepositoryImages(it[0], it[1], branch)
-                                        }
-                                    }
-                                )
+                        is GitHubReadmeResult.Found -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AccessibleSectionHeading("README")
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    GitHubMarkdownContent(
+                                        markdown = readme.text.ifBlank { "O README está vazio." },
+                                        contentPadding = PaddingValues(18.dp),
+                                        repositoryImages =
+                                            current.detail.defaultBranch?.let { branch ->
+                                                val ownerAndName = current.detail.fullName.split('/', limit = 2)
+                                                ownerAndName.takeIf { it.size == 2 }?.let {
+                                                    GitHubMarkdownRepositoryImages(it[0], it[1], branch)
+                                                }
+                                            },
+                                    )
+                                }
                             }
                         }
-                        GitHubReadmeResult.Missing -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AccessibleSectionHeading("README")
-                            Text("README não encontrado para este repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                        GitHubReadmeResult.Missing -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AccessibleSectionHeading("README")
+                                Text("README não encontrado para este repositório.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        is GitHubReadmeResult.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AccessibleSectionHeading("README")
-                            DetailError(readme.error, readme.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
+
+                        is GitHubReadmeResult.Failed -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AccessibleSectionHeading("README")
+                                DetailError(readme.error, readme.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
+                            }
                         }
                     }
+                }
             }
         }
 
@@ -583,25 +626,27 @@ private fun DetailError(
     error: GitHubHttpError,
     retryAtEpochMillis: Long?,
     enabled: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
 ) {
     GitHubErrorBanner(
         message = error.userMessage,
         retryAtEpochMillis = retryAtEpochMillis,
         retryEnabled = enabled,
-        onRetry = onRetry
+        onRetry = onRetry,
     )
 }
 
-private fun String.visibilityLabel(): String = when (lowercase(Locale.ROOT)) {
-    "public" -> "Público"
-    "private" -> "Privado"
-    "internal" -> "Interno"
-    else -> "Indisponível"
-}
+private fun String.visibilityLabel(): String =
+    when (lowercase(Locale.ROOT)) {
+        "public" -> "Público"
+        "private" -> "Privado"
+        "internal" -> "Interno"
+        else -> "Indisponível"
+    }
 
-private fun formatPushTime(instant: java.time.Instant): String = DateTimeFormatter
-    .ofLocalizedDateTime(FormatStyle.MEDIUM)
-    .withLocale(Locale.forLanguageTag("pt-BR"))
-    .withZone(ZoneId.systemDefault())
-    .format(instant)
+private fun formatPushTime(instant: java.time.Instant): String =
+    DateTimeFormatter
+        .ofLocalizedDateTime(FormatStyle.MEDIUM)
+        .withLocale(Locale.forLanguageTag("pt-BR"))
+        .withZone(ZoneId.systemDefault())
+        .format(instant)

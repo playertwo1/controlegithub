@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GitHubCacheTest {
-
     @Test
     fun rejectsSensitiveOAuthAndAuthRoutes() {
         val payload = """[{"id": 1, "name": "repo"}]"""
@@ -58,14 +57,15 @@ class GitHubCacheTest {
 
     @Test
     fun cachedResponseModelIntegrity() {
-        val item = CachedResponse(
-            accountLogin = "octocat",
-            resourceKey = "/user/repos",
-            payload = "[]",
-            statusCode = 200,
-            createdAtMillis = 1000L,
-            expiresAtMillis = 2000L
-        )
+        val item =
+            CachedResponse(
+                accountLogin = "octocat",
+                resourceKey = "/user/repos",
+                payload = "[]",
+                statusCode = 200,
+                createdAtMillis = 1000L,
+                expiresAtMillis = 2000L,
+            )
 
         assertEquals("octocat", item.accountLogin)
         assertEquals("/user/repos", item.resourceKey)

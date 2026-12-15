@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,10 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Refresh
@@ -53,6 +53,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal sealed interface GitHubProfileLoadResult {
     data class Loaded(val profile: GitHubAccountProfile) : GitHubProfileLoadResult
@@ -301,7 +304,7 @@ internal fun GitHubHomeScreen(
         homeState.refreshVersion,
         homeState.summaryRefreshVersion,
         sessionRestoring,
-        providedSummary
+        providedSummary,
     ) {
         if (providedSummary != null) {
             return@LaunchedEffect
@@ -340,7 +343,7 @@ internal fun GitHubHomeScreen(
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -349,7 +352,7 @@ internal fun GitHubHomeScreen(
                 fontSize = 12.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onAppearance) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
         }
@@ -364,7 +367,7 @@ internal fun GitHubHomeScreen(
         }
         Text("Sessão: @${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
-        if (sessionRestoring || loading && profile == null) {
+        if (sessionRestoring || (loading && profile == null)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text("Carregando perfil do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -376,7 +379,7 @@ internal fun GitHubHomeScreen(
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("PERFIL DO GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
@@ -398,7 +401,7 @@ internal fun GitHubHomeScreen(
                 "As contagens refletem o resumo da sua conta no GitHub. Repositórios compartilhados por colaboração ou organização podem não estar incluídos.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
-                lineHeight = 17.sp
+                lineHeight = 17.sp,
             )
         }
 
@@ -429,7 +432,7 @@ internal fun GitHubHomeScreen(
             onClick = onOpenRepositories,
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -458,7 +461,7 @@ internal fun GitHubHomeScreen(
                 }
             },
             modifier = Modifier.testTag("home_recent_repositories_section"),
-            useCardContainer = true
+            useCardContainer = true,
         )
         if (confirmClearHistory) {
             ClearRecentRepositoriesConfirmationDialog(
@@ -469,7 +472,7 @@ internal fun GitHubHomeScreen(
                         withContext(Dispatchers.IO) { runCatching { recentStore.clear(session.user.login) } }
                         homeState.recentRepositories = emptyList()
                     }
-                }
+                },
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -480,57 +483,61 @@ internal fun GitHubHomeScreen(
 internal fun DailySummaryCard(
     summary: DailySummary,
     modifier: Modifier = Modifier,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    val dateFormatter = remember(summary.zoneId) {
-        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(summary.zoneId)
-    }
+    val dateFormatter =
+        remember(summary.zoneId) {
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(summary.zoneId)
+        }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = modifier.testTag("daily_summary_card")
+        modifier = modifier.testTag("daily_summary_card"),
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     "RESUMO DIÁRIO",
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 11.sp,
                     letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
                 )
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = when (summary.dataSource) {
-                        DailySummaryDataSource.ONLINE -> MaterialTheme.colorScheme.primaryContainer
-                        DailySummaryDataSource.CACHED -> MaterialTheme.colorScheme.secondaryContainer
-                        DailySummaryDataSource.PARTIAL -> MaterialTheme.colorScheme.errorContainer
-                    }
+                    color =
+                        when (summary.dataSource) {
+                            DailySummaryDataSource.ONLINE -> MaterialTheme.colorScheme.primaryContainer
+                            DailySummaryDataSource.CACHED -> MaterialTheme.colorScheme.secondaryContainer
+                            DailySummaryDataSource.PARTIAL -> MaterialTheme.colorScheme.errorContainer
+                        },
                 ) {
                     Text(
                         summary.dataSource.label,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = when (summary.dataSource) {
-                            DailySummaryDataSource.ONLINE -> MaterialTheme.colorScheme.onPrimaryContainer
-                            DailySummaryDataSource.CACHED -> MaterialTheme.colorScheme.onSecondaryContainer
-                            DailySummaryDataSource.PARTIAL -> MaterialTheme.colorScheme.onErrorContainer
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .testTag("daily_summary_source")
+                        color =
+                            when (summary.dataSource) {
+                                DailySummaryDataSource.ONLINE -> MaterialTheme.colorScheme.onPrimaryContainer
+                                DailySummaryDataSource.CACHED -> MaterialTheme.colorScheme.onSecondaryContainer
+                                DailySummaryDataSource.PARTIAL -> MaterialTheme.colorScheme.onErrorContainer
+                            },
+                        modifier =
+                            Modifier
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("daily_summary_source"),
                     )
                 }
             }
@@ -540,20 +547,20 @@ internal fun DailySummaryCard(
                     "Período: ${dateFormatter.format(summary.windowStart)} até ${dateFormatter.format(summary.windowEnd)}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.testTag("daily_summary_period")
+                    modifier = Modifier.testTag("daily_summary_period"),
                 )
                 Text(
                     "Fuso horário: ${summary.zoneId.id}",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("daily_summary_timezone")
+                    modifier = Modifier.testTag("daily_summary_timezone"),
                 )
                 if (summary.dataSource == DailySummaryDataSource.CACHED && summary.cachedAtMillis != null) {
                     Text(
                         "Cache atualizado em: ${dateFormatter.format(Instant.ofEpochMilli(summary.cachedAtMillis))}",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("daily_summary_cached_timestamp")
+                        modifier = Modifier.testTag("daily_summary_cached_timestamp"),
                     )
                 }
             }
@@ -564,66 +571,72 @@ internal fun DailySummaryCard(
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 DailyMetricBox(
                     title = "Notificações",
                     count = if (notificationsUnavailable) "—" else "${summary.metrics.totalNotifications}",
                     detail = if (notificationsUnavailable) "indisponível" else "${summary.metrics.unreadNotifications} não lidas",
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("daily_summary_metric_notifications")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("daily_summary_metric_notifications"),
                 )
                 DailyMetricBox(
                     title = "Revisões PR",
                     count = if (notificationsUnavailable) "—" else "${summary.metrics.reviewRequests}",
                     detail = if (notificationsUnavailable) "indisponível" else "solicitações",
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("daily_summary_metric_reviews")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("daily_summary_metric_reviews"),
                 )
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 DailyMetricBox(
                     title = "CI / Workflows",
                     count = if (workflowsUnavailable) "—" else "${summary.metrics.successfulWorkflows} / ${summary.metrics.failedWorkflows}",
                     detail = if (workflowsUnavailable) "indisponível" else "sucesso / falha",
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("daily_summary_metric_workflows")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("daily_summary_metric_workflows"),
                 )
                 DailyMetricBox(
                     title = "Issues ativas",
                     count = if (issuesUnavailable) "—" else "${summary.metrics.activeIssues}",
                     detail = if (issuesUnavailable) "indisponível" else "no período",
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("daily_summary_metric_issues")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("daily_summary_metric_issues"),
                 )
             }
 
-            val ciScopeNote = formatDailySummaryCiScope(
-                status = summary.workflowsStatus,
-                monitoredRepositories = summary.monitoredCiRepositories
-            )
+            val ciScopeNote =
+                formatDailySummaryCiScope(
+                    status = summary.workflowsStatus,
+                    monitoredRepositories = summary.monitoredCiRepositories,
+                )
             val showRetry = summary.dataSource == DailySummaryDataSource.PARTIAL && onRetry != null
             if (ciScopeNote != null || showRetry) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (ciScopeNote != null) {
                         Text(
                             ciScopeNote,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("daily_summary_ci_scope")
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .testTag("daily_summary_ci_scope"),
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -632,7 +645,7 @@ internal fun DailySummaryCard(
                         TextButton(
                             onClick = onRetry!!,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.testTag("daily_summary_retry_button")
+                            modifier = Modifier.testTag("daily_summary_retry_button"),
                         ) {
                             Text("Tentar novamente")
                         }
@@ -646,9 +659,10 @@ internal fun DailySummaryCard(
                     clipboardManager.setText(AnnotatedString(markdown))
                     copied = true
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("daily_summary_export_button")
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("daily_summary_export_button"),
             ) {
                 Text("Exportar Markdown")
             }
@@ -657,7 +671,7 @@ internal fun DailySummaryCard(
                 AccessibleStatusBanner(
                     text = "Resumo copiado em formato Markdown!",
                     leadingIcon = Icons.Outlined.CheckCircle,
-                    modifier = Modifier.testTag("daily_summary_export_feedback")
+                    modifier = Modifier.testTag("daily_summary_export_feedback"),
                 )
             }
         }
@@ -669,16 +683,16 @@ private fun DailyMetricBox(
     title: String,
     count: String,
     detail: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        modifier = modifier.semantics(mergeDescendants = true) {}
+        modifier = modifier.semantics(mergeDescendants = true) {},
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(count, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -688,11 +702,15 @@ private fun DailyMetricBox(
 }
 
 @Composable
-private fun AccountMetric(value: Long?, label: String, modifier: Modifier) {
+private fun AccountMetric(
+    value: Long?,
+    label: String,
+    modifier: Modifier,
+) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$label: ${value ?: "Indisponível"}" }
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$label: ${value ?: "Indisponível"}" },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(value?.toString() ?: "Indisponível", fontSize = 23.sp, fontWeight = FontWeight.Bold)
@@ -702,11 +720,14 @@ private fun AccountMetric(value: Long?, label: String, modifier: Modifier) {
 }
 
 @Composable
-internal fun NotIntegratedScreen(title: String, feature: String) {
+internal fun NotIntegratedScreen(
+    title: String,
+    feature: String,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.Start
+        horizontalAlignment = Alignment.Start,
     ) {
         Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Ainda não integrado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)

@@ -8,7 +8,6 @@ import java.io.File
 import java.security.MessageDigest
 
 class ReleaseDeliveryVerificationTest {
-
     private val projectRoot: File by lazy {
         var current = File(System.getProperty("user.dir") ?: ".")
         while (!File(current, "settings.gradle.kts").exists()) {
@@ -39,8 +38,13 @@ class ReleaseDeliveryVerificationTest {
     fun releaseApkMatchesSha256Sums() {
         val releaseApk = File(projectRoot, "app/build/outputs/apk/release/ControleGitHub-v2.10.0.apk")
         assumeTrue("Gere ControleGitHub-v2.10.0.apk para verificar seu checksum", releaseApk.isFile)
-        val expectedHash = File(projectRoot, "SHA256SUMS.txt").readText(Charsets.UTF_8)
-            .trim().split("\\s+".toRegex(), limit = 2).first().uppercase()
+        val expectedHash =
+            File(projectRoot, "SHA256SUMS.txt")
+                .readText(Charsets.UTF_8)
+                .trim()
+                .split("\\s+".toRegex(), limit = 2)
+                .first()
+                .uppercase()
         val digest = MessageDigest.getInstance("SHA-256")
         releaseApk.inputStream().use { input ->
             val buffer = ByteArray(16 * 1024)
@@ -69,7 +73,10 @@ class ReleaseDeliveryVerificationTest {
         val manualFile = File(projectRoot, "docs/MANUAL_DO_USUARIO.md")
         assertTrue("docs/MANUAL_DO_USUARIO.md deve existir", manualFile.exists())
         val manualText = manualFile.readText(Charsets.UTF_8)
-        assertTrue("Manual deve orientar sobre autenticação Device Flow", manualText.contains("Device Flow") || manualText.contains("github.com/login/device"))
+        assertTrue(
+            "Manual deve orientar sobre autenticação Device Flow",
+            manualText.contains("Device Flow") || manualText.contains("github.com/login/device"),
+        )
         assertTrue("Manual deve orientar sobre o Kanban local", manualText.contains("Kanban"))
         assertTrue("Manual deve orientar sobre o modo offline", manualText.contains("offline") || manualText.contains("Offline"))
         assertTrue("Manual deve orientar sobre logout seguro", manualText.contains("Sair") || manualText.contains("Logout"))
@@ -77,9 +84,18 @@ class ReleaseDeliveryVerificationTest {
         val operacaoFile = File(projectRoot, "docs/OPERACAO_E_SUPORTE.md")
         assertTrue("docs/OPERACAO_E_SUPORTE.md deve existir", operacaoFile.exists())
         val operacaoText = operacaoFile.readText(Charsets.UTF_8)
-        assertTrue("Guia de operação deve descrever revogação remota no portal do GitHub", operacaoText.contains("settings/applications") || operacaoText.contains("Authorized OAuth Apps"))
-        assertTrue("Guia de operação deve conter procedimentos de suporte e issues", operacaoText.contains("github.com/playertwo1/controlegithub/issues"))
-        assertTrue("Guia de operação deve conter orientações de compatibilidade e rollback", operacaoText.contains("Rollback") || operacaoText.contains("rollback"))
+        assertTrue(
+            "Guia de operação deve descrever revogação remota no portal do GitHub",
+            operacaoText.contains("settings/applications") || operacaoText.contains("Authorized OAuth Apps"),
+        )
+        assertTrue(
+            "Guia de operação deve conter procedimentos de suporte e issues",
+            operacaoText.contains("github.com/playertwo1/controlegithub/issues"),
+        )
+        assertTrue(
+            "Guia de operação deve conter orientações de compatibilidade e rollback",
+            operacaoText.contains("Rollback") || operacaoText.contains("rollback"),
+        )
     }
 
     @Test
@@ -88,8 +104,13 @@ class ReleaseDeliveryVerificationTest {
         assertTrue("plan/tasks.json deve existir", tasksFile.exists())
         val json = tasksFile.readText(Charsets.UTF_8)
 
-        val idMatches = "\"id\"\\s*:\\s*\"(C\\d{2}\\.\\d+)\"".toRegex().findAll(json).map { it.groupValues[1] }
-            .filter { it.substring(1, 3).toInt() <= 20 }.toList()
+        val idMatches =
+            "\"id\"\\s*:\\s*\"(C\\d{2}\\.\\d+)\""
+                .toRegex()
+                .findAll(json)
+                .map { it.groupValues[1] }
+                .filter { it.substring(1, 3).toInt() <= 20 }
+                .toList()
         assertEquals("O backlog da v1.0 (C00–C20) deve conter exatamente 42 tarefas", 42, idMatches.size)
         assertTrue("Deve conter a tarefa inicial C00.1", idMatches.contains("C00.1"))
         assertTrue("Deve conter a tarefa final C20.2", idMatches.contains("C20.2"))
