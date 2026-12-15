@@ -43,7 +43,7 @@ class NavigationTestActivity : ComponentActivity() {
                                 .onSuccess { preferenceError = false }
                                 .onFailure { preferenceError = true }
                         }
-                    }
+                    },
                 )
             }
         }

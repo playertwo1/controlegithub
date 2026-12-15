@@ -10,19 +10,19 @@ class AppShortcutsTest {
     fun mapsAllFourStaticShortcutsToExpectedPages() {
         assertEquals(
             SHORTCUT_PAGE_SUMMARY,
-            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/summary")
+            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/summary"),
         )
         assertEquals(
             SHORTCUT_PAGE_REPOS,
-            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/repos")
+            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/repos"),
         )
         assertEquals(
             SHORTCUT_PAGE_WORK,
-            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/work")
+            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/work"),
         )
         assertEquals(
             SHORTCUT_PAGE_NOTIFICATIONS,
-            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/notifications")
+            resolveAppShortcutPage(Intent.ACTION_VIEW, "controlegithub://shortcut/notifications"),
         )
     }
 

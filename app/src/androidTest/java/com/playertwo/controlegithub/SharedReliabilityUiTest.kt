@@ -15,6 +15,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -24,10 +28,6 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertEquals
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SharedReliabilityUiTest {
@@ -36,34 +36,38 @@ class SharedReliabilityUiTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private fun fixtureSession(isOffline: Boolean = false) = GitHubSession(
-        user = GitHubUser("fixture-user", "https://github.com/fixture-user"),
-        credentials = SessionCredentials("fixture-token"),
-        isOffline = isOffline
-    )
+    private fun fixtureSession(isOffline: Boolean = false) =
+        GitHubSession(
+            user = GitHubUser("fixture-user", "https://github.com/fixture-user"),
+            credentials = SessionCredentials("fixture-token"),
+            isOffline = isOffline,
+        )
 
-    private fun fixtureIssue() = GitHubIssue(
-        number = 18,
-        title = "Fixture issue",
-        state = GitHubIssueState.OPEN,
-        repository = "fixture-owner/fixture-repo",
-        author = "fixture-author",
-        assignees = emptyList(),
-        labels = listOf("bug"),
-        updatedAt = null
-    )
+    private fun fixtureIssue() =
+        GitHubIssue(
+            number = 18,
+            title = "Fixture issue",
+            state = GitHubIssueState.OPEN,
+            repository = "fixture-owner/fixture-repo",
+            author = "fixture-author",
+            assignees = emptyList(),
+            labels = listOf("bug"),
+            updatedAt = null,
+        )
 
-    private fun fixturePullRequest() = GitHubPullRequest(
-        number = 42,
-        title = "Fixture PR",
-        state = GitHubPullRequestState.OPEN,
-        repository = "fixture-owner/fixture-repo",
-        author = "other-author",
-        labels = emptyList(),
-        updatedAt = null
-    )
+    private fun fixturePullRequest() =
+        GitHubPullRequest(
+            number = 42,
+            title = "Fixture PR",
+            state = GitHubPullRequestState.OPEN,
+            repository = "fixture-owner/fixture-repo",
+            author = "other-author",
+            labels = emptyList(),
+            updatedAt = null,
+        )
 
-    private fun issueJson() = """
+    private fun issueJson() =
+        """
         {
           "number": 18,
           "title": "Fixture issue",
@@ -74,9 +78,10 @@ class SharedReliabilityUiTest {
           "labels": [{"name": "bug"}],
           "updated_at": "2026-10-01T10:00:00Z"
         }
-    """.trimIndent()
+        """.trimIndent()
 
-    private fun prJson() = """
+    private fun prJson() =
+        """
         {
           "number": 42,
           "title": "Fixture PR",
@@ -88,7 +93,7 @@ class SharedReliabilityUiTest {
           "base": {"ref": "main", "repo": {"full_name": "fixture-owner/fixture-repo"}},
           "html_url": "https://github.com/fixture-owner/fixture-repo/pull/42"
         }
-    """.trimIndent()
+        """.trimIndent()
 
     @Test
     fun issueEdit401TriggersSessionExpiredExactlyOnce() {
@@ -110,7 +115,7 @@ class SharedReliabilityUiTest {
                         issue = fixtureIssue(),
                         onBack = {},
                         onSessionExpired = { expiredCount.incrementAndGet() },
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -149,7 +154,7 @@ class SharedReliabilityUiTest {
                         issue = fixtureIssue(),
                         onBack = {},
                         onSessionExpired = { expiredCount.incrementAndGet() },
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -186,7 +191,7 @@ class SharedReliabilityUiTest {
                         issue = fixtureIssue(),
                         onBack = {},
                         onSessionExpired = { expiredCount.incrementAndGet() },
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -209,35 +214,38 @@ class SharedReliabilityUiTest {
         val resetEpochSeconds = (System.currentTimeMillis() / 1_000L) + 180L
         val expectedHint = formatRateLimitRetryHint(formatLocalRetryTime(context, resetEpochSeconds * 1_000L))
         val now = Instant.parse("2026-10-17T15:00:00Z")
-        val partialSummary = DailySummary(
-            windowStart = now.minusSeconds(86400),
-            windowEnd = now,
-            zoneId = ZoneId.of("America/Sao_Paulo"),
-            metrics = DailySummaryMetrics(
-                totalNotifications = 2,
-                unreadNotifications = 1,
-                reviewRequests = 0,
-                mentions = 0,
-                successfulWorkflows = 0,
-                failedWorkflows = 0,
-                activeIssues = 1,
-                notificationsStatus = DailySummarySourceStatus.LIVE,
-                workflowsStatus = DailySummarySourceStatus.UNAVAILABLE,
-                issuesStatus = DailySummarySourceStatus.LIVE,
-                monitoredCiRepositories = 0
-            ),
-            items = emptyList(),
-            dataSource = DailySummaryDataSource.PARTIAL
-        )
+        val partialSummary =
+            DailySummary(
+                windowStart = now.minusSeconds(86400),
+                windowEnd = now,
+                zoneId = ZoneId.of("America/Sao_Paulo"),
+                metrics =
+                    DailySummaryMetrics(
+                        totalNotifications = 2,
+                        unreadNotifications = 1,
+                        reviewRequests = 0,
+                        mentions = 0,
+                        successfulWorkflows = 0,
+                        failedWorkflows = 0,
+                        activeIssues = 1,
+                        notificationsStatus = DailySummarySourceStatus.LIVE,
+                        workflowsStatus = DailySummarySourceStatus.UNAVAILABLE,
+                        issuesStatus = DailySummarySourceStatus.LIVE,
+                        monitoredCiRepositories = 0,
+                    ),
+                items = emptyList(),
+                dataSource = DailySummaryDataSource.PARTIAL,
+            )
 
         UiReliabilityServer {
             UiStubResponse(
                 statusCode = 429,
-                headers = mapOf(
-                    "X-RateLimit-Remaining" to "0",
-                    "X-RateLimit-Reset" to resetEpochSeconds.toString()
-                ),
-                body = "{}"
+                headers =
+                    mapOf(
+                        "X-RateLimit-Remaining" to "0",
+                        "X-RateLimit-Reset" to resetEpochSeconds.toString(),
+                    ),
+                body = "{}",
             )
         }.use { server ->
             compose.setContent {
@@ -252,7 +260,7 @@ class SharedReliabilityUiTest {
                             onSessionExpired = {},
                             onLogout = {},
                             onAppearance = {},
-                            providedSummary = partialSummary
+                            providedSummary = partialSummary,
                         )
                     }
                 }
@@ -276,11 +284,12 @@ class SharedReliabilityUiTest {
         UiReliabilityServer {
             UiStubResponse(
                 statusCode = 429,
-                headers = mapOf(
-                    "X-RateLimit-Remaining" to "0",
-                    "X-RateLimit-Reset" to resetEpochSeconds.toString()
-                ),
-                body = "{}"
+                headers =
+                    mapOf(
+                        "X-RateLimit-Remaining" to "0",
+                        "X-RateLimit-Reset" to resetEpochSeconds.toString(),
+                    ),
+                body = "{}",
             )
         }.use { server ->
             compose.setContent {
@@ -295,7 +304,7 @@ class SharedReliabilityUiTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onLogout = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -320,11 +329,12 @@ class SharedReliabilityUiTest {
         UiReliabilityServer {
             UiStubResponse(
                 statusCode = 429,
-                headers = mapOf(
-                    "X-RateLimit-Remaining" to "0",
-                    "X-RateLimit-Reset" to resetEpochSeconds.toString()
-                ),
-                body = "{}"
+                headers =
+                    mapOf(
+                        "X-RateLimit-Remaining" to "0",
+                        "X-RateLimit-Reset" to resetEpochSeconds.toString(),
+                    ),
+                body = "{}",
             )
         }.use { server ->
             compose.setContent {
@@ -336,7 +346,7 @@ class SharedReliabilityUiTest {
                         issue = fixtureIssue(),
                         onBack = {},
                         onSessionExpired = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -356,11 +366,12 @@ class SharedReliabilityUiTest {
         UiReliabilityServer {
             UiStubResponse(
                 statusCode = 429,
-                headers = mapOf(
-                    "X-RateLimit-Remaining" to "0",
-                    "X-RateLimit-Reset" to resetEpochSeconds.toString()
-                ),
-                body = "{}"
+                headers =
+                    mapOf(
+                        "X-RateLimit-Remaining" to "0",
+                        "X-RateLimit-Reset" to resetEpochSeconds.toString(),
+                    ),
+                body = "{}",
             )
         }.use { server ->
             compose.setContent {
@@ -372,7 +383,7 @@ class SharedReliabilityUiTest {
                         pullRequest = fixturePullRequest(),
                         onBack = {},
                         onSessionExpired = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -387,7 +398,8 @@ class SharedReliabilityUiTest {
     @Test
     fun openingPullRequestFromCachedListPropagatesOfflineAndHidesEditors() {
         val cacheStore = ReliabilityMemoryCacheStore()
-        val cachedSearchPayload = """
+        val cachedSearchPayload =
+            """
             {
               "total_count": 1,
               "incomplete_results": false,
@@ -405,12 +417,12 @@ class SharedReliabilityUiTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
         cacheStore.put(
             "fixture-user",
             githubPullRequestsPath(GitHubPullRequestFilter.OPEN),
             cachedSearchPayload,
-            statusCode = 200
+            statusCode = 200,
         )
 
         UiReliabilityServer { requestLine ->
@@ -436,7 +448,7 @@ class SharedReliabilityUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         onShowIssues = {},
-                        cacheStore = cacheStore
+                        cacheStore = cacheStore,
                     )
                 }
             }
@@ -457,7 +469,8 @@ class SharedReliabilityUiTest {
     @Test
     fun openingPullRequestFromCachedNotificationsPropagatesOfflineAndHidesEditors() {
         val cacheStore = ReliabilityMemoryCacheStore()
-        val cachedNotificationsPayload = """
+        val cachedNotificationsPayload =
+            """
             [
               {
                 "id": "notif-pr-42",
@@ -475,12 +488,12 @@ class SharedReliabilityUiTest {
                 }
               }
             ]
-        """.trimIndent()
+            """.trimIndent()
         cacheStore.put(
             "fixture-user",
             GitHubNotificationPager.FIRST_PAGE_PATH,
             cachedNotificationsPayload,
-            statusCode = 200
+            statusCode = 200,
         )
 
         UiReliabilityServer { requestLine ->
@@ -503,7 +516,7 @@ class SharedReliabilityUiTest {
                         sessionRestoring = false,
                         onSessionExpired = {},
                         onAppearance = {},
-                        cacheStore = cacheStore
+                        cacheStore = cacheStore,
                     )
                 }
             }
@@ -529,53 +542,58 @@ class SharedReliabilityUiTest {
 private data class UiStubResponse(
     val statusCode: Int,
     val headers: Map<String, String> = emptyMap(),
-    val body: String = "{}"
+    val body: String = "{}",
 )
 
 private class UiReliabilityServer(
-    private val responder: (String) -> UiStubResponse
+    private val responder: (String) -> UiStubResponse,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
 
-    private val worker = Thread {
-        while (!server.isClosed) {
-            runCatching {
-                server.accept().use { socket ->
-                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                    val requestLine = reader.readLine() ?: return@use
-                    var contentLength = 0
-                    while (true) {
-                        val header = reader.readLine() ?: break
-                        if (header.isEmpty()) break
-                        if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                            contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val requestLine = reader.readLine() ?: return@use
+                        var contentLength = 0
+                        while (true) {
+                            val header = reader.readLine() ?: break
+                            if (header.isEmpty()) break
+                            if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                            }
                         }
-                    }
-                    if (contentLength > 0) {
-                        repeat(contentLength) { reader.read() }
-                    }
-                    val response = responder(requestLine)
-                    if (response.statusCode < 0) {
-                        return@use
-                    }
-                    val bytes = response.body.toByteArray(StandardCharsets.UTF_8)
-                    val headerLines = buildString {
-                        append("HTTP/1.1 ${response.statusCode} Status\r\n")
-                        append("Content-Type: application/json\r\n")
-                        response.headers.forEach { (k, v) -> append("$k: $v\r\n") }
-                        append("Content-Length: ${bytes.size}\r\n")
-                        append("Connection: close\r\n\r\n")
-                    }
-                    socket.getOutputStream().apply {
-                        write(headerLines.toByteArray(StandardCharsets.US_ASCII))
-                        write(bytes)
-                        flush()
+                        if (contentLength > 0) {
+                            repeat(contentLength) { reader.read() }
+                        }
+                        val response = responder(requestLine)
+                        if (response.statusCode < 0) {
+                            return@use
+                        }
+                        val bytes = response.body.toByteArray(StandardCharsets.UTF_8)
+                        val headerLines =
+                            buildString {
+                                append("HTTP/1.1 ${response.statusCode} Status\r\n")
+                                append("Content-Type: application/json\r\n")
+                                response.headers.forEach { (k, v) -> append("$k: $v\r\n") }
+                                append("Content-Length: ${bytes.size}\r\n")
+                                append("Connection: close\r\n\r\n")
+                            }
+                        socket.getOutputStream().apply {
+                            write(headerLines.toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
                     }
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()
@@ -586,11 +604,15 @@ private class UiReliabilityServer(
 private class ReliabilityMemoryCacheStore : GitHubCacheStore {
     private val entries = java.util.concurrent.ConcurrentHashMap<String, CachedResponse>()
 
-    private fun key(accountLogin: String, resourceKey: String): String =
-        "${accountLogin.trim().lowercase(java.util.Locale.ROOT)}|${resourceKey.trim()}"
+    private fun key(
+        accountLogin: String,
+        resourceKey: String,
+    ): String = "${accountLogin.trim().lowercase(java.util.Locale.ROOT)}|${resourceKey.trim()}"
 
-    override fun get(accountLogin: String, resourceKey: String): CachedResponse? =
-        entries[key(accountLogin, resourceKey)]
+    override fun get(
+        accountLogin: String,
+        resourceKey: String,
+    ): CachedResponse? = entries[key(accountLogin, resourceKey)]
 
     override fun put(
         accountLogin: String,
@@ -598,18 +620,19 @@ private class ReliabilityMemoryCacheStore : GitHubCacheStore {
         payload: String,
         statusCode: Int,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean {
         val now = System.currentTimeMillis()
-        entries[key(accountLogin, resourceKey)] = CachedResponse(
-            accountLogin = accountLogin.trim().lowercase(java.util.Locale.ROOT),
-            resourceKey = resourceKey.trim(),
-            payload = payload,
-            statusCode = statusCode,
-            createdAtMillis = now,
-            expiresAtMillis = now + ttlMillis,
-            etag = etag
-        )
+        entries[key(accountLogin, resourceKey)] =
+            CachedResponse(
+                accountLogin = accountLogin.trim().lowercase(java.util.Locale.ROOT),
+                resourceKey = resourceKey.trim(),
+                payload = payload,
+                statusCode = statusCode,
+                createdAtMillis = now,
+                expiresAtMillis = now + ttlMillis,
+                etag = etag,
+            )
         return true
     }
 
@@ -618,9 +641,10 @@ private class ReliabilityMemoryCacheStore : GitHubCacheStore {
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean = false
 
     override fun clear(accountLogin: String): Boolean = true
+
     override fun clearAll(): Boolean = true
 }

@@ -7,14 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppIconsTest {
-
     @Test
     fun iconsHaveStandardMaterialDimensionsAndPaths() {
-        val icons = listOf(
-            "Outlined.Code" to AppIcons.Code,
-            "Outlined.Folder" to AppIcons.Folder,
-            "Outlined.StarBorder" to AppIcons.StarBorder
-        )
+        val icons =
+            listOf(
+                "Outlined.Code" to AppIcons.Code,
+                "Outlined.Folder" to AppIcons.Folder,
+                "Outlined.StarBorder" to AppIcons.StarBorder,
+            )
 
         icons.forEach { (expectedName, icon) ->
             assertEquals(expectedName, icon.name)

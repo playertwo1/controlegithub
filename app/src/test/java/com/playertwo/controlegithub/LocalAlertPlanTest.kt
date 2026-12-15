@@ -20,10 +20,13 @@ class LocalAlertPlanTest {
     }
 
     @Test fun severalAlertsKeepSeparateDestinationsAndTheSummaryOpensTheInbox() {
-        val planned = planLocalAlerts(listOf(
-            alert("pr-9", "acme/android", "Abrir pull request"),
-            alert("issue-3", "other/repo", "Atualizar texto")
-        ))
+        val planned =
+            planLocalAlerts(
+                listOf(
+                    alert("pr-9", "acme/android", "Abrir pull request"),
+                    alert("issue-3", "other/repo", "Atualizar texto"),
+                ),
+            )
 
         assertEquals(listOf("pr-9", "issue-3", null), planned.map { it.threadId })
         assertEquals(listOf(false, false, true), planned.map { it.summary })
@@ -38,7 +41,11 @@ class LocalAlertPlanTest {
         assertTrue(planLocalAlerts(emptyList()).isEmpty())
     }
 
-    private fun alert(id: String, repository: String, title: String) = GitHubNotification(
+    private fun alert(
+        id: String,
+        repository: String,
+        title: String,
+    ) = GitHubNotification(
         id = id,
         unread = true,
         reason = "mention",
@@ -47,6 +54,6 @@ class LocalAlertPlanTest {
         repositoryId = 1L,
         repositoryFullName = repository,
         updatedAt = null,
-        subjectApiUrl = null
+        subjectApiUrl = null,
     )
 }

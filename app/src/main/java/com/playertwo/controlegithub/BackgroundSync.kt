@@ -18,24 +18,30 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-internal class SyncPreferences(context: Context) {
+internal class SyncPreferences(
+    context: Context,
+) {
     private val dataStore = context.applicationContext.preferencesDataStore
 
-    val syncEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[KEY_SYNC_ENABLED] ?: true
-    }
+    val syncEnabled: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_SYNC_ENABLED] ?: true
+        }
 
-    val syncWifiOnly: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[KEY_SYNC_WIFI_ONLY] ?: false
-    }
+    val syncWifiOnly: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_SYNC_WIFI_ONLY] ?: false
+        }
 
-    val syncRequiresBatteryNotLow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[KEY_SYNC_BATTERY_NOT_LOW] ?: true
-    }
+    val syncRequiresBatteryNotLow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_SYNC_BATTERY_NOT_LOW] ?: true
+        }
 
-    val syncIntervalMinutes: Flow<Long> = dataStore.data.map { preferences ->
-        preferences[KEY_SYNC_INTERVAL_MINUTES] ?: 15L
-    }
+    val syncIntervalMinutes: Flow<Long> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_SYNC_INTERVAL_MINUTES] ?: 15L
+        }
 
     suspend fun setSyncEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_SYNC_ENABLED] = enabled }
@@ -65,27 +71,24 @@ internal object SyncScheduler {
     const val JOB_ID = 2026
     const val MIN_INTERVAL_MINUTES = 15L
 
-    fun calculatePeriodMillis(intervalMinutes: Long): Long {
-        return maxOf(intervalMinutes, MIN_INTERVAL_MINUTES) * 60 * 1000L
-    }
+    fun calculatePeriodMillis(intervalMinutes: Long): Long = maxOf(intervalMinutes, MIN_INTERVAL_MINUTES) * 60 * 1000L
 
-    fun resolveRequiredNetworkType(wifiOnly: Boolean): Int {
-        return if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
-    }
+    fun resolveRequiredNetworkType(wifiOnly: Boolean): Int = if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
 
     fun buildJobInfo(
         context: Context,
         enabled: Boolean,
         intervalMinutes: Long,
         wifiOnly: Boolean,
-        requiresBatteryNotLow: Boolean
+        requiresBatteryNotLow: Boolean,
     ): JobInfo? {
         if (!enabled) return null
         val component = ComponentName(context, BackgroundSyncJobService::class.java)
         val periodMillis = calculatePeriodMillis(intervalMinutes)
         val networkType = resolveRequiredNetworkType(wifiOnly)
 
-        return JobInfo.Builder(JOB_ID, component)
+        return JobInfo
+            .Builder(JOB_ID, component)
             .setPeriodic(periodMillis)
             .setRequiredNetworkType(networkType)
             .setRequiresBatteryNotLow(requiresBatteryNotLow)
@@ -98,7 +101,7 @@ internal object SyncScheduler {
         enabled: Boolean,
         intervalMinutes: Long,
         wifiOnly: Boolean,
-        requiresBatteryNotLow: Boolean
+        requiresBatteryNotLow: Boolean,
     ): Boolean {
         val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return false
         if (!enabled) {
@@ -111,7 +114,7 @@ internal object SyncScheduler {
 
     suspend fun schedule(
         context: Context,
-        preferences: SyncPreferences = SyncPreferences(context)
+        preferences: SyncPreferences = SyncPreferences(context),
     ): Boolean {
         val enabled = preferences.syncEnabled.first()
         val interval = preferences.syncIntervalMinutes.first()
@@ -154,11 +157,12 @@ class BackgroundSyncJobService : JobService() {
                 val cacheStore = SQLiteGitHubCacheStore(applicationContext)
                 val client = GitHubHttpClient()
                 val cached = cacheStore.get(userLogin, "/notifications")
-                val call = client.get(
-                    path = "/notifications",
-                    accessToken = credentials.accessToken,
-                    ifNoneMatch = cached?.etag
-                )
+                val call =
+                    client.get(
+                        path = "/notifications",
+                        accessToken = credentials.accessToken,
+                        ifNoneMatch = cached?.etag,
+                    )
                 activeCall = call
                 val response = call.execute()
 
@@ -169,7 +173,7 @@ class BackgroundSyncJobService : JobService() {
                                 accountLogin = userLogin,
                                 resourceKey = "/notifications",
                                 revalidatedAtMillis = System.currentTimeMillis(),
-                                etag = response.headers.etag ?: cached?.etag
+                                etag = response.headers.etag ?: cached?.etag,
                             )
                         } else {
                             cacheStore.put(
@@ -177,7 +181,7 @@ class BackgroundSyncJobService : JobService() {
                                 resourceKey = "/notifications",
                                 payload = response.body,
                                 statusCode = response.statusCode,
-                                etag = response.headers.etag
+                                etag = response.headers.etag,
                             )
                             if (response.body.isNotBlank()) {
                                 try {
@@ -199,7 +203,10 @@ class BackgroundSyncJobService : JobService() {
                             }
                         }
                     }
-                    else -> Unit
+
+                    else -> {
+                        Unit
+                    }
                 }
             } catch (_: Exception) {
                 // Silently handle exceptions in background to prevent process crash
@@ -219,4 +226,3 @@ class BackgroundSyncJobService : JobService() {
         return false // Don't force reschedule if cancelled by OS
     }
 }
-

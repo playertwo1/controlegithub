@@ -1,49 +1,49 @@
 package com.playertwo.controlegithub
 
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.test.espresso.Espresso.closeSoftKeyboard
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.Worker
-import androidx.work.WorkerParameters
-import androidx.work.WorkManager
-import androidx.work.workDataOf
-import android.content.Context
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.net.InetAddress
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.TimeUnit
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.espresso.Espresso.pressBack
-import androidx.test.filters.SdkSuppress
-import org.json.JSONObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class GitHubRepositoryDetailScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -108,7 +108,11 @@ class GitHubRepositoryDetailScreenTest {
             }
             compose.onNodeWithText("Fechar").performClick()
             compose.onNodeWithTag("markdown_image_preview_dialog").assertDoesNotExist()
-            compose.onNodeWithText("unsafe").performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+            compose
+                .onNodeWithText("unsafe")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertHasNoClickAction()
             compose.onNodeWithText("external image").performScrollTo().performTouchInput { click() }
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("markdown_image_preview_dialog").fetchSemanticsNodes().isNotEmpty()
@@ -128,7 +132,9 @@ class GitHubRepositoryDetailScreenTest {
 
             api.description = "Descrição atualizada no GitHub"
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithContentDescription("Atualizar detalhe").fetchSemanticsNodes()
+                compose
+                    .onAllNodesWithContentDescription("Atualizar detalhe")
+                    .fetchSemanticsNodes()
                     .any { !it.config.contains(SemanticsProperties.Disabled) }
             }
             compose.onNodeWithContentDescription("Atualizar detalhe").performScrollTo().performClick()
@@ -303,17 +309,26 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
-    @Test @SdkSuppress(minSdkVersion = 26, maxSdkVersion = 28)
+    @Test
+    @SdkSuppress(minSdkVersion = 26, maxSdkVersion = 28)
     fun cancellingSafDestinationPickerDoesNotQueueDownload() {
         val assetId = nextReleaseAssetIdForTest()
         val workName = releaseAssetWorkName(1, assetId)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand(command)
-        ).bufferedReader().use { it.readText() }
-        fun resumedPackage() = shell("dumpsys activity activities")
-            .lineSequence().firstOrNull { "mResumedActivity:" in it }
-            ?.substringAfter(" u0 ")?.substringBefore('/')
+
+        fun shell(command: String) =
+            android.os.ParcelFileDescriptor
+                .AutoCloseInputStream(
+                    instrumentation.uiAutomation.executeShellCommand(command),
+                ).bufferedReader()
+                .use { it.readText() }
+
+        fun resumedPackage() =
+            shell("dumpsys activity activities")
+                .lineSequence()
+                .firstOrNull { "mResumedActivity:" in it }
+                ?.substringAfter(" u0 ")
+                ?.substringBefore('/')
         DetailApi(releaseAssetId = assetId).use { api ->
             showRepositories(api)
             openDetail(api)
@@ -332,22 +347,29 @@ class GitHubRepositoryDetailScreenTest {
             }
             instrumentation.uiAutomation.waitForIdle(500, 5_000)
             assertEquals(instrumentation.targetContext.packageName, resumedPackage())
-            assertTrue(WorkManager.getInstance(
-                instrumentation.targetContext
-            ).getWorkInfosForUniqueWork(workName).get().isEmpty())
+            assertTrue(
+                WorkManager
+                    .getInstance(
+                        instrumentation.targetContext,
+                    ).getWorkInfosForUniqueWork(workName)
+                    .get()
+                    .isEmpty(),
+            )
         }
     }
 
     @Test fun completedReleaseAssetShowsManualInstallAction() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val manager = WorkManager.getInstance(context)
-        val request = OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>().setInputData(
-            workDataOf(
-                ReleaseDownloadKeys.OUTPUT_URI to "content://media/external/downloads/1",
-                ReleaseDownloadKeys.HASH_STATUS to "verified",
-                ReleaseDownloadKeys.HASH_SOURCE to "GitHub"
-            )
-        ).build()
+        val request =
+            OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>()
+                .setInputData(
+                    workDataOf(
+                        ReleaseDownloadKeys.OUTPUT_URI to "content://media/external/downloads/1",
+                        ReleaseDownloadKeys.HASH_STATUS to "verified",
+                        ReleaseDownloadKeys.HASH_SOURCE to "GitHub",
+                    ),
+                ).build()
         val workName = releaseAssetWorkName(1, 19)
         manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, request).result.get()
         compose.waitUntil(10_000) { manager.getWorkInfoById(request.id).get()?.state == WorkInfo.State.SUCCEEDED }
@@ -369,7 +391,7 @@ class GitHubRepositoryDetailScreenTest {
 
             assertTrue(
                 "O teste requer permissão de instalação manual negada no AVD",
-                !context.packageManager.canRequestPackageInstalls()
+                !context.packageManager.canRequestPackageInstalls(),
             )
             compose.onNodeWithText("Instalar").performClick()
             compose.onNodeWithText("Permitir instalação manual").assertIsDisplayed()
@@ -384,12 +406,14 @@ class GitHubRepositoryDetailScreenTest {
         val manager = WorkManager.getInstance(context)
         val assetId = nextReleaseAssetIdForTest()
         val workName = releaseAssetWorkName(1, assetId)
-        val request = OneTimeWorkRequestBuilder<FailedReleaseDownloadWorkerForUiTest>().setInputData(
-            workDataOf(
-                ReleaseDownloadKeys.ERROR to "hash_mismatch",
-                ReleaseDownloadKeys.HASH_SOURCE to "GitHub"
-            )
-        ).build()
+        val request =
+            OneTimeWorkRequestBuilder<FailedReleaseDownloadWorkerForUiTest>()
+                .setInputData(
+                    workDataOf(
+                        ReleaseDownloadKeys.ERROR to "hash_mismatch",
+                        ReleaseDownloadKeys.HASH_SOURCE to "GitHub",
+                    ),
+                ).build()
         manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, request).result.get()
         compose.waitUntil(10_000) { manager.getWorkInfoById(request.id).get()?.state == WorkInfo.State.FAILED }
 
@@ -400,12 +424,16 @@ class GitHubRepositoryDetailScreenTest {
                 compose.onNodeWithText("Releases e APKs").performScrollTo().performClick()
                 compose.waitUntil(10_000) {
                     api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/releases?") } &&
-                        compose.onAllNodesWithText("Versão 1.0", useUnmergedTree = true)
-                            .fetchSemanticsNodes().isNotEmpty()
+                        compose
+                            .onAllNodesWithText("Versão 1.0", useUnmergedTree = true)
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
                 }
                 compose.onNodeWithText("Versão 1.0", useUnmergedTree = true).performClick()
-                compose.onNodeWithText("Hash não confere com GitHub; arquivo descartado.")
-                    .performScrollTo().assertIsDisplayed()
+                compose
+                    .onNodeWithText("Hash não confere com GitHub; arquivo descartado.")
+                    .performScrollTo()
+                    .assertIsDisplayed()
                 compose.onNodeWithText("Instalar").assertDoesNotExist()
             }
         } finally {
@@ -413,7 +441,8 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
-    @Test @SdkSuppress(minSdkVersion = 29)
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun workerFailureBeforeTransferDeletesSelectedDestination() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val resolver = context.contentResolver
@@ -421,22 +450,31 @@ class GitHubRepositoryDetailScreenTest {
         val manager = WorkManager.getInstance(context)
         val assetId = nextReleaseAssetIdForTest()
         val workName = releaseAssetWorkName(1, assetId)
-        val request = OneTimeWorkRequestBuilder<GitHubReleaseDownloadWorker>().setInputData(
-            workDataOf(
-                ReleaseDownloadKeys.OWNER to "acme",
-                ReleaseDownloadKeys.REPO to "Mobile",
-                ReleaseDownloadKeys.REPOSITORY_ID to 1L,
-                ReleaseDownloadKeys.ASSET_ID to assetId,
-                ReleaseDownloadKeys.ASSET_NAME to "worker-failure.apk",
-                ReleaseDownloadKeys.ASSET_SIZE to Long.MAX_VALUE,
-                ReleaseDownloadKeys.DESTINATION_URI to destination.toString()
-            )
-        ).build()
+        val request =
+            OneTimeWorkRequestBuilder<GitHubReleaseDownloadWorker>()
+                .setInputData(
+                    workDataOf(
+                        ReleaseDownloadKeys.OWNER to "acme",
+                        ReleaseDownloadKeys.REPO to "Mobile",
+                        ReleaseDownloadKeys.REPOSITORY_ID to 1L,
+                        ReleaseDownloadKeys.ASSET_ID to assetId,
+                        ReleaseDownloadKeys.ASSET_NAME to "worker-failure.apk",
+                        ReleaseDownloadKeys.ASSET_SIZE to Long.MAX_VALUE,
+                        ReleaseDownloadKeys.DESTINATION_URI to destination.toString(),
+                    ),
+                ).build()
 
         try {
             manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, request).result.get()
             compose.waitUntil(10_000) { manager.getWorkInfoById(request.id).get()?.state == WorkInfo.State.FAILED }
-            assertEquals("no_space", manager.getWorkInfoById(request.id).get()?.outputData?.getString(ReleaseDownloadKeys.ERROR))
+            assertEquals(
+                "no_space",
+                manager
+                    .getWorkInfoById(request.id)
+                    .get()
+                    ?.outputData
+                    ?.getString(ReleaseDownloadKeys.ERROR),
+            )
             assertTrue("failed worker should remove the empty destination", !mediaStoreRowExists(resolver, destination))
         } finally {
             manager.cancelUniqueWork(workName)
@@ -444,7 +482,8 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
-    @Test @SdkSuppress(minSdkVersion = 29)
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun cancellingQueuedDownloadDeletesSelectedDestination() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val resolver = context.contentResolver
@@ -452,19 +491,20 @@ class GitHubRepositoryDetailScreenTest {
         val manager = WorkManager.getInstance(context)
         val assetId = nextReleaseAssetIdForTest()
         val workName = releaseAssetWorkName(1, assetId)
-        val request = OneTimeWorkRequestBuilder<QueuedReleaseDownloadWorkerForUiTest>()
-            .setInitialDelay(1, TimeUnit.HOURS)
-            .setInputData(
-                workDataOf(
-                    ReleaseDownloadKeys.OWNER to "acme",
-                    ReleaseDownloadKeys.REPO to "Mobile",
-                    ReleaseDownloadKeys.REPOSITORY_ID to 1L,
-                    ReleaseDownloadKeys.ASSET_ID to assetId,
-                    ReleaseDownloadKeys.ASSET_NAME to "queued-cancel.apk",
-                    ReleaseDownloadKeys.ASSET_SIZE to 1L,
-                    ReleaseDownloadKeys.DESTINATION_URI to destination.toString()
-                )
-            ).build()
+        val request =
+            OneTimeWorkRequestBuilder<QueuedReleaseDownloadWorkerForUiTest>()
+                .setInitialDelay(1, TimeUnit.HOURS)
+                .setInputData(
+                    workDataOf(
+                        ReleaseDownloadKeys.OWNER to "acme",
+                        ReleaseDownloadKeys.REPO to "Mobile",
+                        ReleaseDownloadKeys.REPOSITORY_ID to 1L,
+                        ReleaseDownloadKeys.ASSET_ID to assetId,
+                        ReleaseDownloadKeys.ASSET_NAME to "queued-cancel.apk",
+                        ReleaseDownloadKeys.ASSET_SIZE to 1L,
+                        ReleaseDownloadKeys.DESTINATION_URI to destination.toString(),
+                    ),
+                ).build()
 
         try {
             rememberReleaseDownloadDestination(context, workName, destination)
@@ -476,8 +516,10 @@ class GitHubRepositoryDetailScreenTest {
                 compose.onNodeWithText("Releases e APKs").performScrollTo().performClick()
                 compose.waitUntil(10_000) {
                     api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/releases?") } &&
-                        compose.onAllNodesWithText("Versão 1.0", useUnmergedTree = true)
-                            .fetchSemanticsNodes().isNotEmpty()
+                        compose
+                            .onAllNodesWithText("Versão 1.0", useUnmergedTree = true)
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
                 }
                 compose.onNodeWithText("Versão 1.0", useUnmergedTree = true).performClick()
                 compose.onNodeWithText("Cancelar", useUnmergedTree = true).performScrollTo().performClick()
@@ -489,7 +531,8 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
-    @Test @SdkSuppress(minSdkVersion = 29)
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun logoutCancellationDeletesQueuedDownloadDestination() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val resolver = context.contentResolver
@@ -497,11 +540,12 @@ class GitHubRepositoryDetailScreenTest {
         val manager = WorkManager.getInstance(context)
         val assetId = nextReleaseAssetIdForTest()
         val workName = releaseAssetWorkName(1, assetId)
-        val request = OneTimeWorkRequestBuilder<QueuedReleaseDownloadWorkerForUiTest>()
-            .setInitialDelay(1, TimeUnit.HOURS)
-            .addTag(RELEASE_DOWNLOAD_WORK_TAG)
-            .addTag(workName)
-            .build()
+        val request =
+            OneTimeWorkRequestBuilder<QueuedReleaseDownloadWorkerForUiTest>()
+                .setInitialDelay(1, TimeUnit.HOURS)
+                .addTag(RELEASE_DOWNLOAD_WORK_TAG)
+                .addTag(workName)
+                .build()
 
         try {
             rememberReleaseDownloadDestination(context, workName, destination)
@@ -522,8 +566,10 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Releases e APKs").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/releases?") } &&
-                    compose.onAllNodesWithText("Nenhuma release publicada neste repositório.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Nenhuma release publicada neste repositório.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Nenhuma release publicada neste repositório.").assertIsDisplayed()
             compose.onNodeWithText("Versão 1.0").assertDoesNotExist()
@@ -537,8 +583,10 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Releases e APKs").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/releases?") } &&
-                    compose.onAllNodesWithText("O GitHub está com instabilidade. Tente novamente mais tarde.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("O GitHub está com instabilidade. Tente novamente mais tarde.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("O GitHub está com instabilidade. Tente novamente mais tarde.").assertIsDisplayed()
             compose.onNodeWithText("Versão 1.0").assertDoesNotExist()
@@ -563,8 +611,10 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Corrigir sincronização offline").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/issues/14 ") } &&
-                    compose.onAllNodesWithText("Detalhe completo da issue 14 do repositório.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Detalhe completo da issue 14 do repositório.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Detalhe completo da issue 14 do repositório.").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar às issues").performClick()
@@ -573,16 +623,20 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithTag("repo_work_tab_pulls").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=open&per_page=50") } &&
-                    compose.onAllNodesWithText("Implementar aba de PRs do repositório")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Implementar aba de PRs do repositório")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Implementar aba de PRs do repositório").assertIsDisplayed()
 
             compose.onNodeWithText("Implementar aba de PRs do repositório").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls/21 ") } &&
-                    compose.onAllNodesWithText("Detalhe completo do pull request 21.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Detalhe completo do pull request 21.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Detalhe completo do pull request 21.").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar aos pull requests").performClick()
@@ -603,14 +657,15 @@ class GitHubRepositoryDetailScreenTest {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/actions/workflows?") }
             }
             assertEquals(listOf("CI Android", "Deploy"), parseGitHubWorkflows(api.actionsResponses.single()).map { it.name })
-            val workflowsRendered = runCatching {
-                compose.waitUntil(20_000) {
-                    compose.onAllNodesWithText("CI Android", substring = true).fetchSemanticsNodes().isNotEmpty()
-                }
-            }.isSuccess
+            val workflowsRendered =
+                runCatching {
+                    compose.waitUntil(20_000) {
+                        compose.onAllNodesWithText("CI Android", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                }.isSuccess
             assertTrue(
                 "Workflow list was not rendered. Requests: ${api.paths}; responses: ${api.responsesSent}. Compose tree: ${compose.onRoot().printToString()}",
-                workflowsRendered
+                workflowsRendered,
             )
             compose.onNodeWithText("CI Android", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Desativado manualmente", substring = true).assertIsDisplayed()
@@ -618,30 +673,34 @@ class GitHubRepositoryDetailScreenTest {
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/actions/workflows/42/runs?") }
             }
-            assertTrue("Workflow run endpoint was not called: ${api.paths}; responses: ${api.responsesSent}",
-                api.paths.any { it.contains("/actions/workflows/42/runs?") })
-            val runRendered = runCatching {
-                compose.waitUntil(20_000) {
-                    compose.onAllNodesWithText("#17", substring = true).fetchSemanticsNodes().isNotEmpty()
-                }
-            }.isSuccess
+            assertTrue(
+                "Workflow run endpoint was not called: ${api.paths}; responses: ${api.responsesSent}",
+                api.paths.any { it.contains("/actions/workflows/42/runs?") },
+            )
+            val runRendered =
+                runCatching {
+                    compose.waitUntil(20_000) {
+                        compose.onAllNodesWithText("#17", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                }.isSuccess
             assertTrue(
                 "Workflow run was not rendered. Requests: ${api.paths}; responses: ${api.responsesSent}. Compose tree: ${compose.onRoot().printToString()}",
-                runRendered
+                runRendered,
             )
             compose.onNodeWithText("Falhou", substring = true).assertIsDisplayed()
             compose.onNodeWithText("#17", substring = true).performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/actions/runs/9001/jobs?") }
             }
-            val jobsRendered = runCatching {
-                compose.waitUntil(20_000) {
-                    compose.onAllNodesWithText("Build and test", substring = true).fetchSemanticsNodes().isNotEmpty()
-                }
-            }.isSuccess
+            val jobsRendered =
+                runCatching {
+                    compose.waitUntil(20_000) {
+                        compose.onAllNodesWithText("Build and test", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                }.isSuccess
             assertTrue(
                 "Job row not rendered. Requests: ${api.paths}; responses: ${api.responsesSent}. Compose tree: ${compose.onRoot().printToString()}",
-                jobsRendered
+                jobsRendered,
             )
             compose.onNodeWithText("Build and test", substring = true).assertIsDisplayed()
             compose.onNodeWithText("main", substring = true).assertIsDisplayed()
@@ -651,8 +710,10 @@ class GitHubRepositoryDetailScreenTest {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/actions/jobs/500/logs") }
             }
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Este recurso não está disponível para sua conta.")
-                    .fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithText("Este recurso não está disponível para sua conta.")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
             compose.onNodeWithText("Este recurso não está disponível para sua conta.").assertIsDisplayed()
             compose.onNodeWithText("Este job ainda não tem logs.").assertDoesNotExist()
@@ -673,8 +734,10 @@ class GitHubRepositoryDetailScreenTest {
             }
             compose.waitUntil(20_000) {
                 compose.onAllNodesWithText("#17", substring = true).fetchSemanticsNodes().isNotEmpty() ||
-                    compose.onAllNodesWithText("Não foi possível interpretar a resposta do GitHub.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Não foi possível interpretar a resposta do GitHub.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Falhou", substring = true).assertIsDisplayed()
         }
@@ -685,14 +748,22 @@ class GitHubRepositoryDetailScreenTest {
             showRepositories(api)
             openActions(api)
             compose.waitUntil(20_000) {
-                compose.onAllNodesWithText("Este repositório não tem workflows do GitHub Actions.")
-                    .fetchSemanticsNodes().isNotEmpty() ||
-                    compose.onAllNodesWithText("Sua conta não tem permissão para acessar este recurso.")
-                        .fetchSemanticsNodes().isNotEmpty() ||
-                    compose.onAllNodesWithText("Este recurso não está disponível para sua conta.")
-                        .fetchSemanticsNodes().isNotEmpty() ||
-                    compose.onAllNodesWithText("Não foi possível interpretar a resposta do GitHub.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithText("Este repositório não tem workflows do GitHub Actions.")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty() ||
+                    compose
+                        .onAllNodesWithText("Sua conta não tem permissão para acessar este recurso.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty() ||
+                    compose
+                        .onAllNodesWithText("Este recurso não está disponível para sua conta.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty() ||
+                    compose
+                        .onAllNodesWithText("Não foi possível interpretar a resposta do GitHub.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("Este repositório não tem workflows do GitHub Actions.").assertIsDisplayed()
             compose.onNodeWithText("Sua conta não tem permissão para acessar este recurso.").assertDoesNotExist()
@@ -704,8 +775,10 @@ class GitHubRepositoryDetailScreenTest {
             showRepositories(api)
             openActions(api)
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Sua conta não tem permissão para acessar este recurso.")
-                    .fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithText("Sua conta não tem permissão para acessar este recurso.")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
             compose.onNodeWithText("Este repositório não tem workflows do GitHub Actions.").assertDoesNotExist()
         }
@@ -819,7 +892,9 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithText("Tentar novamente").performClick()
             compose.waitUntil(5_000) {
                 api.metadataRequests.get() == 2 &&
-                    compose.onAllNodesWithText("Tentar novamente").fetchSemanticsNodes()
+                    compose
+                        .onAllNodesWithText("Tentar novamente")
+                        .fetchSemanticsNodes()
                         .any { it.config.contains(SemanticsProperties.Disabled) }
             }
             compose.onNodeWithText("Tentar novamente").assertIsNotEnabled()
@@ -872,7 +947,9 @@ class GitHubRepositoryDetailScreenTest {
             openDetail(api)
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("repo_star_button").fetchSemanticsNodes()
+                compose
+                    .onAllNodesWithTag("repo_star_button")
+                    .fetchSemanticsNodes()
                     .any { !it.config.contains(SemanticsProperties.Disabled) }
             }
             compose.onNodeWithText("Estrela no GitHub").assertIsDisplayed()
@@ -945,10 +1022,11 @@ class GitHubRepositoryDetailScreenTest {
     @Test fun launcherShortcutOpensTargetTabWhenAuthenticated() {
         DetailApi().use { api ->
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val session = GitHubSession(
-                GitHubUser("fixture-user", "https://github.com/fixture-user"),
-                SessionCredentials("instrumentation-fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("instrumentation-fixture-token"),
+                )
             var consumed = false
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
@@ -970,7 +1048,7 @@ class GitHubRepositoryDetailScreenTest {
                         onThemeModeChange = {},
                         apiClient = GitHubHttpClient(api.baseUrl),
                         initialShortcutPage = SHORTCUT_PAGE_REPOS,
-                        onShortcutConsumed = { consumed = true }
+                        onShortcutConsumed = { consumed = true },
                     )
                 }
             }
@@ -981,7 +1059,11 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
-    private fun openDetail(api: DetailApi, expectedRequests: Int = 3, expectedText: String = "Branch padrão") {
+    private fun openDetail(
+        api: DetailApi,
+        expectedRequests: Int = 3,
+        expectedText: String = "Branch padrão",
+    ) {
         compose.waitUntil(10_000) {
             api.requestCount.get() >= 1 &&
                 compose.onAllNodesWithText("acme/Mobile").fetchSemanticsNodes().isNotEmpty()
@@ -1004,13 +1086,14 @@ class GitHubRepositoryDetailScreenTest {
     private fun showRepositories(
         api: DetailApi,
         imageLoader: GitHubMarkdownImageLoader = testImageLoader().first,
-        onSessionExpired: () -> Unit = {}
+        onSessionExpired: () -> Unit = {},
     ) {
         val client = GitHubHttpClient(baseUrl = api.baseUrl)
-        val session = GitHubSession(
-            GitHubUser("fixture-user", "https://github.com/fixture-user"),
-            SessionCredentials("instrumentation-fixture-token")
-        )
+        val session =
+            GitHubSession(
+                GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                SessionCredentials("instrumentation-fixture-token"),
+            )
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalGitHubMarkdownImageLoader provides imageLoader) {
@@ -1024,7 +1107,7 @@ class GitHubRepositoryDetailScreenTest {
                         onConnected = { true },
                         onSessionExpired = { onSessionExpired() },
                         onLogout = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -1033,34 +1116,47 @@ class GitHubRepositoryDetailScreenTest {
 
     private fun testImageLoader(): Pair<GitHubMarkdownImageLoader, ConcurrentLinkedQueue<String>> {
         val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val bytes = ByteArrayOutputStream().use { output ->
-            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-            output.toByteArray()
-        }.also { bitmap.recycle() }
+        val bytes =
+            ByteArrayOutputStream()
+                .use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    output.toByteArray()
+                }.also { bitmap.recycle() }
         val requestedUrls = ConcurrentLinkedQueue<String>()
-        val loader = GitHubMarkdownImageLoader { url ->
-            requestedUrls.add(url.toString())
-            TestImageConnection(url, bytes)
-        }
+        val loader =
+            GitHubMarkdownImageLoader { url ->
+                requestedUrls.add(url.toString())
+                TestImageConnection(url, bytes)
+            }
         return loader to requestedUrls
     }
 
-    private class TestImageConnection(url: URL, private val bytes: ByteArray) : HttpURLConnection(url) {
+    private class TestImageConnection(
+        url: URL,
+        private val bytes: ByteArray,
+    ) : HttpURLConnection(url) {
         override fun connect() = Unit
+
         override fun disconnect() = Unit
+
         override fun usingProxy() = false
+
         override fun getResponseCode() = HTTP_OK
+
         override fun getContentLengthLong() = bytes.size.toLong()
+
         override fun getContentType() = "image/png"
+
         override fun getInputStream() = ByteArrayInputStream(bytes)
     }
 
     private fun showFullApp(api: DetailApi) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val session = GitHubSession(
-            GitHubUser("fixture-user", "https://github.com/fixture-user"),
-            SessionCredentials("instrumentation-fixture-token")
-        )
+        val session =
+            GitHubSession(
+                GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                SessionCredentials("instrumentation-fixture-token"),
+            )
         val sessionState = androidx.compose.runtime.mutableStateOf<GitHubSession?>(session)
         val (imageLoader) = testImageLoader()
         compose.setContent {
@@ -1079,30 +1175,39 @@ class GitHubRepositoryDetailScreenTest {
                         favoriteCleanupError = false,
                         onRetrySession = {},
                         onRetrySessionCleanup = {},
-                        onConnected = { connected -> sessionState.value = connected; true },
+                        onConnected = { connected ->
+                            sessionState.value = connected
+                            true
+                        },
                         onSessionExpired = { sessionState.value = null },
                         onLogout = {},
                         onThemeModeChange = {},
-                        apiClient = GitHubHttpClient(api.baseUrl)
+                        apiClient = GitHubHttpClient(api.baseUrl),
                     )
                 }
             }
         }
     }
 
-    private fun newPendingDownload(context: Context, name: String) =
-        requireNotNull(context.contentResolver.insert(
+    private fun newPendingDownload(
+        context: Context,
+        name: String,
+    ) = requireNotNull(
+        context.contentResolver.insert(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-        ))
+            },
+        ),
+    )
 
-    private fun mediaStoreRowExists(resolver: android.content.ContentResolver, uri: android.net.Uri) =
-        resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } ?: false
+    private fun mediaStoreRowExists(
+        resolver: android.content.ContentResolver,
+        uri: android.net.Uri,
+    ) = resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } ?: false
 
     private fun nextReleaseAssetIdForTest() = System.nanoTime().coerceAtLeast(1L)
 
@@ -1118,7 +1223,7 @@ class GitHubRepositoryDetailScreenTest {
         private val paginatedActionsWorkflows: Boolean = false,
         private val releaseStatus: Int = 200,
         private val emptyReleases: Boolean = false,
-        private val releaseAssetId: Long = nextTestReleaseAssetId()
+        private val releaseAssetId: Long = nextTestReleaseAssetId(),
     ) : AutoCloseable {
         private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
@@ -1128,10 +1233,14 @@ class GitHubRepositoryDetailScreenTest {
         val paths = ConcurrentLinkedQueue<String>()
         val actionsResponses = ConcurrentLinkedQueue<String>()
         val responsesSent = ConcurrentLinkedQueue<String>()
+
         @Volatile var description = "Fixture detail"
+
         @Volatile var starred = false
+
         @Volatile var watching = false
-        private val readme = """# Intro
+        private val readme =
+            """# Intro
             |<script>literal</script>
             |
             |<p align="center">HTML paragraph works</p>
@@ -1153,156 +1262,256 @@ class GitHubRepositoryDetailScreenTest {
             |```sh
             |echo safe
             |```
-        """.trimMargin()
-        private val readmeBody = JSONObject()
-            .put("encoding", "base64")
-            .put("content", Base64.getEncoder().encodeToString(readme.toByteArray(StandardCharsets.UTF_8)))
-            .toString()
-        private val docsReadmeBody = JSONObject()
-            .put("encoding", "base64")
-            .put("content", Base64.getEncoder().encodeToString(
-                "# Docs README loaded\n\n[other repository](https://github.com/acme/other)".toByteArray(StandardCharsets.UTF_8)
-            ))
-            .toString()
-        private val otherReadmeBody = JSONObject()
-            .put("encoding", "base64")
-            .put("content", Base64.getEncoder().encodeToString("# Other README loaded".toByteArray(StandardCharsets.UTF_8)))
-            .toString()
+            """.trimMargin()
+        private val readmeBody =
+            JSONObject()
+                .put("encoding", "base64")
+                .put("content", Base64.getEncoder().encodeToString(readme.toByteArray(StandardCharsets.UTF_8)))
+                .toString()
+        private val docsReadmeBody =
+            JSONObject()
+                .put("encoding", "base64")
+                .put(
+                    "content",
+                    Base64.getEncoder().encodeToString(
+                        "# Docs README loaded\n\n[other repository](https://github.com/acme/other)".toByteArray(StandardCharsets.UTF_8),
+                    ),
+                ).toString()
+        private val otherReadmeBody =
+            JSONObject()
+                .put("encoding", "base64")
+                .put("content", Base64.getEncoder().encodeToString("# Other README loaded".toByteArray(StandardCharsets.UTF_8)))
+                .toString()
 
-        private val acceptThread = Thread {
-            while (!server.isClosed) {
-                try {
-                    var responseRequestLine: String? = null
-                    server.accept().use { socket ->
-                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                        val requestLine = reader.readLine().orEmpty()
-                        var contentLength = 0
-                        var line = reader.readLine()
-                        while (!line.isNullOrEmpty()) {
-                            if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                                contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+        private val acceptThread =
+            Thread {
+                while (!server.isClosed) {
+                    try {
+                        var responseRequestLine: String? = null
+                        server.accept().use { socket ->
+                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val requestLine = reader.readLine().orEmpty()
+                            var contentLength = 0
+                            var line = reader.readLine()
+                            while (!line.isNullOrEmpty()) {
+                                if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                                line = reader.readLine()
                             }
-                            line = reader.readLine()
-                        }
-                        if (contentLength > 0) {
-                            val buffer = CharArray(contentLength)
-                            var offset = 0
-                            while (offset < contentLength) {
-                                val read = reader.read(buffer, offset, contentLength - offset)
-                                if (read == -1) break
-                                offset += read
+                            if (contentLength > 0) {
+                                val buffer = CharArray(contentLength)
+                                var offset = 0
+                                while (offset < contentLength) {
+                                    val read = reader.read(buffer, offset, contentLength - offset)
+                                    if (read == -1) break
+                                    offset += read
+                                }
                             }
-                        }
-                        val isSocialRequest = requestLine.contains("/user/starred/") ||
-                            requestLine.contains("/subscription ")
-                        if (!isSocialRequest) {
-                            requestCount.incrementAndGet()
-                        }
-                        paths.add(requestLine)
+                            val isSocialRequest =
+                                requestLine.contains("/user/starred/") ||
+                                    requestLine.contains("/subscription ")
+                            if (!isSocialRequest) {
+                                requestCount.incrementAndGet()
+                            }
+                            paths.add(requestLine)
 
-                        if (requestLine.startsWith("GET /repos/acme/Mobile/readme")) readmeRequests.incrementAndGet()
-                        val metadataAttempt = if (requestLine.startsWith("GET /repos/acme/Mobile ")) metadataRequests.incrementAndGet() else 0
-                        if (requestLine.startsWith("GET /repos/acme/Mobile ") && failMetadataNetworkOnce && metadataAttempt == 1) {
-                            continue
+                            if (requestLine.startsWith("GET /repos/acme/Mobile/readme")) readmeRequests.incrementAndGet()
+                            val metadataAttempt = if (requestLine.startsWith("GET /repos/acme/Mobile ")) metadataRequests.incrementAndGet() else 0
+                            if (requestLine.startsWith("GET /repos/acme/Mobile ") && failMetadataNetworkOnce && metadataAttempt == 1) {
+                                continue
+                            }
+                            val (status, body) =
+                                when {
+                                    requestLine.startsWith("GET /user/starred/acme/Mobile ") -> {
+                                        if (starred) 204 to "" else 404 to "{}"
+                                    }
+
+                                    requestLine.startsWith("PUT /user/starred/acme/Mobile ") -> {
+                                        starred = true
+                                        204 to ""
+                                    }
+
+                                    requestLine.startsWith("DELETE /user/starred/acme/Mobile ") -> {
+                                        starred = false
+                                        204 to ""
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/subscription ") -> {
+                                        if (watching) 200 to """{"subscribed":true}""" else 404 to "{}"
+                                    }
+
+                                    requestLine.startsWith("PUT /repos/acme/Mobile/subscription ") -> {
+                                        watching = true
+                                        200 to """{"subscribed":true}"""
+                                    }
+
+                                    requestLine.startsWith("DELETE /repos/acme/Mobile/subscription ") -> {
+                                        watching = false
+                                        204 to ""
+                                    }
+
+                                    requestLine.startsWith("GET /user/repos?") -> {
+                                        200 to repositoryList
+                                    }
+
+                                    requestLine.startsWith("GET /search/repositories?") -> {
+                                        200 to """{"total_count":1,"incomplete_results":false,"items":[{"id":3,"name":"other","full_name":"acme/other","owner":{"login":"acme"},"private":false,"description":"Other public repository","language":"Kotlin","stargazers_count":2}]}"""
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/docs/readme") -> {
+                                        docsReadmeStatus to if (docsReadmeStatus == 200) docsReadmeBody else "{}"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/docs ") -> {
+                                        200 to docsMetadata
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/other/readme") -> {
+                                        200 to otherReadmeBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/other ") -> {
+                                        200 to otherMetadata
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?page=2") -> {
+                                        200 to workflowsNextPageBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?") -> {
+                                        actionsWorkflowsStatus to
+                                            when {
+                                                actionsWorkflowsStatus != 200 -> "{}"
+                                                emptyActionsWorkflows -> """{"total_count":0,"workflows":[]}"""
+                                                paginatedActionsWorkflows -> workflowsFirstPageBody
+                                                else -> workflowsBody
+                                            }
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/actions/runs?") -> {
+                                        200 to runsBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows/42/runs?") -> {
+                                        200 to runsBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/actions/runs/9001/jobs?") -> {
+                                        200 to jobsBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/releases?") -> {
+                                        releaseStatus to
+                                            when {
+                                                releaseStatus != 200 -> "{}"
+                                                emptyReleases -> "[]"
+                                                else -> releasesBody
+                                            }
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues?state=") -> {
+                                        200 to repoIssuesBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues/14 ") -> {
+                                        200 to repoIssue14DetailBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues/14/comments?") -> {
+                                        200 to "[]"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/pulls?state=") -> {
+                                        200 to repoPullsBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/pulls/21 ") -> {
+                                        200 to repoPull21DetailBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues/21/comments?") -> {
+                                        200 to "[]"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/pulls/21/reviews?") -> {
+                                        200 to "[]"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/pulls/21/files?") -> {
+                                        200 to "[]"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/commits/") -> {
+                                        200 to """{"total_count":0,"check_runs":[],"state":"success","statuses":[]}"""
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/readme") -> {
+                                        readmeStatus to if (readmeStatus == 200) readmeBody else "{}"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile ") -> {
+                                        val selectedStatus = if (failMetadataServerOnce && metadataAttempt == 1) 503 else metadataStatus
+                                        selectedStatus to if (selectedStatus == 200) metadataBody() else "{}"
+                                    }
+
+                                    else -> {
+                                        404 to "{}"
+                                    }
+                                }
+                            if (requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?")) actionsResponses.add(body)
+                            if (metadataAttempt > 1 && metadataRetryDelayMillis > 0) {
+                                Thread.sleep(metadataRetryDelayMillis)
+                            }
+                            val bytes = if (status == 204) ByteArray(0) else body.toByteArray(StandardCharsets.UTF_8)
+                            val reason =
+                                when (status) {
+                                    200 -> "OK"
+                                    204 -> "No Content"
+                                    401 -> "Unauthorized"
+                                    403 -> "Forbidden"
+                                    429 -> "Too Many Requests"
+                                    503 -> "Service Unavailable"
+                                    else -> "Not Found"
+                                }
+                            val headers =
+                                (
+                                    "HTTP/1.1 $status $reason\r\n" +
+                                        (if (status == 204) "" else "Content-Type: application/json\r\n") +
+                                        (if (status == 429) "Retry-After: 2\r\n" else "") +
+                                        (
+                                            if (paginatedActionsWorkflows && requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?")) {
+                                                "Link: <http://127.0.0.1:${server.localPort}/repos/acme/Mobile/actions/workflows?page=2&per_page=50>; rel=\"next\"\r\n"
+                                            } else {
+                                                ""
+                                            }
+                                        ) +
+                                        (if (status == 204) "" else "Content-Length: ${bytes.size}\r\n") +
+                                        "Connection: close\r\n\r\n"
+                                ).toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write(headers)
+                                if (bytes.isNotEmpty()) write(bytes)
+                                flush()
+                            }
+                            responseRequestLine = requestLine
                         }
-                        val (status, body) = when {
-                            requestLine.startsWith("GET /user/starred/acme/Mobile ") -> if (starred) 204 to "" else 404 to "{}"
-                            requestLine.startsWith("PUT /user/starred/acme/Mobile ") -> {
-                                starred = true
-                                204 to ""
-                            }
-                            requestLine.startsWith("DELETE /user/starred/acme/Mobile ") -> {
-                                starred = false
-                                204 to ""
-                            }
-                            requestLine.startsWith("GET /repos/acme/Mobile/subscription ") -> if (watching) 200 to """{"subscribed":true}""" else 404 to "{}"
-                            requestLine.startsWith("PUT /repos/acme/Mobile/subscription ") -> {
-                                watching = true
-                                200 to """{"subscribed":true}"""
-                            }
-                            requestLine.startsWith("DELETE /repos/acme/Mobile/subscription ") -> {
-                                watching = false
-                                204 to ""
-                            }
-                            requestLine.startsWith("GET /user/repos?") -> 200 to repositoryList
-                            requestLine.startsWith("GET /search/repositories?") -> 200 to """{"total_count":1,"incomplete_results":false,"items":[{"id":3,"name":"other","full_name":"acme/other","owner":{"login":"acme"},"private":false,"description":"Other public repository","language":"Kotlin","stargazers_count":2}]}"""
-                            requestLine.startsWith("GET /repos/acme/docs/readme") -> docsReadmeStatus to if (docsReadmeStatus == 200) docsReadmeBody else "{}"
-                            requestLine.startsWith("GET /repos/acme/docs ") -> 200 to docsMetadata
-                            requestLine.startsWith("GET /repos/acme/other/readme") -> 200 to otherReadmeBody
-                            requestLine.startsWith("GET /repos/acme/other ") -> 200 to otherMetadata
-                            requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?page=2") -> 200 to workflowsNextPageBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?") -> actionsWorkflowsStatus to when {
-                                actionsWorkflowsStatus != 200 -> "{}"
-                                emptyActionsWorkflows -> """{"total_count":0,"workflows":[]}"""
-                                paginatedActionsWorkflows -> workflowsFirstPageBody
-                                else -> workflowsBody
-                            }
-                            requestLine.startsWith("GET /repos/acme/Mobile/actions/runs?") -> 200 to runsBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows/42/runs?") -> 200 to runsBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/actions/runs/9001/jobs?") -> 200 to jobsBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/releases?") -> releaseStatus to when {
-                                releaseStatus != 200 -> "{}"
-                                emptyReleases -> "[]"
-                                else -> releasesBody
-                            }
-                            requestLine.startsWith("GET /repos/acme/Mobile/issues?state=") -> 200 to repoIssuesBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/issues/14 ") -> 200 to repoIssue14DetailBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/issues/14/comments?") -> 200 to "[]"
-                            requestLine.startsWith("GET /repos/acme/Mobile/pulls?state=") -> 200 to repoPullsBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/pulls/21 ") -> 200 to repoPull21DetailBody
-                            requestLine.startsWith("GET /repos/acme/Mobile/issues/21/comments?") -> 200 to "[]"
-                            requestLine.startsWith("GET /repos/acme/Mobile/pulls/21/reviews?") -> 200 to "[]"
-                            requestLine.startsWith("GET /repos/acme/Mobile/pulls/21/files?") -> 200 to "[]"
-                            requestLine.startsWith("GET /repos/acme/Mobile/commits/") -> 200 to """{"total_count":0,"check_runs":[],"state":"success","statuses":[]}"""
-                            requestLine.startsWith("GET /repos/acme/Mobile/readme") -> readmeStatus to if (readmeStatus == 200) readmeBody else "{}"
-                            requestLine.startsWith("GET /repos/acme/Mobile ") -> {
-                                val selectedStatus = if (failMetadataServerOnce && metadataAttempt == 1) 503 else metadataStatus
-                                selectedStatus to if (selectedStatus == 200) metadataBody() else "{}"
-                            }
-                            else -> 404 to "{}"
-                        }
-                        if (requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?")) actionsResponses.add(body)
-                        if (metadataAttempt > 1 && metadataRetryDelayMillis > 0) {
-                            Thread.sleep(metadataRetryDelayMillis)
-                        }
-                        val bytes = if (status == 204) ByteArray(0) else body.toByteArray(StandardCharsets.UTF_8)
-                        val reason = when (status) {
-                            200 -> "OK"
-                            204 -> "No Content"
-                            401 -> "Unauthorized"
-                            403 -> "Forbidden"
-                            429 -> "Too Many Requests"
-                            503 -> "Service Unavailable"
-                            else -> "Not Found"
-                        }
-                        val headers = (
-                            "HTTP/1.1 $status $reason\r\n" +
-                                (if (status == 204) "" else "Content-Type: application/json\r\n") +
-                                (if (status == 429) "Retry-After: 2\r\n" else "") +
-                                (if (paginatedActionsWorkflows && requestLine.startsWith("GET /repos/acme/Mobile/actions/workflows?"))
-                                    "Link: <http://127.0.0.1:${server.localPort}/repos/acme/Mobile/actions/workflows?page=2&per_page=50>; rel=\"next\"\r\n"
-                                else "") +
-                                (if (status == 204) "" else "Content-Length: ${bytes.size}\r\n") +
-                                "Connection: close\r\n\r\n"
-                            ).toByteArray(StandardCharsets.UTF_8)
-                        socket.getOutputStream().apply {
-                            write(headers)
-                            if (bytes.isNotEmpty()) write(bytes)
-                            flush()
-                        }
-                        responseRequestLine = requestLine
+                        responseRequestLine?.let(responsesSent::add)
+                    } catch (_: java.net.SocketException) {
                     }
-                    responseRequestLine?.let(responsesSent::add)
-                } catch (_: java.net.SocketException) { }
+                }
+            }.apply {
+                name = "repository-detail-fixture"
+                isDaemon = true
+                start()
             }
-        }.apply { name = "repository-detail-fixture"; isDaemon = true; start() }
 
         override fun close() {
             server.close()
             acceptThread.join(1_000)
         }
 
-        private fun metadataBody() = metadata.replace("Fixture detail", description)
+        private fun metadataBody() = METADATA.replace("Fixture detail", description)
 
         private val docsMetadata = """{
           "id":2,"name":"docs","full_name":"acme/docs","owner":{"login":"acme"},
@@ -1342,13 +1551,14 @@ class GitHubRepositoryDetailScreenTest {
 
         private companion object {
             private val nextReleaseAssetId = AtomicLong(System.currentTimeMillis() * 1_000)
+
             private fun nextTestReleaseAssetId() = nextReleaseAssetId.incrementAndGet()
 
             val repositoryList = """[
               {"id":1,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},"private":true,"description":"fixture list row","language":"Kotlin","stargazers_count":0},
               {"id":2,"name":"docs","full_name":"acme/docs","owner":{"login":"acme"},"private":false,"description":null,"language":"Markdown","stargazers_count":0}
             ]"""
-            const val metadata = """{
+            const val METADATA = """{
               "id":1,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},
               "private":true,"visibility":"internal","default_branch":"feature/mobile",
               "description":"Fixture detail","stargazers_count":0,"forks_count":null,
@@ -1358,14 +1568,23 @@ class GitHubRepositoryDetailScreenTest {
     }
 }
 
-class CompletedReleaseDownloadWorkerForUiTest(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+class CompletedReleaseDownloadWorkerForUiTest(
+    context: Context,
+    parameters: WorkerParameters,
+) : Worker(context, parameters) {
     override fun doWork(): Result = Result.success(inputData)
 }
 
-class FailedReleaseDownloadWorkerForUiTest(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+class FailedReleaseDownloadWorkerForUiTest(
+    context: Context,
+    parameters: WorkerParameters,
+) : Worker(context, parameters) {
     override fun doWork(): Result = Result.failure(inputData)
 }
 
-class QueuedReleaseDownloadWorkerForUiTest(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+class QueuedReleaseDownloadWorkerForUiTest(
+    context: Context,
+    parameters: WorkerParameters,
+) : Worker(context, parameters) {
     override fun doWork(): Result = Result.success()
 }

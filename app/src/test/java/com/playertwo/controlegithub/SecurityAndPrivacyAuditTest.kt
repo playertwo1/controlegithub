@@ -7,7 +7,6 @@ import org.junit.Test
 import java.io.File
 
 class SecurityAndPrivacyAuditTest {
-
     private fun findProjectRoot(): File {
         var current = File(System.getProperty("user.dir") ?: ".")
         while (!File(current, "PRIVACY.md").exists() && current.parentFile != null) {
@@ -56,14 +55,15 @@ class SecurityAndPrivacyAuditTest {
         val permissionRegex = Regex("""<uses-permission\s+android:name="([^"]+)"""")
         val declaredPermissions = permissionRegex.findAll(manifestContent).map { it.groupValues[1] }.toSet()
 
-        val expectedPermissions = setOf(
-            "android.permission.INTERNET",
-            "android.permission.ACCESS_NETWORK_STATE",
-            "android.permission.POST_NOTIFICATIONS",
-            "android.permission.FOREGROUND_SERVICE",
-            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-            "android.permission.REQUEST_INSTALL_PACKAGES"
-        )
+        val expectedPermissions =
+            setOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+                "android.permission.REQUEST_INSTALL_PACKAGES",
+            )
         assertEquals("Manifesto deve declarar somente permissões explicadas na política de privacidade", expectedPermissions, declaredPermissions)
 
         // Verifica proteções contra backup e extração
@@ -81,8 +81,10 @@ class SecurityAndPrivacyAuditTest {
 
         val requiredDomains = listOf("root", "file", "database", "sharedpref", "external")
         for (domain in requiredDomains) {
-            assertTrue("data_extraction_rules deve excluir domínio $domain em cloud-backup",
-                rulesContent.contains("<exclude domain=\"$domain\" path=\".\" />"))
+            assertTrue(
+                "data_extraction_rules deve excluir domínio $domain em cloud-backup",
+                rulesContent.contains("<exclude domain=\"$domain\" path=\".\" />"),
+            )
         }
     }
 

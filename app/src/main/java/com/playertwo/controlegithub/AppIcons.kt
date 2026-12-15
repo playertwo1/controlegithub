@@ -2,10 +2,41 @@ package com.playertwo.controlegithub
 
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 
 @Suppress("MagicNumber")
 internal object AppIcons {
+    private fun pathIcon(
+        name: String,
+        pathData: String,
+    ): ImageVector =
+        materialIcon(name = name) {
+            addPath(
+                pathData = PathParser().parsePathString(pathData).toNodes(),
+                fill = SolidColor(Color.Black),
+            )
+        }
+
+    val Description: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Description",
+            "M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z",
+        )
+    }
+
+    val Book: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Book",
+            "M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z",
+        )
+    }
+
+    val FilterList: ImageVector by lazy {
+        pathIcon("Outlined.FilterList", "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z")
+    }
     val Code: ImageVector by lazy {
         materialIcon(name = "Outlined.Code") {
             materialPath {

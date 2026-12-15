@@ -36,27 +36,29 @@ class DailySummaryUiTest {
         notificationsStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
         workflowsStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
         issuesStatus: DailySummarySourceStatus = DailySummarySourceStatus.LIVE,
-        monitoredCiRepositories: Int = 3
+        monitoredCiRepositories: Int = 3,
     ): DailySummary {
         val windowStart = now.minusSeconds(86400)
         val windowEnd = now
-        val metrics = DailySummaryMetrics(
-            totalNotifications = 5,
-            unreadNotifications = 2,
-            reviewRequests = 1,
-            mentions = 2,
-            successfulWorkflows = 3,
-            failedWorkflows = 1,
-            activeIssues = 4,
-            notificationsStatus = notificationsStatus,
-            workflowsStatus = workflowsStatus,
-            issuesStatus = issuesStatus,
-            monitoredCiRepositories = monitoredCiRepositories
-        )
-        val items = listOf(
-            DailySummaryItem("1", "Pull Request Review", "owner/repo · review_requested", "Notificação", now.minusSeconds(3600)),
-            DailySummaryItem("2", "CI Build", "owner/repo · success", "CI/CD", now.minusSeconds(7200))
-        )
+        val metrics =
+            DailySummaryMetrics(
+                totalNotifications = 5,
+                unreadNotifications = 2,
+                reviewRequests = 1,
+                mentions = 2,
+                successfulWorkflows = 3,
+                failedWorkflows = 1,
+                activeIssues = 4,
+                notificationsStatus = notificationsStatus,
+                workflowsStatus = workflowsStatus,
+                issuesStatus = issuesStatus,
+                monitoredCiRepositories = monitoredCiRepositories,
+            )
+        val items =
+            listOf(
+                DailySummaryItem("1", "Pull Request Review", "owner/repo · review_requested", "Notificação", now.minusSeconds(3600)),
+                DailySummaryItem("2", "CI Build", "owner/repo · success", "CI/CD", now.minusSeconds(7200)),
+            )
         return DailySummary(
             windowStart = windowStart,
             windowEnd = windowEnd,
@@ -64,7 +66,7 @@ class DailySummaryUiTest {
             metrics = metrics,
             items = items,
             dataSource = source,
-            cachedAtMillis = cachedAt
+            cachedAtMillis = cachedAt,
         )
     }
 
@@ -74,7 +76,7 @@ class DailySummaryUiTest {
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 DailySummaryCard(
-                    summary = summary
+                    summary = summary,
                 )
             }
         }
@@ -104,7 +106,7 @@ class DailySummaryUiTest {
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 DailySummaryCard(
-                    summary = summary
+                    summary = summary,
                 )
             }
         }
@@ -120,14 +122,15 @@ class DailySummaryUiTest {
 
     @Test
     fun dailySummaryDisplaysCachedSourceWhenOffline() {
-        val cachedSummary = fixtureSummary(
-            source = DailySummaryDataSource.CACHED,
-            cachedAt = 1729166400000L
-        )
+        val cachedSummary =
+            fixtureSummary(
+                source = DailySummaryDataSource.CACHED,
+                cachedAt = 1729166400000L,
+            )
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 DailySummaryCard(
-                    summary = cachedSummary
+                    summary = cachedSummary,
                 )
             }
         }
@@ -140,15 +143,16 @@ class DailySummaryUiTest {
     @Test
     fun dailySummaryDisplaysPartialCoverageSource() {
         var retried = false
-        val partialSummary = fixtureSummary(
-            source = DailySummaryDataSource.PARTIAL,
-            issuesStatus = DailySummarySourceStatus.UNAVAILABLE
-        )
+        val partialSummary =
+            fixtureSummary(
+                source = DailySummaryDataSource.PARTIAL,
+                issuesStatus = DailySummarySourceStatus.UNAVAILABLE,
+            )
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
                 DailySummaryCard(
                     summary = partialSummary,
-                    onRetry = { retried = true }
+                    onRetry = { retried = true },
                 )
             }
         }
@@ -165,73 +169,100 @@ class DailySummaryUiTest {
     fun homeScreenLoadsLiveMultiSourceSummaryAndExportsMarkdown() {
         val recentTime = Instant.now().minusSeconds(1800).toString()
         val clipboard = RecordingClipboardManager()
-        val recentStore = InMemoryRecentRepositoriesStore(
-            mapOf(
-                "octocat" to listOf(
-                    RecentRepositoryEntry(1L, "octocat", "app", "octocat/app"),
-                    RecentRepositoryEntry(2L, "octocat", "core", "octocat/core")
-                )
+        val recentStore =
+            InMemoryRecentRepositoriesStore(
+                mapOf(
+                    "octocat" to
+                        listOf(
+                            RecentRepositoryEntry(1L, "octocat", "app", "octocat/app"),
+                            RecentRepositoryEntry(2L, "octocat", "core", "octocat/core"),
+                        ),
+                ),
             )
-        )
         val cacheStore = UiTestMemoryCacheStore()
 
         DailySummaryStubServer { path ->
             when (path) {
-                "/user" -> 200 to """{"login":"octocat","html_url":"https://github.com/octocat","name":"Octocat","public_repos":5,"owned_private_repos":2,"followers":10}"""
-                GitHubNotificationPager.FIRST_PAGE_PATH -> 200 to """
-                    [
-                      {
-                        "id": "n-1",
-                        "unread": true,
-                        "reason": "review_requested",
-                        "updated_at": "$recentTime",
-                        "subject": {"title": "Review PR #9", "type": "PullRequest"},
-                        "repository": {"id": 1, "full_name": "octocat/app"}
-                      },
-                      {
-                        "id": "n-2",
-                        "unread": false,
-                        "reason": "mention",
-                        "updated_at": "$recentTime",
-                        "subject": {"title": "Already read mention", "type": "Issue"},
-                        "repository": {"id": 3, "full_name": "octocat/docs"}
-                      }
-                    ]
-                """.trimIndent()
-                githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> 200 to """
-                    [
-                      {
-                        "number": 12,
-                        "title": "Fix Home Summary",
-                        "state": "open",
-                        "html_url": "https://github.com/octocat/app/issues/12",
-                        "repository": {"full_name": "octocat/app"},
-                        "user": {"login": "octocat"},
-                        "assignees": [],
-                        "labels": [],
-                        "updated_at": "$recentTime"
-                      }
-                    ]
-                """.trimIndent()
-                "/repos/octocat/app/actions/runs?per_page=20" -> 200 to """
-                    {"workflow_runs":[{"id":101,"workflow_id":1,"name":"Android CI","run_number":7,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}
-                """.trimIndent()
-                "/repos/octocat/core/actions/runs?per_page=20" -> 200 to """
-                    {"workflow_runs":[{"id":102,"workflow_id":2,"name":"Core Lint","run_number":3,"event":"push","status":"completed","conclusion":"failure","head_branch":"main","created_at":"$recentTime"}]}
-                """.trimIndent()
-                "/repos/octocat/docs/actions/runs?per_page=20" -> 200 to """{"workflow_runs":[]}"""
-                else -> 404 to "{}"
+                "/user" -> {
+                    200 to """{"login":"octocat","html_url":"https://github.com/octocat","name":"Octocat","public_repos":5,"owned_private_repos":2,"followers":10}"""
+                }
+
+                GitHubNotificationPager.FIRST_PAGE_PATH -> {
+                    200 to
+                        """
+                        [
+                          {
+                            "id": "n-1",
+                            "unread": true,
+                            "reason": "review_requested",
+                            "updated_at": "$recentTime",
+                            "subject": {"title": "Review PR #9", "type": "PullRequest"},
+                            "repository": {"id": 1, "full_name": "octocat/app"}
+                          },
+                          {
+                            "id": "n-2",
+                            "unread": false,
+                            "reason": "mention",
+                            "updated_at": "$recentTime",
+                            "subject": {"title": "Already read mention", "type": "Issue"},
+                            "repository": {"id": 3, "full_name": "octocat/docs"}
+                          }
+                        ]
+                        """.trimIndent()
+                }
+
+                githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> {
+                    200 to
+                        """
+                        [
+                          {
+                            "number": 12,
+                            "title": "Fix Home Summary",
+                            "state": "open",
+                            "html_url": "https://github.com/octocat/app/issues/12",
+                            "repository": {"full_name": "octocat/app"},
+                            "user": {"login": "octocat"},
+                            "assignees": [],
+                            "labels": [],
+                            "updated_at": "$recentTime"
+                          }
+                        ]
+                        """.trimIndent()
+                }
+
+                "/repos/octocat/app/actions/runs?per_page=20" -> {
+                    200 to
+                        """
+                        {"workflow_runs":[{"id":101,"workflow_id":1,"name":"Android CI","run_number":7,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}
+                        """.trimIndent()
+                }
+
+                "/repos/octocat/core/actions/runs?per_page=20" -> {
+                    200 to
+                        """
+                        {"workflow_runs":[{"id":102,"workflow_id":2,"name":"Core Lint","run_number":3,"event":"push","status":"completed","conclusion":"failure","head_branch":"main","created_at":"$recentTime"}]}
+                        """.trimIndent()
+                }
+
+                "/repos/octocat/docs/actions/runs?per_page=20" -> {
+                    200 to """{"workflow_runs":[]}"""
+                }
+
+                else -> {
+                    404 to "{}"
+                }
             }
         }.use { server ->
-            val session = GitHubSession(
-                GitHubUser("octocat", "https://github.com/octocat"),
-                SessionCredentials("fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("octocat", "https://github.com/octocat"),
+                    SessionCredentials("fixture-token"),
+                )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     CompositionLocalProvider(
                         LocalRecentRepositoriesStore provides recentStore,
-                        LocalClipboardManager provides clipboard
+                        LocalClipboardManager provides clipboard,
                     ) {
                         GitHubHomeScreen(
                             modifier = Modifier,
@@ -242,7 +273,7 @@ class DailySummaryUiTest {
                             onSessionExpired = {},
                             onLogout = {},
                             onAppearance = {},
-                            cacheStore = cacheStore
+                            cacheStore = cacheStore,
                         )
                     }
                 }
@@ -275,19 +306,27 @@ class DailySummaryUiTest {
         val recentTime = Instant.now().minusSeconds(1800).toString()
         val failIssues = AtomicBoolean(true)
         val clipboard = RecordingClipboardManager()
-        val recentStore = InMemoryRecentRepositoriesStore(
-            mapOf("octocat" to listOf(RecentRepositoryEntry(1L, "octocat", "app", "octocat/app")))
-        )
+        val recentStore =
+            InMemoryRecentRepositoriesStore(
+                mapOf("octocat" to listOf(RecentRepositoryEntry(1L, "octocat", "app", "octocat/app"))),
+            )
 
         DailySummaryStubServer { path ->
             when (path) {
-                "/user" -> 200 to """{"login":"octocat","html_url":"https://github.com/octocat","name":"Octocat","public_repos":5,"owned_private_repos":2,"followers":10}"""
-                GitHubNotificationPager.FIRST_PAGE_PATH -> 200 to "[]"
+                "/user" -> {
+                    200 to """{"login":"octocat","html_url":"https://github.com/octocat","name":"Octocat","public_repos":5,"owned_private_repos":2,"followers":10}"""
+                }
+
+                GitHubNotificationPager.FIRST_PAGE_PATH -> {
+                    200 to "[]"
+                }
+
                 githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> {
                     if (failIssues.get()) {
                         500 to "{}"
                     } else {
-                        200 to """
+                        200 to
+                            """
                             [
                               {
                                 "number": 99,
@@ -301,24 +340,32 @@ class DailySummaryUiTest {
                                 "updated_at": "$recentTime"
                               }
                             ]
-                        """.trimIndent()
+                            """.trimIndent()
                     }
                 }
-                "/repos/octocat/app/actions/runs?per_page=20" -> 200 to """
-                    {"workflow_runs":[{"id":201,"workflow_id":1,"name":"App CI","run_number":9,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}
-                """.trimIndent()
-                else -> 404 to "{}"
+
+                "/repos/octocat/app/actions/runs?per_page=20" -> {
+                    200 to
+                        """
+                        {"workflow_runs":[{"id":201,"workflow_id":1,"name":"App CI","run_number":9,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}
+                        """.trimIndent()
+                }
+
+                else -> {
+                    404 to "{}"
+                }
             }
         }.use { server ->
-            val session = GitHubSession(
-                GitHubUser("octocat", "https://github.com/octocat"),
-                SessionCredentials("fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("octocat", "https://github.com/octocat"),
+                    SessionCredentials("fixture-token"),
+                )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     CompositionLocalProvider(
                         LocalRecentRepositoriesStore provides recentStore,
-                        LocalClipboardManager provides clipboard
+                        LocalClipboardManager provides clipboard,
                     ) {
                         GitHubHomeScreen(
                             modifier = Modifier,
@@ -328,7 +375,7 @@ class DailySummaryUiTest {
                             onOpenRepositories = {},
                             onSessionExpired = {},
                             onLogout = {},
-                            onAppearance = {}
+                            onAppearance = {},
                         )
                     }
                 }
@@ -364,23 +411,23 @@ class DailySummaryUiTest {
             "octocat",
             GitHubNotificationPager.FIRST_PAGE_PATH,
             """
-                [
-                  {
-                    "id": "c-1",
-                    "unread": true,
-                    "reason": "review_requested",
-                    "updated_at": "$recentTime",
-                    "subject": {"title": "Cached PR", "type": "PullRequest"},
-                    "repository": {"id": 1, "full_name": "octocat/app"}
-                  }
-                ]
-            """.trimIndent()
+            [
+              {
+                "id": "c-1",
+                "unread": true,
+                "reason": "review_requested",
+                "updated_at": "$recentTime",
+                "subject": {"title": "Cached PR", "type": "PullRequest"},
+                "repository": {"id": 1, "full_name": "octocat/app"}
+              }
+            ]
+            """.trimIndent(),
         )
         cacheStore.put("octocat", githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL), "[]")
         cacheStore.put(
             "octocat",
             "/repos/octocat/app/actions/runs?per_page=20",
-            """{"workflow_runs":[{"id":301,"workflow_id":1,"name":"Cached CI","run_number":4,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}"""
+            """{"workflow_runs":[{"id":301,"workflow_id":1,"name":"Cached CI","run_number":4,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentTime"}]}""",
         )
 
         DailySummaryStubServer { path ->
@@ -389,14 +436,15 @@ class DailySummaryUiTest {
                 else -> 503 to "{}"
             }
         }.use { server ->
-            val session = GitHubSession(
-                GitHubUser("octocat", "https://github.com/octocat"),
-                SessionCredentials("fixture-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser("octocat", "https://github.com/octocat"),
+                    SessionCredentials("fixture-token"),
+                )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     CompositionLocalProvider(
-                        LocalRecentRepositoriesStore provides InMemoryRecentRepositoriesStore()
+                        LocalRecentRepositoriesStore provides InMemoryRecentRepositoriesStore(),
                     ) {
                         GitHubHomeScreen(
                             modifier = Modifier,
@@ -407,7 +455,7 @@ class DailySummaryUiTest {
                             onSessionExpired = {},
                             onLogout = {},
                             onAppearance = {},
-                            cacheStore = cacheStore
+                            cacheStore = cacheStore,
                         )
                     }
                 }
@@ -425,6 +473,7 @@ class DailySummaryUiTest {
 
 private class RecordingClipboardManager : ClipboardManager {
     var lastText: String? = null
+
     override fun setText(annotatedString: AnnotatedString) {
         lastText = annotatedString.text
     }
@@ -435,11 +484,15 @@ private class RecordingClipboardManager : ClipboardManager {
 private class UiTestMemoryCacheStore : GitHubCacheStore {
     private val entries = ConcurrentHashMap<String, CachedResponse>()
 
-    private fun key(accountLogin: String, resourceKey: String): String =
-        "${accountLogin.trim().lowercase(Locale.ROOT)}|${resourceKey.trim()}"
+    private fun key(
+        accountLogin: String,
+        resourceKey: String,
+    ): String = "${accountLogin.trim().lowercase(Locale.ROOT)}|${resourceKey.trim()}"
 
-    override fun get(accountLogin: String, resourceKey: String): CachedResponse? =
-        entries[key(accountLogin, resourceKey)]
+    override fun get(
+        accountLogin: String,
+        resourceKey: String,
+    ): CachedResponse? = entries[key(accountLogin, resourceKey)]
 
     override fun put(
         accountLogin: String,
@@ -447,18 +500,19 @@ private class UiTestMemoryCacheStore : GitHubCacheStore {
         payload: String,
         statusCode: Int,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean {
         val now = System.currentTimeMillis()
-        entries[key(accountLogin, resourceKey)] = CachedResponse(
-            accountLogin = accountLogin.trim().lowercase(Locale.ROOT),
-            resourceKey = resourceKey.trim(),
-            payload = payload,
-            statusCode = statusCode,
-            createdAtMillis = now,
-            expiresAtMillis = now + ttlMillis,
-            etag = etag
-        )
+        entries[key(accountLogin, resourceKey)] =
+            CachedResponse(
+                accountLogin = accountLogin.trim().lowercase(Locale.ROOT),
+                resourceKey = resourceKey.trim(),
+                payload = payload,
+                statusCode = statusCode,
+                createdAtMillis = now,
+                expiresAtMillis = now + ttlMillis,
+                etag = etag,
+            )
         return true
     }
 
@@ -467,52 +521,60 @@ private class UiTestMemoryCacheStore : GitHubCacheStore {
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean = false
 
     override fun clear(accountLogin: String): Boolean = true
+
     override fun clearAll(): Boolean = true
 }
 
 private class DailySummaryStubServer(
-    private val responder: (String) -> Pair<Int, String>
+    private val responder: (String) -> Pair<Int, String>,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
     val requestedPaths = CopyOnWriteArrayList<String>()
 
-    private val worker = Thread {
-        while (!server.isClosed) {
-            runCatching {
-                server.accept().use { socket ->
-                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                    val requestLine = reader.readLine() ?: return@use
-                    while (reader.readLine()?.isNotEmpty() == true) Unit
-                    val path = requestLine.split(' ').getOrNull(1) ?: "/"
-                    requestedPaths += path
-                    val (status, body) = responder(path)
-                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                    val reason = when (status) {
-                        200 -> "OK"
-                        401 -> "Unauthorized"
-                        403 -> "Forbidden"
-                        404 -> "Not Found"
-                        else -> "Server Error"
-                    }
-                    socket.getOutputStream().apply {
-                        write(
-                            ("HTTP/1.1 $status $reason\r\n" +
-                                "Content-Type: application/json\r\n" +
-                                "Content-Length: ${bytes.size}\r\n" +
-                                "Connection: close\r\n\r\n").toByteArray(StandardCharsets.US_ASCII)
-                        )
-                        write(bytes)
-                        flush()
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val requestLine = reader.readLine() ?: return@use
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val path = requestLine.split(' ').getOrNull(1) ?: "/"
+                        requestedPaths += path
+                        val (status, body) = responder(path)
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        val reason =
+                            when (status) {
+                                200 -> "OK"
+                                401 -> "Unauthorized"
+                                403 -> "Forbidden"
+                                404 -> "Not Found"
+                                else -> "Server Error"
+                            }
+                        socket.getOutputStream().apply {
+                            write(
+                                (
+                                    "HTTP/1.1 $status $reason\r\n" +
+                                        "Content-Type: application/json\r\n" +
+                                        "Content-Length: ${bytes.size}\r\n" +
+                                        "Connection: close\r\n\r\n"
+                                ).toByteArray(StandardCharsets.US_ASCII),
+                            )
+                            write(bytes)
+                            flush()
+                        }
                     }
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()

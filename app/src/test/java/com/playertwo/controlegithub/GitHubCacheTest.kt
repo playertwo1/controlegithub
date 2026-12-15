@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GitHubCacheTest {
-
     @Test
     fun rejectsSensitiveOAuthAndAuthRoutes() {
         val payload = """[{"id": 1, "name": "repo"}]"""
@@ -58,14 +57,15 @@ class GitHubCacheTest {
 
     @Test
     fun cachedResponseModelIntegrity() {
-        val item = CachedResponse(
-            accountLogin = "octocat",
-            resourceKey = "/user/repos",
-            payload = "[]",
-            statusCode = 200,
-            createdAtMillis = 1000L,
-            expiresAtMillis = 2000L
-        )
+        val item =
+            CachedResponse(
+                accountLogin = "octocat",
+                resourceKey = "/user/repos",
+                payload = "[]",
+                statusCode = 200,
+                createdAtMillis = 1000L,
+                expiresAtMillis = 2000L,
+            )
 
         assertEquals("octocat", item.accountLogin)
         assertEquals("/user/repos", item.resourceKey)
@@ -85,38 +85,47 @@ class GitHubCacheTest {
     @Test
     fun defaultPutBatchDelegatesAndFiltersNonCacheableEntries() {
         val writtenKeys = mutableListOf<String>()
-        val store = object : GitHubCacheStore {
-            override fun get(accountLogin: String, resourceKey: String): CachedResponse? = null
-            override fun put(
-                accountLogin: String,
-                resourceKey: String,
-                payload: String,
-                statusCode: Int,
-                ttlMillis: Long,
-                etag: String?
-            ): Boolean {
-                if (!isCacheableResource(resourceKey, payload)) return false
-                writtenKeys += resourceKey
-                return true
-            }
-            override fun updateTimestamp(
-                accountLogin: String,
-                resourceKey: String,
-                revalidatedAtMillis: Long,
-                ttlMillis: Long,
-                etag: String?
-            ): Boolean = false
-            override fun clear(accountLogin: String): Boolean = true
-            override fun clearAll(): Boolean = true
-        }
+        val store =
+            object : GitHubCacheStore {
+                override fun get(
+                    accountLogin: String,
+                    resourceKey: String,
+                ): CachedResponse? = null
 
-        val count = store.putBatch(
-            listOf(
-                CachePutEntry("octocat", "/notifications", "[]", etag = "\"e1\""),
-                CachePutEntry("octocat", "/oauth/token", """{"access_token":"secret"}"""),
-                CachePutEntry("octocat", "/issues", "[]", etag = "\"e2\"")
+                override fun put(
+                    accountLogin: String,
+                    resourceKey: String,
+                    payload: String,
+                    statusCode: Int,
+                    ttlMillis: Long,
+                    etag: String?,
+                ): Boolean {
+                    if (!isCacheableResource(resourceKey, payload)) return false
+                    writtenKeys += resourceKey
+                    return true
+                }
+
+                override fun updateTimestamp(
+                    accountLogin: String,
+                    resourceKey: String,
+                    revalidatedAtMillis: Long,
+                    ttlMillis: Long,
+                    etag: String?,
+                ): Boolean = false
+
+                override fun clear(accountLogin: String): Boolean = true
+
+                override fun clearAll(): Boolean = true
+            }
+
+        val count =
+            store.putBatch(
+                listOf(
+                    CachePutEntry("octocat", "/notifications", "[]", etag = "\"e1\""),
+                    CachePutEntry("octocat", "/oauth/token", """{"access_token":"secret"}"""),
+                    CachePutEntry("octocat", "/issues", "[]", etag = "\"e2\""),
+                ),
             )
-        )
 
         assertEquals(2, count)
         assertEquals(listOf("/notifications", "/issues"), writtenKeys)

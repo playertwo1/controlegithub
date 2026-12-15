@@ -8,7 +8,6 @@ import java.io.File
 import java.security.MessageDigest
 
 class ReleaseDeliveryVerificationTest {
-
     private val projectRoot: File by lazy {
         var current = File(System.getProperty("user.dir") ?: ".")
         while (!File(current, "settings.gradle.kts").exists()) {
@@ -39,8 +38,13 @@ class ReleaseDeliveryVerificationTest {
     fun releaseApkMatchesSha256Sums() {
         val releaseApk = File(projectRoot, "app/build/outputs/apk/release/ControleGitHub-v2.10.0.apk")
         assumeTrue("Gere ControleGitHub-v2.10.0.apk para verificar seu checksum", releaseApk.isFile)
-        val expectedHash = File(projectRoot, "SHA256SUMS.txt").readText(Charsets.UTF_8)
-            .trim().split("\\s+".toRegex(), limit = 2).first().uppercase()
+        val expectedHash =
+            File(projectRoot, "SHA256SUMS.txt")
+                .readText(Charsets.UTF_8)
+                .trim()
+                .split("\\s+".toRegex(), limit = 2)
+                .first()
+                .uppercase()
         val digest = MessageDigest.getInstance("SHA-256")
         releaseApk.inputStream().use { input ->
             val buffer = ByteArray(16 * 1024)
@@ -88,8 +92,13 @@ class ReleaseDeliveryVerificationTest {
         assertTrue("plan/tasks.json deve existir", tasksFile.exists())
         val json = tasksFile.readText(Charsets.UTF_8)
 
-        val idMatches = "\"id\"\\s*:\\s*\"(C\\d{2}\\.\\d+)\"".toRegex().findAll(json).map { it.groupValues[1] }
-            .filter { it.substring(1, 3).toInt() <= 20 }.toList()
+        val idMatches =
+            "\"id\"\\s*:\\s*\"(C\\d{2}\\.\\d+)\""
+                .toRegex()
+                .findAll(json)
+                .map { it.groupValues[1] }
+                .filter { it.substring(1, 3).toInt() <= 20 }
+                .toList()
         assertEquals("O backlog da v1.0 (C00–C20) deve conter exatamente 42 tarefas", 42, idMatches.size)
         assertTrue("Deve conter a tarefa inicial C00.1", idMatches.contains("C00.1"))
         assertTrue("Deve conter a tarefa final C20.2", idMatches.contains("C20.2"))

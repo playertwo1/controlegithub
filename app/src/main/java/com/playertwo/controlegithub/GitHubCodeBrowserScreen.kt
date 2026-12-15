@@ -59,7 +59,7 @@ internal fun GitHubCodeBrowserScreen(
     isOffline: Boolean = false,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
@@ -100,18 +100,28 @@ internal fun GitHubCodeBrowserScreen(
             onSessionExpired()
             return@LaunchedEffect
         }
-        refs = (listOf(defaultBranch) + (branches as? RefLoad.Found)?.names.orEmpty() + (tags as? RefLoad.Found)?.names.orEmpty())
-            .distinct()
+        refs =
+            (listOf(defaultBranch) + (branches as? RefLoad.Found)?.names.orEmpty() + (tags as? RefLoad.Found)?.names.orEmpty())
+                .distinct()
     }
     LaunchedEffect(path, activeRef, isOffline, retry) {
         if (isOffline || activeRef.isNullOrBlank()) return@LaunchedEffect
         loading = true
         error = null
-        when (val result = withContext(Dispatchers.IO) {
-            loadCodeListing(client, accessToken, owner, name, path, activeRef)
-        }) {
-            is CodeLoad.Found -> listing = result.listing
-            CodeLoad.Unauthorized -> onSessionExpired()
+        when (
+            val result =
+                withContext(Dispatchers.IO) {
+                    loadCodeListing(client, accessToken, owner, name, path, activeRef)
+                }
+        ) {
+            is CodeLoad.Found -> {
+                listing = result.listing
+            }
+
+            CodeLoad.Unauthorized -> {
+                onSessionExpired()
+            }
+
             is CodeLoad.Failed -> {
                 listing = null
                 error = result.message
@@ -124,52 +134,70 @@ internal fun GitHubCodeBrowserScreen(
         AccessibleScreenHeader(
             title = "Código",
             titleStyle = MaterialTheme.typography.titleLarge,
-            onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() }
+            onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() },
         ) {
             TextButton(
                 onClick = { choosingRef = true },
                 enabled = activeRef != null,
-                modifier = Modifier.minTouchTargetHeight().testTag("code_ref_button")
+                modifier = Modifier.minTouchTargetHeight().testTag("code_ref_button"),
             ) {
                 Text(activeRef ?: "Sem ref")
             }
         }
         val pathSegments = path.split('/').filter(String::isNotEmpty)
         AccessibleBreadcrumbBar(
-            segments = buildList {
-                add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
-                pathSegments.forEachIndexed { index, segment ->
-                    val target = pathSegments.take(index + 1).joinToString("/")
-                    add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
-                }
-            }
+            segments =
+                buildList {
+                    add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
+                    pathSegments.forEachIndexed { index, segment ->
+                        val target = pathSegments.take(index + 1).joinToString("/")
+                        add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
+                    }
+                },
         )
         when {
-            isOffline -> AccessibleStatusBanner(
-                text = "Modo offline: conexão necessária para ler o código.",
-                isError = true
-            )
-            activeRef.isNullOrBlank() -> AccessibleStatusBanner(
-                text = "Branch padrão indisponível.",
-                isError = true
-            )
-            loading && listing == null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator()
-                Text("Carregando código…")
+            isOffline -> {
+                AccessibleStatusBanner(
+                    text = "Modo offline: conexão necessária para ler o código.",
+                    isError = true,
+                )
             }
-            error != null -> AccessibleErrorBanner(
-                message = error.orEmpty(),
-                onRetry = { retry++ }
-            )
-            listing is CodeListing.Directory -> DirectoryList(listing as CodeListing.Directory) { entry ->
-                if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
+
+            activeRef.isNullOrBlank() -> {
+                AccessibleStatusBanner(
+                    text = "Branch padrão indisponível.",
+                    isError = true,
+                )
             }
-            listing is CodeListing.File -> FileBody(
-                (listing as CodeListing.File).body,
-                onOpenLink = { url ->
-                    pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+
+            loading && listing == null -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Text("Carregando código…")
                 }
-            )
+            }
+
+            error != null -> {
+                AccessibleErrorBanner(
+                    message = error.orEmpty(),
+                    onRetry = { retry++ },
+                )
+            }
+
+            listing is CodeListing.Directory -> {
+                DirectoryList(listing as CodeListing.Directory) { entry ->
+                    if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
+                }
+            }
+
+            listing is CodeListing.File -> {
+                FileBody(
+                    (listing as CodeListing.File).body,
+                    onOpenLink = { url ->
+                        pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+                    },
+                )
+            }
         }
     }
     if (choosingRef) {
@@ -190,7 +218,7 @@ internal fun GitHubCodeBrowserScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { choosingRef = false }) { Text("Fechar") } }
+            confirmButton = { TextButton(onClick = { choosingRef = false }) { Text("Fechar") } },
         )
     }
     pendingLink?.let { target ->
@@ -208,20 +236,23 @@ internal fun GitHubCodeBrowserScreen(
                     }
                 }) { Text("Abrir no navegador") }
             },
-            dismissButton = { TextButton(onClick = { pendingLink = null }) { Text("Cancelar") } }
+            dismissButton = { TextButton(onClick = { pendingLink = null }) { Text("Cancelar") } },
         )
     }
     if (browserUnavailable) {
         AlertDialog(
             onDismissRequest = { browserUnavailable = false },
             title = { Text("Não foi possível abrir o endereço") },
-            confirmButton = { TextButton(onClick = { browserUnavailable = false }) { Text("Fechar") } }
+            confirmButton = { TextButton(onClick = { browserUnavailable = false }) { Text("Fechar") } },
         )
     }
 }
 
 @Composable
-private fun DirectoryList(directory: CodeListing.Directory, onOpen: (CodeEntry) -> Unit) {
+private fun DirectoryList(
+    directory: CodeListing.Directory,
+    onOpen: (CodeEntry) -> Unit,
+) {
     if (directory.entries.isEmpty()) {
         Text("Esta pasta está vazia.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
@@ -230,7 +261,7 @@ private fun DirectoryList(directory: CodeListing.Directory, onOpen: (CodeEntry) 
         items(directory.entries, key = { it.path + it.kind }) { entry ->
             TextButton(
                 onClick = { onOpen(entry) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("code_entry_${entry.name}")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("code_entry_${entry.name}"),
             ) {
                 Text(if (entry.kind == CodeEntryKind.DIR) "${entry.name}/" else entry.name, modifier = Modifier.fillMaxWidth())
             }
@@ -239,32 +270,41 @@ private fun DirectoryList(directory: CodeListing.Directory, onOpen: (CodeEntry) 
 }
 
 @Composable
-private fun FileBody(body: CodeFileBody, onOpenLink: (String) -> Unit) {
+private fun FileBody(
+    body: CodeFileBody,
+    onOpenLink: (String) -> Unit,
+) {
     when (body) {
-        is CodeFileBody.Unavailable -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Este arquivo é binário, um link especial ou maior que 1 MB. O conteúdo não foi aberto aqui.")
-            body.htmlUrl?.let { url ->
-                Button(onClick = { onOpenLink(url) }, modifier = Modifier.testTag("code_external_link")) { Text("Abrir no GitHub") }
+        is CodeFileBody.Unavailable -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Este arquivo é binário, um link especial ou maior que 1 MB. O conteúdo não foi aberto aqui.")
+                body.htmlUrl?.let { url ->
+                    Button(onClick = { onOpenLink(url) }, modifier = Modifier.testTag("code_external_link")) { Text("Abrir no GitHub") }
+                }
             }
         }
-        is CodeFileBody.Text -> if (body.language == CodeLanguage.MARKDOWN) {
-            GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
-        } else {
-            val lines = remember(body.text) { body.text.lines() }
-            val horizontalScrollState = rememberScrollState()
-            val keyword = MaterialTheme.colorScheme.primary
-            val string = MaterialTheme.colorScheme.tertiary
-            val comment = MaterialTheme.colorScheme.onSurfaceVariant
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .horizontalScroll(horizontalScrollState)
-            ) {
-                items(lines.size) { index ->
-                    val line = lines[index]
-                    Row {
-                        Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                        Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
+
+        is CodeFileBody.Text -> {
+            if (body.language == CodeLanguage.MARKDOWN) {
+                GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
+            } else {
+                val lines = remember(body.text) { body.text.lines() }
+                val horizontalScrollState = rememberScrollState()
+                val keyword = MaterialTheme.colorScheme.primary
+                val string = MaterialTheme.colorScheme.tertiary
+                val comment = MaterialTheme.colorScheme.onSurfaceVariant
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .horizontalScroll(horizontalScrollState),
+                ) {
+                    items(lines.size) { index ->
+                        val line = lines[index]
+                        Row {
+                            Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
+                            Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
+                        }
                     }
                 }
             }
@@ -272,16 +312,23 @@ private fun FileBody(body: CodeFileBody, onOpenLink: (String) -> Unit) {
     }
 }
 
-private fun highlighted(line: String, language: CodeLanguage, keyword: androidx.compose.ui.graphics.Color, string: androidx.compose.ui.graphics.Color, comment: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
+private fun highlighted(
+    line: String,
+    language: CodeLanguage,
+    keyword: androidx.compose.ui.graphics.Color,
+    string: androidx.compose.ui.graphics.Color,
+    comment: androidx.compose.ui.graphics.Color,
+) = buildAnnotatedString {
     val tokens = highlightCode(line, language)
     var cursor = 0
     tokens.forEach { token ->
         if (token.start > cursor) append(line.substring(cursor, token.start))
-        val color = when (token.kind) {
-            CodeTokenKind.KEYWORD -> keyword
-            CodeTokenKind.STRING -> string
-            CodeTokenKind.COMMENT -> comment
-        }
+        val color =
+            when (token.kind) {
+                CodeTokenKind.KEYWORD -> keyword
+                CodeTokenKind.STRING -> string
+                CodeTokenKind.COMMENT -> comment
+            }
         withStyle(SpanStyle(color = color)) { append(line.substring(token.start, token.end)) }
         cursor = token.end
     }
