@@ -420,12 +420,7 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
-                onRetry =
-                    if (error == null) {
-                        { homeState.summaryRefreshVersion++ }
-                    } else {
-                        null
-                    },
+                onRetry = { homeState.summaryRefreshVersion++ },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

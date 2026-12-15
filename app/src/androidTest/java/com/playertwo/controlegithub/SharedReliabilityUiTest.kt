@@ -72,6 +72,7 @@ class SharedReliabilityUiTest {
           "number": 18,
           "title": "Fixture issue",
           "state": "open",
+          "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
           "body": "Body text",
           "user": {"login": "fixture-author"},
           "assignees": [],

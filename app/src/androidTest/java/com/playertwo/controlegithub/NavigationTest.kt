@@ -369,6 +369,7 @@ class AuthenticatedNavigationTest {
             compose.runOnIdle { sessionState.value = secondSession }
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
             compose.onNodeWithText("fixture-user/controlegithub").assertDoesNotExist()
         }
     }
@@ -386,14 +387,23 @@ private class NavigationFixtureApi(
                     server.accept().use { socket ->
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
                         val line = reader.readLine().orEmpty()
-                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        var authorizationHeader = ""
+                        while (true) {
+                            val header = reader.readLine()
+                            if (header.isNullOrEmpty()) break
+                            if (header.startsWith("Authorization:", ignoreCase = true)) {
+                                authorizationHeader = header
+                            }
+                        }
                         val body =
                             when {
                                 line.startsWith("GET /user ") -> {
                                     """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":1,"owned_private_repos":0,"followers":0}"""
                                 }
 
-                                includeSampleRepository && line.startsWith("GET /user/repos") -> {
+                                includeSampleRepository &&
+                                    line.startsWith("GET /user/repos") &&
+                                    !authorizationHeader.contains("fixture-token-2") -> {
                                     """[{"id":101,"name":"controlegithub","full_name":"fixture-user/controlegithub","owner":{"login":"fixture-user"},"private":false,"description":"App Android","language":"Kotlin","stargazers_count":5,"open_issues_count":1,"archived":false,"size":128}]"""
                                 }
 
