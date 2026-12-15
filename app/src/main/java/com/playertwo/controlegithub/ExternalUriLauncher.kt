@@ -12,9 +12,9 @@ internal fun openExternalUriSafely(
     context: Context,
     url: String,
     launch: (Context, String) -> Unit = ::launchBrowserIntent,
-    onFailure: (Context, String) -> Unit = ::showNoBrowserToast
-): Boolean {
-    return try {
+    onFailure: (Context, String) -> Unit = ::showNoBrowserToast,
+): Boolean =
+    try {
         require(url.isNotBlank()) { "URL vazia" }
         launch(context, url)
         true
@@ -25,16 +25,22 @@ internal fun openExternalUriSafely(
         onFailure(context, NO_BROWSER_AVAILABLE_MESSAGE)
         false
     }
-}
 
-private fun launchBrowserIntent(context: Context, url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-        // Resolve browsers, rather than an app claiming github.com deep links.
-        selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
-    }
+private fun launchBrowserIntent(
+    context: Context,
+    url: String,
+) {
+    val intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            // Resolve browsers, rather than an app claiming github.com deep links.
+            selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+        }
     context.startActivity(intent)
 }
 
-private fun showNoBrowserToast(context: Context, message: String) {
+private fun showNoBrowserToast(
+    context: Context,
+    message: String,
+) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }

@@ -30,9 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -43,34 +40,61 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 internal const val MENTION_CACHE_MILLIS = 120_000L
 
 internal enum class MarkdownShortcut { BOLD, ITALIC, CODE, LINK, LIST, QUOTE }
 
-internal data class MarkdownEdit(val text: String, val selection: IntRange)
+internal data class MarkdownEdit(
+    val text: String,
+    val selection: IntRange,
+)
 
 internal sealed interface CollaboratorLookup {
-    data class Found(val logins: List<String>) : CollaboratorLookup
+    data class Found(
+        val logins: List<String>,
+    ) : CollaboratorLookup
+
     data object Unavailable : CollaboratorLookup
+
     data object Unauthorized : CollaboratorLookup
 }
 
-internal data class MentionSuggestions(val logins: List<String>, val loading: Boolean)
+internal data class MentionSuggestions(
+    val logins: List<String>,
+    val loading: Boolean,
+)
 
 internal interface MarkdownDraftStore {
     suspend fun load(key: String): String?
-    suspend fun save(key: String, text: String)
+
+    suspend fun save(
+        key: String,
+        text: String,
+    )
+
     suspend fun delete(key: String)
+
     suspend fun clearAccount(account: String)
 }
 
 internal val LocalMarkdownDraftStore = staticCompositionLocalOf<MarkdownDraftStore?> { null }
 
-internal fun markdownDraftKey(account: String, repository: String, item: String): String =
-    "${account.lowercase(Locale.ROOT)}|${repository.lowercase(Locale.ROOT)}|$item"
+internal fun markdownDraftKey(
+    account: String,
+    repository: String,
+    item: String,
+): String = "${account.lowercase(Locale.ROOT)}|${repository.lowercase(Locale.ROOT)}|$item"
 
-internal fun applyMarkdownShortcut(text: String, start: Int, end: Int, shortcut: MarkdownShortcut): MarkdownEdit {
+internal fun applyMarkdownShortcut(
+    text: String,
+    start: Int,
+    end: Int,
+    shortcut: MarkdownShortcut,
+): MarkdownEdit {
     val safeStart = start.coerceIn(0, text.length)
     val safeEnd = end.coerceIn(safeStart, text.length)
     return when (shortcut) {
@@ -83,7 +107,10 @@ internal fun applyMarkdownShortcut(text: String, start: Int, end: Int, shortcut:
     }
 }
 
-internal fun mentionQuery(text: String, cursor: Int): String? {
+internal fun mentionQuery(
+    text: String,
+    cursor: Int,
+): String? {
     if (cursor !in 0..text.length) return null
     val head = text.substring(0, cursor)
     val at = head.lastIndexOf('@')
@@ -94,7 +121,11 @@ internal fun mentionQuery(text: String, cursor: Int): String? {
     return query
 }
 
-internal fun insertMention(text: String, cursor: Int, login: String): MarkdownEdit {
+internal fun insertMention(
+    text: String,
+    cursor: Int,
+    login: String,
+): MarkdownEdit {
     val safeCursor = cursor.coerceIn(0, text.length)
     val at = text.substring(0, safeCursor).lastIndexOf('@')
     if (at < 0) return MarkdownEdit(text, safeCursor..safeCursor)
@@ -103,11 +134,15 @@ internal fun insertMention(text: String, cursor: Int, login: String): MarkdownEd
     return MarkdownEdit(next, caret..caret)
 }
 
-internal fun filterMentionLogins(logins: List<String>, query: String): List<String> {
+internal fun filterMentionLogins(
+    logins: List<String>,
+    query: String,
+): List<String> {
     val seen = linkedSetOf<String>()
-    return logins.filter { login ->
-        login.isNotBlank() && login.startsWith(query, ignoreCase = true) && seen.add(login.lowercase(Locale.ROOT))
-    }.take(8)
+    return logins
+        .filter { login ->
+            login.isNotBlank() && login.startsWith(query, ignoreCase = true) && seen.add(login.lowercase(Locale.ROOT))
+        }.take(8)
 }
 
 internal fun parseCollaboratorLogins(json: String): List<String> {
@@ -118,11 +153,14 @@ internal fun parseCollaboratorLogins(json: String): List<String> {
                 add(array.optJSONObject(index)?.optString("login").orEmpty())
             }
         },
-        emptyList()
+        emptyList(),
     )
 }
 
-internal fun mergeMentionLogins(collaborators: List<String>?, participants: List<String>): List<String> {
+internal fun mergeMentionLogins(
+    collaborators: List<String>?,
+    participants: List<String>,
+): List<String> {
     val combined = if (collaborators == null) participants else collaborators + participants
     val seen = linkedSetOf<String>()
     return combined.map { it.trim() }.filter { login ->
@@ -139,29 +177,37 @@ internal fun githubCollaboratorsPath(repository: String): String {
 internal fun lookupCollaborators(
     client: GitHubHttpClient,
     accessToken: String,
-    repository: String
+    repository: String,
 ): CollaboratorLookup {
-    val result = try {
-        client.get(githubCollaboratorsPath(repository), accessToken).execute()
-    } catch (_: IllegalArgumentException) {
-        return CollaboratorLookup.Unavailable
-    }
-    return when (result) {
-        is GitHubHttpResult.Success -> if (result.statusCode == 200) {
-            runCatching { CollaboratorLookup.Found(parseCollaboratorLogins(result.body)) }
-                .getOrDefault(CollaboratorLookup.Unavailable)
-        } else {
-            CollaboratorLookup.Unavailable
+    val result =
+        try {
+            client.get(githubCollaboratorsPath(repository), accessToken).execute()
+        } catch (_: IllegalArgumentException) {
+            return CollaboratorLookup.Unavailable
         }
-        is GitHubHttpResult.Failure -> if (result.error == GitHubHttpError.UNAUTHORIZED) {
-            CollaboratorLookup.Unauthorized
-        } else {
-            CollaboratorLookup.Unavailable
+    return when (result) {
+        is GitHubHttpResult.Success -> {
+            if (result.statusCode == 200) {
+                runCatching { CollaboratorLookup.Found(parseCollaboratorLogins(result.body)) }
+                    .getOrDefault(CollaboratorLookup.Unavailable)
+            } else {
+                CollaboratorLookup.Unavailable
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                CollaboratorLookup.Unauthorized
+            } else {
+                CollaboratorLookup.Unavailable
+            }
         }
     }
 }
 
-internal class MentionLoginCache(private val now: () -> Long = System::currentTimeMillis) {
+internal class MentionLoginCache(
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     private val values = HashMap<String, Pair<Long, List<String>>>()
 
     fun get(key: String): List<String>? {
@@ -173,7 +219,10 @@ internal class MentionLoginCache(private val now: () -> Long = System::currentTi
         return entry.second
     }
 
-    fun put(key: String, logins: List<String>) {
+    fun put(
+        key: String,
+        logins: List<String>,
+    ) {
         values[key] = now() to logins
     }
 }
@@ -185,7 +234,10 @@ internal class MemoryMarkdownDraftStore : MarkdownDraftStore {
 
     override suspend fun load(key: String): String? = values[key]
 
-    override suspend fun save(key: String, text: String) {
+    override suspend fun save(
+        key: String,
+        text: String,
+    ) {
         values[key] = text
     }
 
@@ -195,17 +247,24 @@ internal class MemoryMarkdownDraftStore : MarkdownDraftStore {
 
     override suspend fun clearAccount(account: String) {
         val prefix = "${account.lowercase(Locale.ROOT)}|"
-        values.keys.filter { it.startsWith(prefix) }.toList().forEach(values::remove)
+        values.keys
+            .filter { it.startsWith(prefix) }
+            .toList()
+            .forEach(values::remove)
     }
 }
 
-internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStore {
+internal class DataStoreMarkdownDraftStore(
+    context: Context,
+) : MarkdownDraftStore {
     private val dataStore = context.applicationContext.preferencesDataStore
 
-    override suspend fun load(key: String): String? =
-        dataStore.data.first()[stringPreferencesKey(preferenceName(key))]
+    override suspend fun load(key: String): String? = dataStore.data.first()[stringPreferencesKey(preferenceName(key))]
 
-    override suspend fun save(key: String, text: String) {
+    override suspend fun save(
+        key: String,
+        text: String,
+    ) {
         dataStore.edit { preferences ->
             val name = preferenceName(key)
             preferences[stringPreferencesKey(name)] = text
@@ -233,16 +292,17 @@ internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStor
 
     private fun accountOf(key: String) = key.substringBefore('|')
 
-    private fun preferenceName(key: String) =
-        "mdraft_" + URLEncoder.encode(key, StandardCharsets.UTF_8.name()).replace("+", "%20")
+    private fun preferenceName(key: String) = "mdraft_" + URLEncoder.encode(key, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-    private fun indexKey(account: String) =
-        stringSetPreferencesKey("mdraft_index_${account.lowercase(Locale.ROOT)}")
+    private fun indexKey(account: String) = stringSetPreferencesKey("mdraft_index_${account.lowercase(Locale.ROOT)}")
 }
 
 internal enum class DraftLoadOutcome { NONE, AUTO_RESTORE, OFFER_RECOVERY }
 
-internal fun resolveDraftLoad(currentValue: String, savedDraft: String?): DraftLoadOutcome {
+internal fun resolveDraftLoad(
+    currentValue: String,
+    savedDraft: String?,
+): DraftLoadOutcome {
     if (savedDraft.isNullOrEmpty() || savedDraft == currentValue) return DraftLoadOutcome.NONE
     return if (currentValue.isEmpty()) DraftLoadOutcome.AUTO_RESTORE else DraftLoadOutcome.OFFER_RECOVERY
 }
@@ -255,27 +315,34 @@ internal class MarkdownDraftWriter {
         data class Save(
             override val store: MarkdownDraftStore,
             val text: String,
-            override val generation: Long
+            override val generation: Long,
         ) : PendingOp
 
         data class Delete(
             override val store: MarkdownDraftStore,
-            override val generation: Long
+            override val generation: Long,
         ) : PendingOp
     }
 
     private sealed interface DrainStep {
         data object Done : DrainStep
+
         data object Skip : DrainStep
-        data class WaitForClear(val clearDone: CompletableDeferred<Unit>) : DrainStep
+
+        data class WaitForClear(
+            val clearDone: CompletableDeferred<Unit>,
+        ) : DrainStep
+
         data class Execute(
             val op: PendingOp,
             val waiters: List<CompletableDeferred<Unit>>,
-            val opDone: CompletableDeferred<Unit>
+            val opDone: CompletableDeferred<Unit>,
         ) : DrainStep
     }
 
-    private class KeyState(val account: String) {
+    private class KeyState(
+        val account: String,
+    ) {
         var draining: Boolean = false
         var drainDone: CompletableDeferred<Unit>? = null
         var pending: PendingOp? = null
@@ -289,18 +356,24 @@ internal class MarkdownDraftWriter {
     private val accountGenerations = HashMap<String, Long>()
     private val activeAccountClears = HashMap<String, CompletableDeferred<Unit>>()
 
-    fun persist(scope: CoroutineScope, store: MarkdownDraftStore, key: String, text: String): Job {
+    fun persist(
+        scope: CoroutineScope,
+        store: MarkdownDraftStore,
+        key: String,
+        text: String,
+    ): Job {
         val account = accountOf(key)
         var stateToDrain: KeyState? = null
         var drainDone: CompletableDeferred<Unit>
         synchronized(stateLock) {
             val state = keyStates.getOrPut(key) { KeyState(account) }
             val generation = accountGenerations[account] ?: 0L
-            state.pending = if (text.isEmpty()) {
-                PendingOp.Delete(store, generation)
-            } else {
-                PendingOp.Save(store, text, generation)
-            }
+            state.pending =
+                if (text.isEmpty()) {
+                    PendingOp.Delete(store, generation)
+                } else {
+                    PendingOp.Save(store, text, generation)
+                }
             if (state.draining) {
                 return state.drainDone!!
             }
@@ -323,7 +396,10 @@ internal class MarkdownDraftWriter {
         return drainDone
     }
 
-    suspend fun delete(store: MarkdownDraftStore, key: String) {
+    suspend fun delete(
+        store: MarkdownDraftStore,
+        key: String,
+    ) {
         val account = accountOf(key)
         val waiter = CompletableDeferred<Unit>()
         var stateToDrain: KeyState? = null
@@ -351,7 +427,10 @@ internal class MarkdownDraftWriter {
         }
     }
 
-    suspend fun clearAccount(store: MarkdownDraftStore, account: String) {
+    suspend fun clearAccount(
+        store: MarkdownDraftStore,
+        account: String,
+    ) {
         val normalizedAccount = normalizeAccount(account)
         withContext(NonCancellable) {
             while (true) {
@@ -416,49 +495,61 @@ internal class MarkdownDraftWriter {
 
     internal fun activeKeyCountForTest(): Int = synchronized(stateLock) { keyStates.size }
 
-    private suspend fun drainKey(key: String, state: KeyState, done: CompletableDeferred<Unit>) {
+    private suspend fun drainKey(
+        key: String,
+        state: KeyState,
+        done: CompletableDeferred<Unit>,
+    ) {
         try {
             while (true) {
-                val step: DrainStep = synchronized(stateLock) {
-                    val op = state.pending
-                    if (op == null) {
-                        state.draining = false
-                        state.drainDone = null
-                        if (keyStates[key] === state) {
-                            keyStates.remove(key)
-                        }
-                        DrainStep.Done
-                    } else {
-                        val currentGen = accountGenerations[state.account] ?: 0L
-                        if (op.generation < currentGen) {
-                            state.pending = null
-                            val staleWaiters = state.pendingWaiters.toList()
-                            state.pendingWaiters.clear()
-                            staleWaiters.forEach { it.complete(Unit) }
-                            DrainStep.Skip
+                val step: DrainStep =
+                    synchronized(stateLock) {
+                        val op = state.pending
+                        if (op == null) {
+                            state.draining = false
+                            state.drainDone = null
+                            if (keyStates[key] === state) {
+                                keyStates.remove(key)
+                            }
+                            DrainStep.Done
                         } else {
-                            val activeClear = activeAccountClears[state.account]
-                            if (activeClear != null) {
-                                DrainStep.WaitForClear(activeClear)
-                            } else {
+                            val currentGen = accountGenerations[state.account] ?: 0L
+                            if (op.generation < currentGen) {
                                 state.pending = null
-                                val waiters = state.pendingWaiters.toList()
+                                val staleWaiters = state.pendingWaiters.toList()
                                 state.pendingWaiters.clear()
-                                val opDone = CompletableDeferred<Unit>()
-                                state.inFlightGeneration = op.generation
-                                state.inFlightDone = opDone
-                                DrainStep.Execute(op, waiters, opDone)
+                                staleWaiters.forEach { it.complete(Unit) }
+                                DrainStep.Skip
+                            } else {
+                                val activeClear = activeAccountClears[state.account]
+                                if (activeClear != null) {
+                                    DrainStep.WaitForClear(activeClear)
+                                } else {
+                                    state.pending = null
+                                    val waiters = state.pendingWaiters.toList()
+                                    state.pendingWaiters.clear()
+                                    val opDone = CompletableDeferred<Unit>()
+                                    state.inFlightGeneration = op.generation
+                                    state.inFlightDone = opDone
+                                    DrainStep.Execute(op, waiters, opDone)
+                                }
                             }
                         }
                     }
-                }
                 when (step) {
-                    DrainStep.Done -> return
-                    DrainStep.Skip -> continue
+                    DrainStep.Done -> {
+                        return
+                    }
+
+                    DrainStep.Skip -> {
+                        continue
+                    }
+
                     is DrainStep.WaitForClear -> {
                         step.clearDone.await()
                         continue
                     }
+
                     is DrainStep.Execute -> {
                         var failure: Throwable? = null
                         try {
@@ -499,7 +590,11 @@ internal class MarkdownDraftWriter {
         }
     }
 
-    private fun cleanupCancelledStart(key: String, state: KeyState, done: CompletableDeferred<Unit>) {
+    private fun cleanupCancelledStart(
+        key: String,
+        state: KeyState,
+        done: CompletableDeferred<Unit>,
+    ) {
         val waiters: List<CompletableDeferred<Unit>>
         synchronized(stateLock) {
             waiters = state.pendingWaiters.toList()
@@ -524,15 +619,25 @@ internal class MarkdownDraftWriter {
 
 internal val markdownDraftWriter = MarkdownDraftWriter()
 
-internal fun hasEditorTextChanged(currentText: String, nextText: String): Boolean =
-    nextText != currentText
+internal fun hasEditorTextChanged(
+    currentText: String,
+    nextText: String,
+): Boolean = nextText != currentText
 
-internal fun persistMarkdownDraft(scope: CoroutineScope, store: MarkdownDraftStore?, key: String?, text: String) {
+internal fun persistMarkdownDraft(
+    scope: CoroutineScope,
+    store: MarkdownDraftStore?,
+    key: String?,
+    text: String,
+) {
     if (store == null || key == null) return
     markdownDraftWriter.persist(scope, store, key, text)
 }
 
-internal suspend fun deleteMarkdownDraft(store: MarkdownDraftStore?, key: String?) {
+internal suspend fun deleteMarkdownDraft(
+    store: MarkdownDraftStore?,
+    key: String?,
+) {
     if (store == null || key == null) return
     markdownDraftWriter.delete(store, key)
 }
@@ -545,7 +650,7 @@ internal fun rememberMentionLogins(
     repository: String,
     participants: List<String>,
     enabled: Boolean,
-    onUnauthorized: () -> Unit
+    onUnauthorized: () -> Unit,
 ): MentionSuggestions {
     var collaborators by remember(accountLogin, repository, accessToken) { mutableStateOf<List<String>?>(null) }
     var resolved by remember(accountLogin, repository, accessToken) { mutableStateOf(false) }
@@ -562,8 +667,14 @@ internal fun rememberMentionLogins(
                 collaborators = lookup.logins
                 mentionLoginCache.put(cacheKey, lookup.logins)
             }
-            CollaboratorLookup.Unavailable -> collaborators = null
-            CollaboratorLookup.Unauthorized -> onUnauthorized()
+
+            CollaboratorLookup.Unavailable -> {
+                collaborators = null
+            }
+
+            CollaboratorLookup.Unauthorized -> {
+                onUnauthorized()
+            }
         }
         resolved = true
     }
@@ -588,7 +699,7 @@ internal fun MarkdownEditor(
     mentionsLoading: Boolean = false,
     draftRecoveryMessage: String = "Rascunho salvo encontrado para a descrição",
     showRestoredNotice: Boolean = true,
-    onDraftRestored: () -> Unit = {}
+    onDraftRestored: () -> Unit = {},
 ) {
     val store = LocalMarkdownDraftStore.current
     val scope = rememberCoroutineScope()
@@ -619,10 +730,14 @@ internal fun MarkdownEditor(
                         draftRestoredNotice = true
                         onDraftRestored()
                     }
+
                     DraftLoadOutcome.OFFER_RECOVERY -> {
                         pendingRecoveryDraft = saved
                     }
-                    DraftLoadOutcome.NONE -> Unit
+
+                    DraftLoadOutcome.NONE -> {
+                        Unit
+                    }
                 }
             }
         }
@@ -670,9 +785,10 @@ internal fun MarkdownEditor(
                         },
                         enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("${fieldTag}_draft_restore_button")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("${fieldTag}_draft_restore_button"),
                     ) {
                         Text("Restaurar")
                     }
@@ -683,13 +799,14 @@ internal fun MarkdownEditor(
                         },
                         enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("${fieldTag}_draft_discard_button")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("${fieldTag}_draft_discard_button"),
                     ) {
                         Text("Descartar", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
+                },
             )
         } else if (showRestoredNotice && draftRestoredNotice) {
             AccessibleStatusBanner(
@@ -706,35 +823,40 @@ internal fun MarkdownEditor(
                         },
                         enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("${fieldTag}_draft_restored_discard_button")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("${fieldTag}_draft_restored_discard_button"),
                     ) {
                         Text("Descartar")
                     }
-                }
+                },
             )
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(
                 onClick = { writing = true },
-                modifier = Modifier.accessibleModeToggle(selected = writing).testTag("${fieldTag}_write")
+                modifier = Modifier.accessibleModeToggle(selected = writing).testTag("${fieldTag}_write"),
             ) { Text("Escrever") }
             TextButton(
                 onClick = { writing = false },
-                modifier = Modifier.accessibleModeToggle(selected = !writing).testTag("${fieldTag}_preview")
+                modifier = Modifier.accessibleModeToggle(selected = !writing).testTag("${fieldTag}_preview"),
             ) { Text("Prévia") }
             MarkdownShortcut.entries.forEach { shortcut ->
                 TextButton(
                     onClick = {
                         val edited = applyMarkdownShortcut(field.text, field.selection.start, field.selection.end, shortcut)
-                        val range = if (field.selection.collapsed) TextRange(edited.selection.first)
-                        else TextRange(edited.selection.first, edited.selection.last + 1)
+                        val range =
+                            if (field.selection.collapsed) {
+                                TextRange(edited.selection.first)
+                            } else {
+                                TextRange(edited.selection.first, edited.selection.last + 1)
+                            }
                         edit(TextFieldValue(edited.text, range))
                         writing = true
                     },
                     enabled = enabled && writing,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(shortcut.label) }
             }
         }
@@ -749,7 +871,7 @@ internal fun MarkdownEditor(
                 enabled = enabled,
                 minLines = minLines,
                 maxLines = maxLines,
-                modifier = Modifier.fillMaxWidth().testTag(fieldTag)
+                modifier = Modifier.fillMaxWidth().testTag(fieldTag),
             )
             if (query != null) {
                 if (suggestions.isEmpty() && !mentionsLoading) {
@@ -761,7 +883,7 @@ internal fun MarkdownEditor(
                             val edited = insertMention(field.text, field.selection.end, login)
                             edit(TextFieldValue(edited.text, TextRange(edited.selection.first)))
                         },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("markdown_mention_$login")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("markdown_mention_$login"),
                     ) { Text("@$login") }
                 }
             }
@@ -772,23 +894,33 @@ internal fun MarkdownEditor(
 }
 
 private val MarkdownShortcut.label: String
-    get() = when (this) {
-        MarkdownShortcut.BOLD -> "Negrito"
-        MarkdownShortcut.ITALIC -> "Itálico"
-        MarkdownShortcut.CODE -> "Código"
-        MarkdownShortcut.LINK -> "Link"
-        MarkdownShortcut.LIST -> "Lista"
-        MarkdownShortcut.QUOTE -> "Citação"
-    }
+    get() =
+        when (this) {
+            MarkdownShortcut.BOLD -> "Negrito"
+            MarkdownShortcut.ITALIC -> "Itálico"
+            MarkdownShortcut.CODE -> "Código"
+            MarkdownShortcut.LINK -> "Link"
+            MarkdownShortcut.LIST -> "Lista"
+            MarkdownShortcut.QUOTE -> "Citação"
+        }
 
-private fun wrap(text: String, start: Int, end: Int, marker: String): MarkdownEdit {
+private fun wrap(
+    text: String,
+    start: Int,
+    end: Int,
+    marker: String,
+): MarkdownEdit {
     val selected = text.substring(start, end)
     val next = text.substring(0, start) + marker + selected + marker + text.substring(end)
     val inner = start + marker.length
     return MarkdownEdit(next, if (selected.isEmpty()) inner..inner else inner..(inner + selected.length - 1))
 }
 
-private fun link(text: String, start: Int, end: Int): MarkdownEdit {
+private fun link(
+    text: String,
+    start: Int,
+    end: Int,
+): MarkdownEdit {
     val label = text.substring(start, end).ifEmpty { "texto" }
     val url = "https://"
     val next = text.substring(0, start) + "[$label]($url)" + text.substring(end)
@@ -796,7 +928,12 @@ private fun link(text: String, start: Int, end: Int): MarkdownEdit {
     return MarkdownEdit(next, urlStart..(urlStart + url.length - 1))
 }
 
-private fun prefixLines(text: String, start: Int, end: Int, prefix: String): MarkdownEdit {
+private fun prefixLines(
+    text: String,
+    start: Int,
+    end: Int,
+    prefix: String,
+): MarkdownEdit {
     val first = lineStart(text, start.coerceIn(0, text.length))
     val endPos = end.coerceIn(start, text.length)
     val lastPos = (if (endPos > start) endPos - 1 else start).coerceIn(0, text.lastIndex.coerceAtLeast(0))
@@ -822,11 +959,13 @@ private fun prefixLines(text: String, start: Int, end: Int, prefix: String): Mar
     return MarkdownEdit(out.toString(), selection)
 }
 
-private fun lineStart(text: String, index: Int): Int {
+private fun lineStart(
+    text: String,
+    index: Int,
+): Int {
     if (index <= 0) return 0
     val found = text.lastIndexOf('\n', index - 1)
     return if (found < 0) 0 else found + 1
 }
 
-private fun encodeSegment(value: String) =
-    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodeSegment(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")

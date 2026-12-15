@@ -1,6 +1,6 @@
 import com.diffplug.spotless.LineEnding
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -10,30 +10,35 @@ plugins {
 }
 val githubOAuthClientId = providers.gradleProperty("GITHUB_OAUTH_CLIENT_ID").orElse("").get()
 val localSigningPropertiesFile = rootProject.file(".secrets/signing.properties")
-val localSigningProperties = Properties().apply {
-    if (localSigningPropertiesFile.isFile) {
-        localSigningPropertiesFile.inputStream().use { inputStream -> load(inputStream) }
+val localSigningProperties =
+    Properties().apply {
+        if (localSigningPropertiesFile.isFile) {
+            localSigningPropertiesFile.inputStream().use { inputStream -> load(inputStream) }
+        }
     }
-}
-fun signingValue(name: String): String? = providers.gradleProperty(name)
-    .orElse(providers.environmentVariable(name))
-    .orNull
-    ?: localSigningProperties.getProperty(name)
+
+fun signingValue(name: String): String? =
+    providers
+        .gradleProperty(name)
+        .orElse(providers.environmentVariable(name))
+        .orNull
+        ?: localSigningProperties.getProperty(name)
 
 val releaseStoreFilePath = signingValue("RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
 val releaseStoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
 val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
 val releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD")
-val hasProductionReleaseSigning = releaseStoreFile?.exists() == true &&
-    !releaseStorePassword.isNullOrBlank() &&
-    !releaseKeyAlias.isNullOrBlank() &&
-    !releaseKeyPassword.isNullOrBlank()
+val hasProductionReleaseSigning =
+    releaseStoreFile?.exists() == true &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
 
 gradle.taskGraph.whenReady {
     if (allTasks.any { it.name.contains("Release", ignoreCase = true) } && !hasProductionReleaseSigning) {
         throw org.gradle.api.GradleException(
-            "Release exige RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS e RELEASE_KEY_PASSWORD válidos."
+            "Release exige RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS e RELEASE_KEY_PASSWORD válidos.",
         )
     }
 }
@@ -72,7 +77,7 @@ android {
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
             )
             signingConfig = signingConfigs.getByName("release")
         }

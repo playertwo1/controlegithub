@@ -13,6 +13,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -21,13 +28,6 @@ import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RefreshUiTest {
@@ -52,7 +52,8 @@ class RefreshUiTest {
     @Test
     fun revalidation304_preservesItemsOnScreen_andNoOfflineBadge() {
         val testUser = "alice"
-        val cachedPayload = """
+        val cachedPayload =
+            """
             [
               {
                 "id": 101,
@@ -65,14 +66,14 @@ class RefreshUiTest {
                 "description": "Repo validado via 304"
               }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         cacheStore.put(
             testUser,
             GitHubRepositoryPager.FIRST_PAGE_PATH,
             cachedPayload,
             statusCode = 200,
-            etag = "\"etag-304\""
+            etag = "\"etag-304\"",
         )
 
         MockServer { requestHeaders ->
@@ -84,10 +85,11 @@ class RefreshUiTest {
             }
         }.use { server ->
             val client = GitHubHttpClient(baseUrl = server.baseUrl)
-            val session = GitHubSession(
-                GitHubUser(testUser, "https://github.com/$testUser"),
-                SessionCredentials("valid-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser(testUser, "https://github.com/$testUser"),
+                    SessionCredentials("valid-token"),
+                )
 
             compose.setContent {
                 MaterialTheme {
@@ -102,7 +104,7 @@ class RefreshUiTest {
                         onSessionExpired = {},
                         onLogout = {},
                         onAppearance = {},
-                        cacheStore = cacheStore
+                        cacheStore = cacheStore,
                     )
                 }
             }
@@ -126,7 +128,8 @@ class RefreshUiTest {
     @Test
     fun refreshFailure_preservesExistingItemsOnScreen_andShowsErrorWithRetry() {
         val testUser = "alice"
-        val initialPayload = """
+        val initialPayload =
+            """
             [
               {
                 "id": 201,
@@ -138,7 +141,7 @@ class RefreshUiTest {
                 "language": "Kotlin"
               }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         MockServer { _ ->
             val count = itRequestCount
@@ -149,10 +152,11 @@ class RefreshUiTest {
             }
         }.use { server ->
             val client = GitHubHttpClient(baseUrl = server.baseUrl)
-            val session = GitHubSession(
-                GitHubUser(testUser, "https://github.com/$testUser"),
-                SessionCredentials("valid-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser(testUser, "https://github.com/$testUser"),
+                    SessionCredentials("valid-token"),
+                )
 
             compose.setContent {
                 MaterialTheme {
@@ -167,7 +171,7 @@ class RefreshUiTest {
                         onSessionExpired = {},
                         onLogout = {},
                         onAppearance = {},
-                        cacheStore = cacheStore
+                        cacheStore = cacheStore,
                     )
                 }
             }
@@ -196,7 +200,8 @@ class RefreshUiTest {
     @Test
     fun refresh200_updatesListWithoutDuplication() {
         val testUser = "alice"
-        val page1 = """
+        val page1 =
+            """
             [
               {
                 "id": 301,
@@ -208,8 +213,9 @@ class RefreshUiTest {
                 "language": "Kotlin"
               }
             ]
-        """.trimIndent()
-        val page2 = """
+            """.trimIndent()
+        val page2 =
+            """
             [
               {
                 "id": 302,
@@ -221,7 +227,7 @@ class RefreshUiTest {
                 "language": "Kotlin"
               }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         MockServer { _ ->
             val count = itRequestCount
@@ -232,10 +238,11 @@ class RefreshUiTest {
             }
         }.use { server ->
             val client = GitHubHttpClient(baseUrl = server.baseUrl)
-            val session = GitHubSession(
-                GitHubUser(testUser, "https://github.com/$testUser"),
-                SessionCredentials("valid-token")
-            )
+            val session =
+                GitHubSession(
+                    GitHubUser(testUser, "https://github.com/$testUser"),
+                    SessionCredentials("valid-token"),
+                )
 
             compose.setContent {
                 MaterialTheme {
@@ -250,7 +257,7 @@ class RefreshUiTest {
                         onSessionExpired = {},
                         onLogout = {},
                         onAppearance = {},
-                        cacheStore = cacheStore
+                        cacheStore = cacheStore,
                     )
                 }
             }
@@ -276,68 +283,70 @@ class RefreshUiTest {
     private data class MockResponse(
         val statusCode: Int,
         val headers: Map<String, String> = emptyMap(),
-        val body: String = ""
+        val body: String = "",
     )
 
     private class MockServer(
-        private val handler: MockServer.(headers: Map<String, String>) -> MockResponse
+        private val handler: MockServer.(headers: Map<String, String>) -> MockResponse,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
         val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
         val requestCount = AtomicInteger(0)
         val itRequestCount get() = requestCount.get()
 
-        private val acceptThread = Thread {
-            while (!server.isClosed) {
-                try {
-                    server.accept().use { socket ->
-                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                        val headers = mutableMapOf<String, String>()
-                        var line = reader.readLine()
-                        while (!line.isNullOrEmpty()) {
-                            val colon = line.indexOf(':')
-                            if (colon > 0) {
-                                val key = line.substring(0, colon).trim().lowercase()
-                                val value = line.substring(colon + 1).trim()
-                                headers[key] = value
+        private val acceptThread =
+            Thread {
+                while (!server.isClosed) {
+                    try {
+                        server.accept().use { socket ->
+                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val headers = mutableMapOf<String, String>()
+                            var line = reader.readLine()
+                            while (!line.isNullOrEmpty()) {
+                                val colon = line.indexOf(':')
+                                if (colon > 0) {
+                                    val key = line.substring(0, colon).trim().lowercase()
+                                    val value = line.substring(colon + 1).trim()
+                                    headers[key] = value
+                                }
+                                line = reader.readLine()
                             }
-                            line = reader.readLine()
-                        }
-                        requestCount.incrementAndGet()
+                            requestCount.incrementAndGet()
 
-                        val response = handler(headers)
-                        val bodyBytes = response.body.toByteArray(StandardCharsets.UTF_8)
-                        val statusLine = when (response.statusCode) {
-                            200 -> "HTTP/1.1 200 OK"
-                            304 -> "HTTP/1.1 304 Not Modified"
-                            500 -> "HTTP/1.1 500 Internal Server Error"
-                            else -> "HTTP/1.1 ${response.statusCode} Custom"
-                        }
-                        val headerBuilder = StringBuilder()
-                        headerBuilder.append("$statusLine\r\n")
-                        headerBuilder.append("Content-Type: application/json\r\n")
-                        headerBuilder.append("Content-Length: ${bodyBytes.size}\r\n")
-                        headerBuilder.append("Connection: close\r\n")
-                        response.headers.forEach { (k, v) ->
-                            headerBuilder.append("$k: $v\r\n")
-                        }
-                        headerBuilder.append("\r\n")
+                            val response = handler(headers)
+                            val bodyBytes = response.body.toByteArray(StandardCharsets.UTF_8)
+                            val statusLine =
+                                when (response.statusCode) {
+                                    200 -> "HTTP/1.1 200 OK"
+                                    304 -> "HTTP/1.1 304 Not Modified"
+                                    500 -> "HTTP/1.1 500 Internal Server Error"
+                                    else -> "HTTP/1.1 ${response.statusCode} Custom"
+                                }
+                            val headerBuilder = StringBuilder()
+                            headerBuilder.append("$statusLine\r\n")
+                            headerBuilder.append("Content-Type: application/json\r\n")
+                            headerBuilder.append("Content-Length: ${bodyBytes.size}\r\n")
+                            headerBuilder.append("Connection: close\r\n")
+                            response.headers.forEach { (k, v) ->
+                                headerBuilder.append("$k: $v\r\n")
+                            }
+                            headerBuilder.append("\r\n")
 
-                        socket.getOutputStream().apply {
-                            write(headerBuilder.toString().toByteArray(StandardCharsets.UTF_8))
-                            if (bodyBytes.isNotEmpty()) write(bodyBytes)
-                            flush()
+                            socket.getOutputStream().apply {
+                                write(headerBuilder.toString().toByteArray(StandardCharsets.UTF_8))
+                                if (bodyBytes.isNotEmpty()) write(bodyBytes)
+                                flush()
+                            }
                         }
+                    } catch (_: java.net.SocketException) {
+                    } catch (_: Exception) {
                     }
-                } catch (_: java.net.SocketException) {
-                } catch (_: Exception) {
                 }
+            }.apply {
+                name = "mock-refresh-server"
+                isDaemon = true
+                start()
             }
-        }.apply {
-            name = "mock-refresh-server"
-            isDaemon = true
-            start()
-        }
 
         override fun close() {
             server.close()

@@ -10,8 +10,10 @@ import java.net.InetSocketAddress
 import java.net.URI
 
 class GitHubPaginationCacheTest {
-
-    private data class TestItem(val id: String, val title: String)
+    private data class TestItem(
+        val id: String,
+        val title: String,
+    )
 
     private fun decodeItems(payload: String): List<TestItem> {
         if (payload.isBlank()) return emptyList()
@@ -24,9 +26,10 @@ class GitHubPaginationCacheTest {
     private class InMemoryCacheStore : GitHubCacheStore {
         private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
 
-        override fun get(accountLogin: String, resourceKey: String): CachedResponse? {
-            return entries[accountLogin to resourceKey]
-        }
+        override fun get(
+            accountLogin: String,
+            resourceKey: String,
+        ): CachedResponse? = entries[accountLogin to resourceKey]
 
         override fun put(
             accountLogin: String,
@@ -34,18 +37,19 @@ class GitHubPaginationCacheTest {
             payload: String,
             statusCode: Int,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean {
             val now = System.currentTimeMillis()
-            entries[accountLogin to resourceKey] = CachedResponse(
-                accountLogin = accountLogin,
-                resourceKey = resourceKey,
-                payload = payload,
-                statusCode = statusCode,
-                createdAtMillis = now,
-                expiresAtMillis = now + ttlMillis,
-                etag = etag
-            )
+            entries[accountLogin to resourceKey] =
+                CachedResponse(
+                    accountLogin = accountLogin,
+                    resourceKey = resourceKey,
+                    payload = payload,
+                    statusCode = statusCode,
+                    createdAtMillis = now,
+                    expiresAtMillis = now + ttlMillis,
+                    etag = etag,
+                )
             return true
         }
 
@@ -54,14 +58,15 @@ class GitHubPaginationCacheTest {
             resourceKey: String,
             revalidatedAtMillis: Long,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean {
             val current = entries[accountLogin to resourceKey] ?: return false
-            entries[accountLogin to resourceKey] = current.copy(
-                createdAtMillis = revalidatedAtMillis,
-                expiresAtMillis = revalidatedAtMillis + ttlMillis,
-                etag = etag ?: current.etag
-            )
+            entries[accountLogin to resourceKey] =
+                current.copy(
+                    createdAtMillis = revalidatedAtMillis,
+                    expiresAtMillis = revalidatedAtMillis + ttlMillis,
+                    etag = etag ?: current.etag,
+                )
             return true
         }
 
@@ -87,21 +92,23 @@ class GitHubPaginationCacheTest {
         server.start()
         try {
             val cache = InMemoryCacheStore()
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 1_000,
-                readTimeoutMillis = 1_000
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 1_000,
+                    readTimeoutMillis = 1_000,
+                )
 
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/user/repos",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id,
-                cacheStore = cache,
-                accountLogin = "user_alpha"
-            )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/user/repos",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                    cacheStore = cache,
+                    accountLogin = "user_alpha",
+                )
 
             val result = paginator.loadNext()
             assertTrue("Expected Loaded but was: $result", result is GitHubPageResult.Loaded)
@@ -121,21 +128,23 @@ class GitHubPaginationCacheTest {
         val cache = InMemoryCacheStore()
         cache.put("user_alpha", "/user/repos", "1:Cached Alpha")
 
-        val client = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:65534/"),
-            connectTimeoutMillis = 500,
-            readTimeoutMillis = 500
-        )
+        val client =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:65534/"),
+                connectTimeoutMillis = 500,
+                readTimeoutMillis = 500,
+            )
 
-        val paginator = GitHubPaginator(
-            client = client,
-            firstPath = "/user/repos",
-            accessToken = "token_abc",
-            decode = ::decodeItems,
-            itemKey = TestItem::id,
-            cacheStore = cache,
-            accountLogin = "user_alpha"
-        )
+        val paginator =
+            GitHubPaginator(
+                client = client,
+                firstPath = "/user/repos",
+                accessToken = "token_abc",
+                decode = ::decodeItems,
+                itemKey = TestItem::id,
+                cacheStore = cache,
+                accountLogin = "user_alpha",
+            )
 
         val result = paginator.loadNext()
         assertTrue("Expected Loaded but was: $result", result is GitHubPageResult.Loaded)
@@ -149,21 +158,23 @@ class GitHubPaginationCacheTest {
     @Test
     fun returnsHelpfulOfflineErrorMessageWhenNetworkFailsAndNoCache() {
         val cache = InMemoryCacheStore()
-        val client = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:65534/"),
-            connectTimeoutMillis = 500,
-            readTimeoutMillis = 500
-        )
+        val client =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:65534/"),
+                connectTimeoutMillis = 500,
+                readTimeoutMillis = 500,
+            )
 
-        val paginator = GitHubPaginator(
-            client = client,
-            firstPath = "/user/repos",
-            accessToken = "token_abc",
-            decode = ::decodeItems,
-            itemKey = TestItem::id,
-            cacheStore = cache,
-            accountLogin = "user_alpha"
-        )
+        val paginator =
+            GitHubPaginator(
+                client = client,
+                firstPath = "/user/repos",
+                accessToken = "token_abc",
+                decode = ::decodeItems,
+                itemKey = TestItem::id,
+                cacheStore = cache,
+                accountLogin = "user_alpha",
+            )
 
         val result = paginator.loadNext()
         assertTrue(result is GitHubPageResult.Failed)
@@ -176,21 +187,23 @@ class GitHubPaginationCacheTest {
         val cache = InMemoryCacheStore()
         cache.put("user_beta", "/user/repos", "2:Beta Secret")
 
-        val client = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:65534/"),
-            connectTimeoutMillis = 500,
-            readTimeoutMillis = 500
-        )
+        val client =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:65534/"),
+                connectTimeoutMillis = 500,
+                readTimeoutMillis = 500,
+            )
 
-        val paginator = GitHubPaginator(
-            client = client,
-            firstPath = "/user/repos",
-            accessToken = "token_abc",
-            decode = ::decodeItems,
-            itemKey = TestItem::id,
-            cacheStore = cache,
-            accountLogin = "user_alpha"
-        )
+        val paginator =
+            GitHubPaginator(
+                client = client,
+                firstPath = "/user/repos",
+                accessToken = "token_abc",
+                decode = ::decodeItems,
+                itemKey = TestItem::id,
+                cacheStore = cache,
+                accountLogin = "user_alpha",
+            )
 
         val result = paginator.loadNext()
         assertTrue(result is GitHubPageResult.Failed)
@@ -213,20 +226,22 @@ class GitHubPaginationCacheTest {
         try {
             val cache = InMemoryCacheStore()
             cache.put("user_alpha", "/user/repos", "1:Alpha", etag = "\"etag-v0\"")
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 1_000,
-                readTimeoutMillis = 1_000
-            )
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/user/repos",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id,
-                cacheStore = cache,
-                accountLogin = "user_alpha"
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 1_000,
+                    readTimeoutMillis = 1_000,
+                )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/user/repos",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                    cacheStore = cache,
+                    accountLogin = "user_alpha",
+                )
 
             paginator.loadNext()
             assertEquals("\"etag-v0\"", receivedIfNoneMatch)
@@ -249,20 +264,22 @@ class GitHubPaginationCacheTest {
             cache.put("user_alpha", "/user/repos", "1:Alpha Cached", etag = "\"etag-v1\"")
             cache.updateTimestamp("user_alpha", "/user/repos", revalidatedAtMillis = oldTime, etag = "\"etag-v1\"")
 
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 1_000,
-                readTimeoutMillis = 1_000
-            )
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/user/repos",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id,
-                cacheStore = cache,
-                accountLogin = "user_alpha"
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 1_000,
+                    readTimeoutMillis = 1_000,
+                )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/user/repos",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                    cacheStore = cache,
+                    accountLogin = "user_alpha",
+                )
 
             val result = paginator.loadNext()
             assertTrue("Expected Loaded: $result", result is GitHubPageResult.Loaded)
@@ -297,20 +314,22 @@ class GitHubPaginationCacheTest {
         server.start()
         try {
             val cache = InMemoryCacheStore()
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 1_000,
-                readTimeoutMillis = 1_000
-            )
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/user/repos",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id,
-                cacheStore = cache,
-                accountLogin = "user_alpha"
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 1_000,
+                    readTimeoutMillis = 1_000,
+                )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/user/repos",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                    cacheStore = cache,
+                    accountLogin = "user_alpha",
+                )
 
             val result = paginator.loadNext()
             assertTrue("Expected Loaded: $result", result is GitHubPageResult.Loaded)
@@ -336,20 +355,22 @@ class GitHubPaginationCacheTest {
         try {
             val cache = InMemoryCacheStore()
             cache.put("user_alpha", "/user/repos", "1:Old Alpha", etag = "\"etag-v1\"")
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 1_000,
-                readTimeoutMillis = 1_000
-            )
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/user/repos",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id,
-                cacheStore = cache,
-                accountLogin = "user_alpha"
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 1_000,
+                    readTimeoutMillis = 1_000,
+                )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/user/repos",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                    cacheStore = cache,
+                    accountLogin = "user_alpha",
+                )
 
             val result = paginator.loadNext()
             assertTrue(result is GitHubPageResult.Loaded)
@@ -376,18 +397,20 @@ class GitHubPaginationCacheTest {
         }
         server.start()
         try {
-            val client = GitHubHttpClient(
-                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-                connectTimeoutMillis = 500,
-                readTimeoutMillis = 500
-            )
-            val paginator = GitHubPaginator(
-                client = client,
-                firstPath = "/page1",
-                accessToken = "token_abc",
-                decode = ::decodeItems,
-                itemKey = TestItem::id
-            )
+            val client =
+                GitHubHttpClient(
+                    baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                    connectTimeoutMillis = 500,
+                    readTimeoutMillis = 500,
+                )
+            val paginator =
+                GitHubPaginator(
+                    client = client,
+                    firstPath = "/page1",
+                    accessToken = "token_abc",
+                    decode = ::decodeItems,
+                    itemKey = TestItem::id,
+                )
 
             val page1 = paginator.loadNext()
             assertTrue("Expected Loaded but was: $page1", page1 is GitHubPageResult.Loaded)

@@ -10,14 +10,14 @@ internal sealed interface GitHubHttpResult {
     data class Success(
         val statusCode: Int,
         val body: String,
-        val headers: GitHubResponseHeaders = GitHubResponseHeaders()
+        val headers: GitHubResponseHeaders = GitHubResponseHeaders(),
     ) : GitHubHttpResult
 
     data class Failure(
         val error: GitHubHttpError,
         val statusCode: Int? = null,
         val headers: GitHubResponseHeaders = GitHubResponseHeaders(),
-        val retryAtEpochMillis: Long? = null
+        val retryAtEpochMillis: Long? = null,
     ) : GitHubHttpResult
 }
 
@@ -27,10 +27,12 @@ internal data class GitHubResponseHeaders(
     val rateLimitRemaining: String? = null,
     val rateLimitReset: String? = null,
     val location: String? = null,
-    val etag: String? = null
+    val etag: String? = null,
 )
 
-internal class GitHubRateLimitGate(private val nowMillis: () -> Long) {
+internal class GitHubRateLimitGate(
+    private val nowMillis: () -> Long,
+) {
     @Volatile
     private var blockedUntil: Long? = null
 
@@ -44,24 +46,33 @@ internal class GitHubRateLimitGate(private val nowMillis: () -> Long) {
     @Synchronized
     fun block(headers: GitHubResponseHeaders): Long {
         val now = nowMillis()
-        val retryAfter = headers.retryAfter?.toLongOrNull()?.takeIf { it >= 0 }
-            ?.let { addSeconds(now, it) }
-        val reset = headers.rateLimitReset?.toLongOrNull()?.takeIf { it >= 0 }
-            ?.takeIf { headers.rateLimitRemaining == "0" }
-            ?.let(::epochSecondsToMillis)
+        val retryAfter =
+            headers.retryAfter
+                ?.toLongOrNull()
+                ?.takeIf { it >= 0 }
+                ?.let { addSeconds(now, it) }
+        val reset =
+            headers.rateLimitReset
+                ?.toLongOrNull()
+                ?.takeIf { it >= 0 }
+                ?.takeIf { headers.rateLimitRemaining == "0" }
+                ?.let(::epochSecondsToMillis)
         val fallback = if (retryAfter == null && reset == null) addMillis(now, FALLBACK_DELAY_MILLIS) else now
         val deadline = maxOf(addMillis(now, MINIMUM_DELAY_MILLIS), retryAfter ?: now, reset ?: now, fallback)
         return maxOf(blockedUntil?.takeIf { it > now } ?: now, deadline).also { blockedUntil = it }
     }
 
-    private fun addSeconds(now: Long, seconds: Long): Long =
-        if (seconds > (Long.MAX_VALUE - now) / 1_000) Long.MAX_VALUE else now + seconds * 1_000
+    private fun addSeconds(
+        now: Long,
+        seconds: Long,
+    ): Long = if (seconds > (Long.MAX_VALUE - now) / 1_000) Long.MAX_VALUE else now + seconds * 1_000
 
-    private fun epochSecondsToMillis(seconds: Long): Long =
-        if (seconds > Long.MAX_VALUE / 1_000) Long.MAX_VALUE else seconds * 1_000
+    private fun epochSecondsToMillis(seconds: Long): Long = if (seconds > Long.MAX_VALUE / 1_000) Long.MAX_VALUE else seconds * 1_000
 
-    private fun addMillis(now: Long, millis: Long): Long =
-        if (now > Long.MAX_VALUE - millis) Long.MAX_VALUE else now + millis
+    private fun addMillis(
+        now: Long,
+        millis: Long,
+    ): Long = if (now > Long.MAX_VALUE - millis) Long.MAX_VALUE else now + millis
 
     private companion object {
         const val MINIMUM_DELAY_MILLIS = 1_000L
@@ -69,7 +80,9 @@ internal class GitHubRateLimitGate(private val nowMillis: () -> Long) {
     }
 }
 
-internal enum class GitHubHttpError(val userMessage: String) {
+internal enum class GitHubHttpError(
+    val userMessage: String,
+) {
     UNAUTHORIZED("Sua sessão expirou. Conecte-se novamente."),
     FORBIDDEN("Sua conta não tem permissão para acessar este recurso."),
     NOT_FOUND("Este recurso não está disponível para sua conta."),
@@ -78,14 +91,14 @@ internal enum class GitHubHttpError(val userMessage: String) {
     TIMEOUT("A conexão demorou demais. Verifique sua rede e tente novamente."),
     NETWORK("Não foi possível conectar ao GitHub. Verifique sua rede."),
     CANCELLED("A solicitação foi cancelada."),
-    UNEXPECTED("Não foi possível concluir a solicitação.")
+    UNEXPECTED("Não foi possível concluir a solicitação."),
 }
 
 internal class GitHubHttpClient(
     private val baseUrl: URI = URI.create("https://api.github.com/"),
     private val connectTimeoutMillis: Int = 15_000,
     private val readTimeoutMillis: Int = 30_000,
-    nowMillis: () -> Long = System::currentTimeMillis
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val rateLimitGate = GitHubRateLimitGate(nowMillis)
 
@@ -94,7 +107,11 @@ internal class GitHubHttpClient(
         require(isAllowedBase(baseUrl)) { "GitHub API URL must use HTTPS on api.github.com" }
     }
 
-    fun get(path: String, accessToken: String? = null, ifNoneMatch: String? = null): GitHubHttpCall {
+    fun get(
+        path: String,
+        accessToken: String? = null,
+        ifNoneMatch: String? = null,
+    ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
@@ -103,7 +120,11 @@ internal class GitHubHttpClient(
         return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "GET", ifNoneMatch)
     }
 
-    fun patch(path: String, accessToken: String? = null, jsonBody: String? = null): GitHubHttpCall {
+    fun patch(
+        path: String,
+        accessToken: String? = null,
+        jsonBody: String? = null,
+    ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
@@ -112,7 +133,11 @@ internal class GitHubHttpClient(
         return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "PATCH", jsonBody = jsonBody)
     }
 
-    fun post(path: String, accessToken: String? = null, jsonBody: String? = null): GitHubHttpCall {
+    fun post(
+        path: String,
+        accessToken: String? = null,
+        jsonBody: String? = null,
+    ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
@@ -121,7 +146,11 @@ internal class GitHubHttpClient(
         return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "POST", jsonBody = jsonBody)
     }
 
-    fun put(path: String, accessToken: String? = null, jsonBody: String? = null): GitHubHttpCall {
+    fun put(
+        path: String,
+        accessToken: String? = null,
+        jsonBody: String? = null,
+    ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
@@ -130,7 +159,10 @@ internal class GitHubHttpClient(
         return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "PUT", jsonBody = jsonBody)
     }
 
-    fun delete(path: String, accessToken: String? = null): GitHubHttpCall {
+    fun delete(
+        path: String,
+        accessToken: String? = null,
+    ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
@@ -152,8 +184,10 @@ internal class GitHubHttpClient(
             (uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port in 1..65535)
     }
 
-    private fun sameOrigin(base: URI, target: URI): Boolean =
-        base.scheme == target.scheme && base.host == target.host && base.port == target.port
+    private fun sameOrigin(
+        base: URI,
+        target: URI,
+    ): Boolean = base.scheme == target.scheme && base.host == target.host && base.port == target.port
 }
 
 internal class GitHubHttpCall internal constructor(
@@ -164,7 +198,7 @@ internal class GitHubHttpCall internal constructor(
     private val rateLimitGate: GitHubRateLimitGate,
     private val method: String = "GET",
     private val ifNoneMatch: String? = null,
-    private val jsonBody: String? = null
+    private val jsonBody: String? = null,
 ) {
     private val cancelled = AtomicBoolean(false)
 
@@ -216,25 +250,36 @@ internal class GitHubHttpCall internal constructor(
             }
 
             val statusCode = activeConnection.responseCode
-            val headers = GitHubResponseHeaders(
-                link = activeConnection.getHeaderField("Link"),
-                retryAfter = activeConnection.getHeaderField("Retry-After"),
-                rateLimitRemaining = activeConnection.getHeaderField("X-RateLimit-Remaining"),
-                rateLimitReset = activeConnection.getHeaderField("X-RateLimit-Reset"),
-                location = activeConnection.getHeaderField("Location"),
-                etag = activeConnection.getHeaderField("ETag")
-            )
+            val headers =
+                GitHubResponseHeaders(
+                    link = activeConnection.getHeaderField("Link"),
+                    retryAfter = activeConnection.getHeaderField("Retry-After"),
+                    rateLimitRemaining = activeConnection.getHeaderField("X-RateLimit-Remaining"),
+                    rateLimitReset = activeConnection.getHeaderField("X-RateLimit-Reset"),
+                    location = activeConnection.getHeaderField("Location"),
+                    etag = activeConnection.getHeaderField("ETag"),
+                )
             if (cancelled.get()) {
                 GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
             } else if (statusCode in 200..299 || statusCode == 304) {
-                val body = if (statusCode == 204 || statusCode == 205 || statusCode == 304) ""
-                else activeConnection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                if (cancelled.get()) GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
-                else GitHubHttpResult.Success(statusCode, body, headers)
+                val body =
+                    if (statusCode == 204 || statusCode == 205 || statusCode == 304) {
+                        ""
+                    } else {
+                        activeConnection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
+                if (cancelled.get()) {
+                    GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
+                } else {
+                    GitHubHttpResult.Success(statusCode, body, headers)
+                }
             } else {
-                val rateLimited = statusCode == 429 ||
-                    (statusCode == 403 &&
-                        (headers.retryAfter != null || headers.rateLimitRemaining == "0"))
+                val rateLimited =
+                    statusCode == 429 ||
+                        (
+                            statusCode == 403 &&
+                                (headers.retryAfter != null || headers.rateLimitRemaining == "0")
+                        )
                 val error = if (rateLimited) GitHubHttpError.RATE_LIMITED else errorFor(statusCode)
                 val retryAt = if (rateLimited) rateLimitGate.block(headers) else null
                 GitHubHttpResult.Failure(error, statusCode, headers, retryAt)
@@ -254,17 +299,17 @@ internal class GitHubHttpCall internal constructor(
         }
     }
 
-    private fun failureUnlessCancelled(error: GitHubHttpError) =
-        GitHubHttpResult.Failure(if (cancelled.get()) GitHubHttpError.CANCELLED else error)
+    private fun failureUnlessCancelled(error: GitHubHttpError) = GitHubHttpResult.Failure(if (cancelled.get()) GitHubHttpError.CANCELLED else error)
 
-    private fun errorFor(statusCode: Int): GitHubHttpError = when (statusCode) {
-        401 -> GitHubHttpError.UNAUTHORIZED
-        403 -> GitHubHttpError.FORBIDDEN
-        404 -> GitHubHttpError.NOT_FOUND
-        429 -> GitHubHttpError.RATE_LIMITED
-        in 500..599 -> GitHubHttpError.SERVER
-        else -> GitHubHttpError.UNEXPECTED
-    }
+    private fun errorFor(statusCode: Int): GitHubHttpError =
+        when (statusCode) {
+            401 -> GitHubHttpError.UNAUTHORIZED
+            403 -> GitHubHttpError.FORBIDDEN
+            404 -> GitHubHttpError.NOT_FOUND
+            429 -> GitHubHttpError.RATE_LIMITED
+            in 500..599 -> GitHubHttpError.SERVER
+            else -> GitHubHttpError.UNEXPECTED
+        }
 
     private companion object {
         const val API_VERSION = "2026-03-10"
@@ -272,7 +317,10 @@ internal class GitHubHttpCall internal constructor(
     }
 }
 
-private fun setRequestMethod(connection: HttpURLConnection, method: String) {
+private fun setRequestMethod(
+    connection: HttpURLConnection,
+    method: String,
+) {
     try {
         connection.requestMethod = method
     } catch (_: java.net.ProtocolException) {

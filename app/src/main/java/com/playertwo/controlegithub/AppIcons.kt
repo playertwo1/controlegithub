@@ -6,6 +6,41 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 @Suppress("MagicNumber")
 internal object AppIcons {
+    val Book: ImageVector by lazy {
+        materialIcon(name = "Outlined.Book") {
+            materialPath {
+                moveTo(18.0f, 2.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(12.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(9.0f, 4.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(5.0f)
+                lineToRelative(-1.0f, -0.75f)
+                lineTo(9.0f, 9.0f)
+                verticalLineTo(4.0f)
+                close()
+                moveTo(18.0f, 20.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(1.0f)
+                verticalLineToRelative(9.0f)
+                lineToRelative(3.0f, -2.25f)
+                lineTo(13.0f, 13.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(16.0f)
+                close()
+            }
+        }
+    }
+
     val Code: ImageVector by lazy {
         materialIcon(name = "Outlined.Code") {
             materialPath {
@@ -24,6 +59,66 @@ internal object AppIcons {
                 lineToRelative(6.0f, 6.0f)
                 lineToRelative(-6.0f, 6.0f)
                 lineToRelative(-1.4f, -1.4f)
+                close()
+            }
+        }
+    }
+
+    val Description: ImageVector by lazy {
+        materialIcon(name = "Outlined.Description") {
+            materialPath {
+                moveTo(8.0f, 16.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(8.0f, 12.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(14.0f, 2.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.89f, 2.0f, 1.99f, 2.0f)
+                horizontalLineTo(18.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(8.0f)
+                lineToRelative(-6.0f, -6.0f)
+                close()
+                moveTo(18.0f, 20.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(7.0f)
+                verticalLineToRelative(5.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(11.0f)
+                close()
+            }
+        }
+    }
+
+    val FilterList: ImageVector by lazy {
+        materialIcon(name = "Outlined.FilterList") {
+            materialPath {
+                moveTo(10.0f, 18.0f)
+                horizontalLineToRelative(4.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineToRelative(-4.0f)
+                verticalLineToRelative(2.0f)
+                close()
+                moveTo(3.0f, 6.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineToRelative(18.0f)
+                verticalLineTo(6.0f)
+                horizontalLineTo(3.0f)
+                close()
+                moveTo(6.0f, 13.0f)
+                horizontalLineToRelative(12.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineTo(6.0f)
+                verticalLineToRelative(2.0f)
                 close()
             }
         }

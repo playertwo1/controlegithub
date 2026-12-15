@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyncSchedulerTest {
-
     @Test
     fun calculatePeriodMillis_enforcesMinimum15Minutes() {
         val belowMinimum = SyncScheduler.calculatePeriodMillis(5L)

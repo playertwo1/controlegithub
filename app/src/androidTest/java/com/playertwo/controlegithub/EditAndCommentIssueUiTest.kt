@@ -7,7 +7,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -15,30 +19,28 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class EditAndCommentIssueUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession() = GitHubSession(
-        GitHubUser("fixture-user", "https://github.com/fixture-user"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession() =
+        GitHubSession(
+            GitHubUser("fixture-user", "https://github.com/fixture-user"),
+            SessionCredentials("fixture-token"),
+        )
 
-    private fun fixtureInitialIssue() = GitHubIssue(
-        number = 18,
-        title = "Fixture issue one",
-        state = GitHubIssueState.OPEN,
-        repository = "fixture-owner/fixture-repo",
-        author = "fixture-author",
-        assignees = emptyList(),
-        labels = listOf("bug"),
-        updatedAt = null
-    )
+    private fun fixtureInitialIssue() =
+        GitHubIssue(
+            number = 18,
+            title = "Fixture issue one",
+            state = GitHubIssueState.OPEN,
+            repository = "fixture-owner/fixture-repo",
+            author = "fixture-author",
+            assignees = emptyList(),
+            labels = listOf("bug"),
+            updatedAt = null,
+        )
 
     @Test
     fun commentSuccessSubmitsPostAppendsToUiAndClearsInput() {
@@ -54,7 +56,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -73,7 +75,8 @@ class EditAndCommentIssueUiTest {
             }
 
             // Input is cleared
-            compose.onNodeWithTag("issue_comment_input")
+            compose
+                .onNodeWithTag("issue_comment_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
             val postReq = server.requests.first { it.firstLine.startsWith("POST") }
@@ -97,7 +100,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -110,7 +113,11 @@ class EditAndCommentIssueUiTest {
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("issue_comment_progress").fetchSemanticsNodes().isNotEmpty() ||
-                    !compose.onNodeWithTag("issue_comment_submit_button").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    !compose
+                        .onNodeWithTag("issue_comment_submit_button")
+                        .fetchSemanticsNode()
+                        .config
+                        .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
 
             compose.waitUntil(10_000) {
@@ -136,7 +143,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -151,7 +158,8 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithText("Você não tem permissão para comentar nesta issue.").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_comment_input")
+            compose
+                .onNodeWithTag("issue_comment_input")
                 .assertTextContains("Rascunho importante que nao pode perder")
         }
     }
@@ -170,7 +178,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -220,7 +228,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -243,7 +251,8 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithText("Você não tem permissão para editar esta issue.").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_edit_title_input")
+            compose
+                .onNodeWithTag("issue_edit_title_input")
                 .assertTextContains("Titulo Falha 403")
         }
     }
@@ -262,7 +271,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -301,7 +310,7 @@ class EditAndCommentIssueUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = true
+                    isOffline = true,
                 )
             }
 
@@ -333,7 +342,7 @@ class EditAndCommentIssueUiTest {
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -391,136 +400,165 @@ class EditAndCommentIssueUiTest {
     private data class RecordedRequest(
         val firstLine: String,
         val authHeader: String?,
-        val body: String
+        val body: String,
     )
 
     private class EditCommentMockServer(
         private val postStatus: Int = 201,
         private val patchStatus: Int = 200,
-        private val postDelayMillis: Long = 0
+        private val postDelayMillis: Long = 0,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
 
-        private val worker = Thread {
-            while (!server.isClosed) runCatching {
-                server.accept().use { socket ->
-                    val input = socket.getInputStream()
-                    val firstLine = readAsciiLine(input)
-                    if (firstLine.isEmpty()) return@use
+        private val worker =
+            Thread {
+                while (!server.isClosed) {
+                    runCatching {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream()
+                            val firstLine = readAsciiLine(input)
+                            if (firstLine.isEmpty()) return@use
 
-                    var authHeader: String? = null
-                    var contentLength = 0
+                            var authHeader: String? = null
+                            var contentLength = 0
 
-                    while (true) {
-                        val header = readAsciiLine(input)
-                        if (header.isEmpty()) break
-                        if (header.startsWith("Authorization:", ignoreCase = true)) {
-                            authHeader = header.substringAfter(':').trim()
-                        } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                            contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
-                        }
-                    }
+                            while (true) {
+                                val header = readAsciiLine(input)
+                                if (header.isEmpty()) break
+                                if (header.startsWith("Authorization:", ignoreCase = true)) {
+                                    authHeader = header.substringAfter(':').trim()
+                                } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                            }
 
-                    val bodyBytes = ByteArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val count = input.read(bodyBytes, read, contentLength - read)
-                        if (count == -1) break
-                        read += count
-                    }
-                    val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
+                            val bodyBytes = ByteArray(contentLength)
+                            var read = 0
+                            while (read < contentLength) {
+                                val count = input.read(bodyBytes, read, contentLength - read)
+                                if (count == -1) break
+                                read += count
+                            }
+                            val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
 
-                    requests += RecordedRequest(firstLine, authHeader, body)
+                            requests += RecordedRequest(firstLine, authHeader, body)
 
-                    val responseBody: String
-                    val status: Int
-                    val statusText: String
+                            val responseBody: String
+                            val status: Int
+                            val statusText: String
 
-                    when {
-                        firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = "[]"
-                        }
-                        firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = """{
-                                "number": 18,
-                                "title": "Fixture issue one",
-                                "state": "open",
-                                "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
-                                "body": "Descricao inicial da issue",
-                                "user": {"login": "fixture-author"},
-                                "labels": [{"name": "bug"}],
-                                "repository": {"full_name": "fixture-owner/fixture-repo"}
-                            }""".trimIndent()
-                        }
-                        firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
-                            if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
-                            status = postStatus
-                            statusText = if (postStatus == 201) "Created" else "Forbidden"
-                            responseBody = if (postStatus == 201) {
-                                val extractedBody = if (body.contains("\"body\":\"")) {
-                                    body.substringAfter("\"body\":\"").substringBefore("\"")
-                                } else "Comentario padrao"
-                                """{
-                                    "id": 999,
-                                    "body": "$extractedBody",
-                                    "user": {"login": "fixture-user"},
-                                    "created_at": "2026-10-17T19:30:00Z"
-                                }""".trimIndent()
-                            } else {
-                                """{"message": "Forbidden"}"""
+                            when {
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = "[]"
+                                }
+
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody =
+                                        """
+                                        {
+                                            "number": 18,
+                                            "title": "Fixture issue one",
+                                            "state": "open",
+                                            "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
+                                            "body": "Descricao inicial da issue",
+                                            "user": {"login": "fixture-author"},
+                                            "labels": [{"name": "bug"}],
+                                            "repository": {"full_name": "fixture-owner/fixture-repo"}
+                                        }
+                                        """.trimIndent()
+                                }
+
+                                firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
+                                    if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
+                                    status = postStatus
+                                    statusText = if (postStatus == 201) "Created" else "Forbidden"
+                                    responseBody =
+                                        if (postStatus == 201) {
+                                            val extractedBody =
+                                                if (body.contains("\"body\":\"")) {
+                                                    body.substringAfter("\"body\":\"").substringBefore("\"")
+                                                } else {
+                                                    "Comentario padrao"
+                                                }
+                                            """
+                                            {
+                                                "id": 999,
+                                                "body": "$extractedBody",
+                                                "user": {"login": "fixture-user"},
+                                                "created_at": "2026-10-17T19:30:00Z"
+                                            }
+                                            """.trimIndent()
+                                        } else {
+                                            """{"message": "Forbidden"}"""
+                                        }
+                                }
+
+                                firstLine.startsWith("PATCH /repos/fixture-owner/fixture-repo/issues/18") -> {
+                                    status = patchStatus
+                                    statusText = if (patchStatus == 200) "OK" else "Forbidden"
+                                    responseBody =
+                                        if (patchStatus == 200) {
+                                            val extractedTitle =
+                                                if (body.contains("\"title\":\"")) {
+                                                    body.substringAfter("\"title\":\"").substringBefore("\"")
+                                                } else {
+                                                    "Titulo Atualizado"
+                                                }
+                                            val extractedIssueBody =
+                                                if (body.contains("\"body\":\"")) {
+                                                    body.substringAfter("\"body\":\"").substringBefore("\"")
+                                                } else {
+                                                    "Descricao Atualizada"
+                                                }
+                                            """
+                                            {
+                                                "number": 18,
+                                                "title": "$extractedTitle",
+                                                "body": "$extractedIssueBody",
+                                                "state": "open",
+                                                "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
+                                                "user": {"login": "fixture-author"},
+                                                "labels": [{"name": "bug"}],
+                                                "updated_at": "2026-10-17T19:40:00Z"
+                                            }
+                                            """.trimIndent()
+                                        } else {
+                                            """{"message": "Forbidden"}"""
+                                        }
+                                }
+
+                                else -> {
+                                    status = 404
+                                    statusText = "Not Found"
+                                    responseBody = "{}"
+                                }
+                            }
+
+                            val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write(bytes)
+                                flush()
                             }
                         }
-                        firstLine.startsWith("PATCH /repos/fixture-owner/fixture-repo/issues/18") -> {
-                            status = patchStatus
-                            statusText = if (patchStatus == 200) "OK" else "Forbidden"
-                            responseBody = if (patchStatus == 200) {
-                                val extractedTitle = if (body.contains("\"title\":\"")) {
-                                    body.substringAfter("\"title\":\"").substringBefore("\"")
-                                } else "Titulo Atualizado"
-                                val extractedIssueBody = if (body.contains("\"body\":\"")) {
-                                    body.substringAfter("\"body\":\"").substringBefore("\"")
-                                } else "Descricao Atualizada"
-                                """{
-                                    "number": 18,
-                                    "title": "$extractedTitle",
-                                    "body": "$extractedIssueBody",
-                                    "state": "open",
-                                    "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
-                                    "user": {"login": "fixture-author"},
-                                    "labels": [{"name": "bug"}],
-                                    "updated_at": "2026-10-17T19:40:00Z"
-                                }""".trimIndent()
-                            } else {
-                                """{"message": "Forbidden"}"""
-                            }
-                        }
-                        else -> {
-                            status = 404
-                            statusText = "Not Found"
-                            responseBody = "{}"
-                        }
-                    }
-
-                    val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
-                    socket.getOutputStream().apply {
-                        write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                        write(bytes)
-                        flush()
                     }
                 }
+            }.apply {
+                isDaemon = true
+                start()
             }
-        }.apply { isDaemon = true; start() }
 
-        fun client() = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
-            connectTimeoutMillis = 5_000,
-            readTimeoutMillis = 5_000
-        )
+        fun client() =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
+                connectTimeoutMillis = 5_000,
+                readTimeoutMillis = 5_000,
+            )
 
         override fun close() {
             server.close()

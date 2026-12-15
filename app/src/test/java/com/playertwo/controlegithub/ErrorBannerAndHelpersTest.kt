@@ -8,7 +8,7 @@ class ErrorBannerAndHelpersTest {
     fun rateLimitRetryHintUsesConsistentPortugueseCopy() {
         assertEquals(
             "Tente novamente após 14:30.",
-            formatRateLimitRetryHint("14:30")
+            formatRateLimitRetryHint("14:30"),
         )
     }
 }

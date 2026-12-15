@@ -42,7 +42,7 @@ class MarkdownEditorUiTest {
                 value = text,
                 onValueChange = { text = it },
                 label = "Corpo",
-                fieldTag = "editor_body"
+                fieldTag = "editor_body",
             )
         }
         compose.onNodeWithTag("editor_body").performTextInput("**negrito**")
@@ -93,7 +93,7 @@ class MarkdownEditorUiTest {
                     onValueChange = { text = it },
                     label = "Descrição (opcional)",
                     fieldTag = "editor_body",
-                    draftKey = key
+                    draftKey = key,
                 )
             }
         }
@@ -125,7 +125,7 @@ class MarkdownEditorUiTest {
                     onValueChange = { text = it },
                     label = "Descrição (opcional)",
                     fieldTag = "editor_body",
-                    draftKey = key
+                    draftKey = key,
                 )
             }
         }
@@ -146,16 +146,23 @@ class MarkdownEditorUiTest {
         val key = markdownDraftKey("conta", "acme/app", "pr-9-comment")
         val saveStarted = CompletableDeferred<Unit>()
         val releaseSave = CompletableDeferred<Unit>()
-        val store = object : MarkdownDraftStore {
-            override suspend fun load(key: String): String? = backing.load(key)
-            override suspend fun save(key: String, text: String) {
-                saveStarted.complete(Unit)
-                releaseSave.await()
-                backing.save(key, text)
+        val store =
+            object : MarkdownDraftStore {
+                override suspend fun load(key: String): String? = backing.load(key)
+
+                override suspend fun save(
+                    key: String,
+                    text: String,
+                ) {
+                    saveStarted.complete(Unit)
+                    releaseSave.await()
+                    backing.save(key, text)
+                }
+
+                override suspend fun delete(key: String) = backing.delete(key)
+
+                override suspend fun clearAccount(account: String) = backing.clearAccount(account)
             }
-            override suspend fun delete(key: String) = backing.delete(key)
-            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
-        }
 
         compose.setContent {
             CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
@@ -167,7 +174,7 @@ class MarkdownEditorUiTest {
                             onValueChange = { text = it },
                             label = "Corpo",
                             fieldTag = "editor_body",
-                            draftKey = key
+                            draftKey = key,
                         )
                     }
                     items(30, key = { index -> "spacer_$index" }) {
@@ -207,15 +214,20 @@ class MarkdownEditorUiTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("editor_body").fetchSemanticsNodes().isNotEmpty()
         }
-        val selection = compose.onNodeWithTag("editor_body")
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.TextSelectionRange]
+        val selection =
+            compose
+                .onNodeWithTag("editor_body")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.TextSelectionRange]
         assertEquals(TextRange(3), selection)
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun EditorHarness(store: MarkdownDraftStore, key: String) {
+private fun EditorHarness(
+    store: MarkdownDraftStore,
+    key: String,
+) {
     CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
         var text by remember { mutableStateOf("") }
         MarkdownEditor(
@@ -223,7 +235,7 @@ private fun EditorHarness(store: MarkdownDraftStore, key: String) {
             onValueChange = { text = it },
             label = "Corpo",
             fieldTag = "editor_body",
-            draftKey = key
+            draftKey = key,
         )
     }
 }

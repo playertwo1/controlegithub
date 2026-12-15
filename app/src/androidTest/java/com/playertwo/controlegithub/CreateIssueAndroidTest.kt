@@ -1,18 +1,18 @@
 package com.playertwo.controlegithub
 
-import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class CreateIssueAndroidTest {
-
     @Test
     fun parseCreatedIssueMapsFieldsCorrectly() {
-        val json = """
+        val json =
+            """
             {
                 "id": 101,
                 "number": 42,
@@ -26,7 +26,7 @@ class CreateIssueAndroidTest {
                 "created_at": "2026-10-17T19:00:00Z",
                 "updated_at": "2026-10-17T19:00:00Z"
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val issue = parseCreatedIssue(json, fallbackRepository = "playertwo1/controlegithub")
         assertEquals(42, issue.number)
@@ -41,7 +41,8 @@ class CreateIssueAndroidTest {
 
     @Test
     fun parseCreatedIssueHandlesMissingRepositoryByFallback() {
-        val json = """
+        val json =
+            """
             {
                 "number": 15,
                 "title": "Bug sem objeto repository",
@@ -49,7 +50,7 @@ class CreateIssueAndroidTest {
                 "html_url": "https://github.com/octocat/Hello-World/issues/15",
                 "user": {"login": "octocat"}
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val issue = parseCreatedIssue(json, fallbackRepository = "octocat/Hello-World")
         assertEquals(15, issue.number)
