@@ -66,6 +66,9 @@ internal data class GitHubPullRequestDetail(
     val headRepository: String?,
     val baseBranch: String,
     val baseRepository: String,
+    val draft: Boolean = false,
+    val mergeable: Boolean? = null,
+    val mergeableState: String? = null,
 )
 
 internal data class GitHubPullRequestComment(
@@ -122,6 +125,63 @@ internal sealed interface CreatePullRequestCommentResult {
     data object EmptyBody : CreatePullRequestCommentResult
 
     data object Offline : CreatePullRequestCommentResult
+}
+
+internal enum class PullRequestMergeMethod(
+    val apiValue: String,
+    val label: String,
+    val description: String,
+) {
+    MERGE("merge", "Merge commit", "Mantém todos os commits e cria um commit de merge."),
+    SQUASH("squash", "Squash", "Combina todos os commits em um único commit."),
+    REBASE("rebase", "Rebase", "Reaplica os commits diretamente sobre a branch de destino."),
+}
+
+internal data class PullRequestMergeRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val mergeMethod: PullRequestMergeMethod,
+    val headSha: String? = null,
+    val commitTitle: String? = null,
+    val commitMessage: String? = null,
+)
+
+internal data class GitHubPullRequestMergeConfirmation(
+    val sha: String?,
+    val merged: Boolean,
+    val message: String?,
+)
+
+internal sealed interface MergePullRequestResult {
+    data class Success(
+        val confirmation: GitHubPullRequestMergeConfirmation,
+    ) : MergePullRequestResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : MergePullRequestResult
+
+    data object Offline : MergePullRequestResult
+}
+
+internal data class PullRequestStateUpdateRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val newState: GitHubPullRequestState,
+)
+
+internal sealed interface MutatePullRequestStateResult {
+    data class Success(
+        val detail: GitHubPullRequestDetail,
+    ) : MutatePullRequestStateResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : MutatePullRequestStateResult
+
+    data object Offline : MutatePullRequestStateResult
 }
 
 internal data class GitHubPullRequestPage(
@@ -343,6 +403,9 @@ internal fun parseGitHubPullRequestDetail(
         headRepository = head.optJSONObject("repo")?.optionalRepositoryName(),
         baseBranch = base.requiredNonBlankString("ref"),
         baseRepository = baseRepository,
+        draft = item.optionalBoolean("draft") ?: false,
+        mergeable = item.optionalBoolean("mergeable"),
+        mergeableState = item.optionalString("mergeable_state")?.takeIf(String::isNotBlank),
     )
 }
 
@@ -674,6 +737,13 @@ private fun JSONObject.optionalString(key: String): String? =
         else -> throw IOException("Pull request inválido")
     }
 
+private fun JSONObject.optionalBoolean(key: String): Boolean? =
+    when (val value = opt(key)) {
+        null, JSONObject.NULL -> null
+        is Boolean -> value
+        else -> throw IOException("Pull request inválido")
+    }
+
 private fun JSONObject.optionalLabels(key: String): List<String> {
     val raw = opt(key)
     if (raw == null || raw == JSONObject.NULL) return emptyList()
@@ -823,3 +893,182 @@ internal fun submitPullRequestReview(
         }
     }
 }
+
+private fun validRepositorySegments(repository: String): Pair<String, String>? {
+    val parts = repository.trim().split('/')
+    val valid =
+        parts.size == 2 &&
+            parts.none { it.isBlank() || it == "." || it == ".." || it.any(Char::isWhitespace) }
+    return if (valid) parts[0] to parts[1] else null
+}
+
+internal fun parseMergedPullRequestConfirmation(json: String): GitHubPullRequestMergeConfirmation {
+    val obj = JSONObject(json)
+    val merged = obj.optionalBoolean("merged") ?: throw IOException("Resposta de merge inválida")
+    val sha = obj.optionalString("sha")?.takeIf(String::isNotBlank)
+    val message = obj.optionalString("message")?.takeIf(String::isNotBlank)
+    return GitHubPullRequestMergeConfirmation(sha = sha, merged = merged, message = message)
+}
+
+internal fun mergePullRequest(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: PullRequestMergeRequest,
+    isOffline: Boolean = false,
+): MergePullRequestResult {
+    val segments = validRepositorySegments(request.repository)
+    return when {
+        isOffline -> MergePullRequestResult.Offline
+        segments == null || request.pullNumber <= 0 -> MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED)
+        else -> executeMergePullRequest(client, accessToken, segments, request)
+    }
+}
+
+private fun executeMergePullRequest(
+    client: GitHubHttpClient,
+    accessToken: String,
+    segments: Pair<String, String>,
+    request: PullRequestMergeRequest,
+): MergePullRequestResult {
+    val (owner, repo) = segments
+    val trimmedTitle = request.commitTitle?.trim().orEmpty()
+    val trimmedMessage = request.commitMessage?.trim().orEmpty()
+    val trimmedSha = request.headSha?.trim().orEmpty()
+    val payload =
+        buildString {
+            append("{\"merge_method\":\"").append(request.mergeMethod.apiValue).append("\"")
+            if (trimmedSha.isNotEmpty()) {
+                append(",\"sha\":\"").append(escapeJson(trimmedSha)).append("\"")
+            }
+            if (trimmedTitle.isNotEmpty()) {
+                append(",\"commit_title\":\"").append(escapeJson(trimmedTitle)).append("\"")
+            }
+            if (trimmedMessage.isNotEmpty()) {
+                append(",\"commit_message\":\"").append(escapeJson(trimmedMessage)).append("\"")
+            }
+            append("}")
+        }
+
+    val encodedOwner = encodePullRequestSegment(owner)
+    val encodedRepo = encodePullRequestSegment(repo)
+    val path = "/repos/$encodedOwner/$encodedRepo/pulls/${request.pullNumber}/merge"
+    val call = client.put(path, accessToken = accessToken, jsonBody = payload)
+    return when (val result = call.execute()) {
+        is GitHubHttpResult.Success -> {
+            try {
+                val confirmation = parseMergedPullRequestConfirmation(result.body)
+                if (confirmation.merged) {
+                    MergePullRequestResult.Success(confirmation)
+                } else {
+                    MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+                }
+            } catch (_: Exception) {
+                MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            MergePullRequestResult.Failure(result.error, result.statusCode)
+        }
+    }
+}
+
+internal fun updatePullRequestState(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: PullRequestStateUpdateRequest,
+    isOffline: Boolean = false,
+): MutatePullRequestStateResult {
+    val segments = validRepositorySegments(request.repository)
+    val stateString =
+        when (request.newState) {
+            GitHubPullRequestState.OPEN -> "open"
+            GitHubPullRequestState.CLOSED -> "closed"
+            GitHubPullRequestState.MERGED -> null
+        }
+    return when {
+        isOffline -> {
+            MutatePullRequestStateResult.Offline
+        }
+
+        segments == null || request.pullNumber <= 0 || stateString == null -> {
+            MutatePullRequestStateResult.Failure(GitHubHttpError.UNEXPECTED)
+        }
+
+        else -> {
+            executeUpdatePullRequestState(client, accessToken, segments, request, stateString)
+        }
+    }
+}
+
+private fun executeUpdatePullRequestState(
+    client: GitHubHttpClient,
+    accessToken: String,
+    segments: Pair<String, String>,
+    request: PullRequestStateUpdateRequest,
+    stateString: String,
+): MutatePullRequestStateResult {
+    val (owner, repo) = segments
+    val payload = "{\"state\":\"$stateString\"}"
+    val encodedOwner = encodePullRequestSegment(owner)
+    val encodedRepo = encodePullRequestSegment(repo)
+    val path = "/repos/$encodedOwner/$encodedRepo/pulls/${request.pullNumber}"
+    val call = client.patch(path, accessToken = accessToken, jsonBody = payload)
+    return when (val result = call.execute()) {
+        is GitHubHttpResult.Success -> {
+            try {
+                val updated = parseGitHubPullRequestDetail(result.body, request.repository.trim(), request.pullNumber)
+                MutatePullRequestStateResult.Success(updated)
+            } catch (_: Exception) {
+                MutatePullRequestStateResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            MutatePullRequestStateResult.Failure(result.error, result.statusCode)
+        }
+    }
+}
+
+internal fun mergePullRequestErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String =
+    when (statusCode) {
+        HTTP_FORBIDDEN -> {
+            "Você não tem permissão para mesclar este pull request."
+        }
+
+        HTTP_METHOD_NOT_ALLOWED -> {
+            "Este pull request não pode ser mesclado no estado atual " +
+                "(rascunho, bloqueado por regras ou método indisponível)."
+        }
+
+        HTTP_CONFLICT -> {
+            "Não foi possível mesclar porque há conflitos ou o commit mais recente mudou. " +
+                "Atualize e tente novamente."
+        }
+
+        HTTP_UNPROCESSABLE_ENTITY -> {
+            "O GitHub rejeitou o merge. Verifique se o método é permitido ou se há requisitos pendentes."
+        }
+
+        else -> {
+            error.userMessage
+        }
+    }
+
+internal fun updatePullRequestStateErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String =
+    when (statusCode) {
+        HTTP_FORBIDDEN -> "Você não tem permissão para alterar o estado deste pull request."
+        HTTP_UNPROCESSABLE_ENTITY -> "Não foi possível alterar o estado deste pull request no momento."
+        else -> error.userMessage
+    }
+
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_METHOD_NOT_ALLOWED = 405
+private const val HTTP_CONFLICT = 409
+private const val HTTP_UNPROCESSABLE_ENTITY = 422

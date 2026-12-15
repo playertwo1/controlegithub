@@ -6,6 +6,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -58,6 +61,58 @@ internal fun appIsDark(
         AppThemeMode.DARK -> true
     }
 
+@Immutable
+internal data class DiffColors(
+    val additionBackground: Color,
+    val additionForeground: Color,
+    val additionGutterForeground: Color,
+    val deletionBackground: Color,
+    val deletionForeground: Color,
+    val deletionGutterForeground: Color,
+    val hunkBackground: Color,
+    val hunkForeground: Color,
+    val contextBackground: Color,
+    val contextForeground: Color,
+    val contextGutterForeground: Color,
+    val divider: Color,
+)
+
+@Suppress("MagicNumber")
+internal val LightDiffColors =
+    DiffColors(
+        additionBackground = Color(0xFFE6F6EC),
+        additionForeground = Color(0xFF115E31),
+        additionGutterForeground = Color(0xFF166534),
+        deletionBackground = Color(0xFFFDECEC),
+        deletionForeground = Color(0xFF991B1B),
+        deletionGutterForeground = Color(0xFF991B1B),
+        hunkBackground = Color(0xFFE8F0FE),
+        hunkForeground = Color(0xFF0B4A9E),
+        contextBackground = Color.White,
+        contextForeground = Color(0xFF17191C),
+        contextGutterForeground = Color(0xFF424A54),
+        divider = Color(0xFFD5D9DF),
+    )
+
+@Suppress("MagicNumber")
+internal val DarkDiffColors =
+    DiffColors(
+        additionBackground = Color(0xFF122B1D),
+        additionForeground = Color(0xFF8CE9A8),
+        additionGutterForeground = Color(0xFF7CE09B),
+        deletionBackground = Color(0xFF34171A),
+        deletionForeground = Color(0xFFFFB4B8),
+        deletionGutterForeground = Color(0xFFFFA1A7),
+        hunkBackground = Color(0xFF142642),
+        hunkForeground = Color(0xFF9DC5FF),
+        contextBackground = Color(0xFF1C1C1E),
+        contextForeground = Color(0xFFF5F5F7),
+        contextGutterForeground = Color(0xFFC1CAD5),
+        divider = Color(0xFF494B50),
+    )
+
+internal val LocalDiffColors = staticCompositionLocalOf { LightDiffColors }
+
 @Composable
 internal fun ControleTheme(
     mode: AppThemeMode,
@@ -65,7 +120,10 @@ internal fun ControleTheme(
 ) {
     val isDark = appIsDark(mode, isSystemInDarkTheme())
     val colors = if (isDark) DarkColors else LightColors
-    MaterialTheme(colorScheme = colors, content = content)
+    val diffColors = if (isDark) DarkDiffColors else LightDiffColors
+    CompositionLocalProvider(LocalDiffColors provides diffColors) {
+        MaterialTheme(colorScheme = colors, content = content)
+    }
 }
 
 internal val LightColors =
