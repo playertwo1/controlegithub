@@ -143,6 +143,7 @@ internal fun GitHubPullRequestsScreen(
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isOffline = isOfflineCache || session.isOffline,
+            cacheStore = cacheStore,
         )
         return
     }
@@ -319,6 +320,7 @@ private fun PullRequestCard(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun GitHubPullRequestDetailScreen(
@@ -331,21 +333,42 @@ internal fun GitHubPullRequestDetailScreen(
     onAppearance: () -> Unit,
     isOffline: Boolean = session.isOffline,
     isActive: Boolean = true,
+    cacheStore: GitHubCacheStore? = null,
 ) {
+    val onReconnect = LocalOfflineReconnect.current
     var refreshVersion by remember(pullRequest.identity, session.accessToken) { mutableIntStateOf(0) }
     val loader =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestLoader(client, session.accessToken)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestLoader(
+                client = client,
+                accessToken = session.accessToken,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     val commentsPager =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestCommentPager(client, session.accessToken, pullRequest)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestCommentPager(
+                client = client,
+                accessToken = session.accessToken,
+                pullRequest = pullRequest,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     val reviewsPager =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestReviewPager(client, session.accessToken, pullRequest)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestReviewPager(
+                client = client,
+                accessToken = session.accessToken,
+                pullRequest = pullRequest,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     var detail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<GitHubPullRequestDetailResult?>(null) }
+    val detailOffline = (detail as? GitHubPullRequestDetailResult.Loaded)?.isOfflineCache == true
+    val effectiveOffline = isOffline || session.isOffline || detailOffline
     var loadingDetail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
 
@@ -389,7 +412,7 @@ internal fun GitHubPullRequestDetailScreen(
             accountLogin = session.user.login,
             repository = pullRequest.repository,
             participants = mentionParticipants,
-            enabled = !isOffline,
+            enabled = !effectiveOffline,
             onUnauthorized = { onSessionExpired(session) },
         )
     val reviewsState =
@@ -432,7 +455,7 @@ internal fun GitHubPullRequestDetailScreen(
         remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
             GitHubPullRequestFilesPager(client, session.accessToken, pullRequest)
         }
-    val headSha = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.headSha
+    val headSha = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.headSha?.takeIf(String::isNotBlank)
     val checkPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
             headSha?.let { GitHubPullRequestCheckPager(client, session.accessToken, pullRequest, it) }
@@ -500,11 +523,25 @@ internal fun GitHubPullRequestDetailScreen(
         if (prMutationInFlight) return@BackHandler
         onBack()
     })
-    LaunchedEffect(loader, pullRequest.identity, refreshVersion) {
+    LaunchedEffect(loader, pullRequest.identity, refreshVersion, isOffline, session.isOffline) {
         loadingDetail = true
         val result = withContext(Dispatchers.IO) { loader.load(pullRequest) }
-        detail = result
-        if ((result as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
+        val shouldFallbackOffline =
+            result is GitHubPullRequestDetailResult.Failed &&
+                result.error != GitHubHttpError.UNAUTHORIZED &&
+                (isOffline || session.isOffline || result.error == GitHubHttpError.NETWORK)
+        val resolved =
+            if (shouldFallbackOffline) {
+                GitHubPullRequestDetailResult.Loaded(
+                    detail = pullRequest.toFallbackDetail(),
+                    isOfflineCache = true,
+                    cachedAtMillis = null,
+                )
+            } else {
+                result
+            }
+        detail = resolved
+        if ((resolved as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
             reportSessionExpiredOnce()
         }
         loadingDetail = false
@@ -575,6 +612,11 @@ internal fun GitHubPullRequestDetailScreen(
 
             is GitHubPullRequestDetailResult.Loaded -> {
                 val value = current.detail
+                if (current.isOfflineCache || effectiveOffline) {
+                    item(key = "pr_offline_cache") {
+                        OfflineCacheBadge(current.cachedAtMillis)
+                    }
+                }
                 item(key = "pr_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
@@ -863,12 +905,15 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                 }
 
-                if (isOffline) {
+                if (effectiveOffline) {
                     item(key = "pr_comment_offline") {
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para comentar em pull requests.",
                             isError = true,
                             modifier = Modifier.testTag("pr_comment_offline_banner"),
+                            actionLabel = if (onReconnect != null) "Reconectar" else null,
+                            actionTestTag = "offline_reconnect_button",
+                            onAction = onReconnect,
                         )
                     }
                 } else {
@@ -1014,11 +1059,14 @@ internal fun GitHubPullRequestDetailScreen(
                             reviewEvent = PullRequestReviewEvent.COMMENT
                         }
                     }
-                    if (isOffline) {
+                    if (effectiveOffline) {
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
                             isError = true,
                             modifier = Modifier.testTag("pr_review_offline_banner"),
+                            actionLabel = if (onReconnect != null) "Reconectar" else null,
+                            actionTestTag = "offline_reconnect_button",
+                            onAction = onReconnect,
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -80,9 +81,15 @@ internal fun GitHubRepositoryDetailScreen(
     }
     var loading by remember(repository.id, session.accessToken) { mutableStateOf(false) }
     val loader =
-        remember(client, session.accessToken) {
-            GitHubRepositoryDetailLoader(client, session.accessToken)
+        remember(client, session.accessToken, cacheStore, session.user.login) {
+            GitHubRepositoryDetailLoader(
+                client = client,
+                accessToken = session.accessToken,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
+    val offlineReconnect = LocalOfflineReconnect.current
     val socialClient =
         remember(client, session.accessToken) {
             GitHubRepositorySocialClient(client, session.accessToken)
@@ -106,6 +113,7 @@ internal fun GitHubRepositoryDetailScreen(
             repository = repository,
             onBack = { actionsOpen = false },
             onSessionExpired = { onSessionExpired(session) },
+            isOffline = isOffline || (result as? GitHubRepositoryDetailResult.Loaded)?.isOfflineCache == true,
         )
         return
     }
@@ -235,7 +243,7 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = onBack)
-    LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion) {
+    LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion, isOffline) {
         loading = true
         socialError = null
         val socialDeferred =
@@ -249,6 +257,7 @@ internal fun GitHubRepositoryDetailScreen(
         loading = false
         if (
             loadedResult is GitHubRepositoryDetailResult.Loaded &&
+            !loadedResult.isOfflineCache &&
             loadedResult.readme !is GitHubReadmeResult.Failed
         ) {
             when (val loadedSocial = socialDeferred?.await()) {
@@ -391,22 +400,60 @@ internal fun GitHubRepositoryDetailScreen(
             )
         }
 
-        when (val current = result) {
-            null -> {
+        val current = result
+        val isFallbackOffline =
+            current is GitHubRepositoryDetailResult.Failed &&
+                current.error != GitHubHttpError.UNAUTHORIZED &&
+                (isOffline || current.error == GitHubHttpError.NETWORK)
+        val effectiveOffline =
+            isOffline ||
+                (current is GitHubRepositoryDetailResult.Loaded && current.isOfflineCache) ||
+                isFallbackOffline
+        val displayedDetail =
+            when {
+                current is GitHubRepositoryDetailResult.Loaded -> current.detail
+                isFallbackOffline -> repository.toFallbackDetail()
+                else -> null
+            }
+        val displayedReadme =
+            when {
+                current is GitHubRepositoryDetailResult.Loaded -> current.readme
+                isFallbackOffline -> GitHubReadmeResult.Failed(GitHubHttpError.NETWORK)
+                else -> null
+            }
+        val displayedCachedAt = (current as? GitHubRepositoryDetailResult.Loaded)?.cachedAtMillis
+
+        when {
+            current == null -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator()
                     Text("Carregando detalhes do GitHub…")
                 }
             }
 
-            is GitHubRepositoryDetailResult.Failed -> {
+            current is GitHubRepositoryDetailResult.Failed && !isFallbackOffline -> {
                 DetailError(current.error, current.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
             }
 
-            is GitHubRepositoryDetailResult.Loaded -> {
+            displayedDetail != null && displayedReadme != null -> {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (effectiveOffline) {
+                        OfflineCacheBadge(
+                            cachedAtMillis = displayedCachedAt,
+                            message =
+                                if (isFallbackOffline) {
+                                    "Modo offline · Exibindo resumo salvo em memória · Reconecta automaticamente"
+                                } else {
+                                    null
+                                },
+                            onReconnect = {
+                                offlineReconnect?.invoke()
+                                refreshVersion++
+                            },
+                        )
+                    }
                     val displayedStars =
-                        current.detail.stars?.let { baseStars ->
+                        displayedDetail.stars?.let { baseStars ->
                             val activeSocial = socialState
                             val initial = initialStarred
                             val delta =
@@ -424,7 +471,10 @@ internal fun GitHubRepositoryDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(current.detail.description?.takeIf(String::isNotBlank) ?: "Sem descrição", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                displayedDetail.description?.takeIf(String::isNotBlank) ?: "Sem descrição",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -434,8 +484,8 @@ internal fun GitHubRepositoryDetailScreen(
                                     selected = socialState?.starred == true,
                                     onClick = {
                                         val activeSocial = socialState ?: return@FilterChip
-                                        if (socialBusy || isOffline) return@FilterChip
-                                        val parts = current.detail.fullName.split('/')
+                                        if (socialBusy || effectiveOffline) return@FilterChip
+                                        val parts = displayedDetail.fullName.split('/')
                                         val owner = if (parts.size == 2) parts[0] else repository.owner
                                         val name = if (parts.size == 2) parts[1] else repository.name
                                         val targetStarred = !activeSocial.starred
@@ -467,7 +517,7 @@ internal fun GitHubRepositoryDetailScreen(
                                             }
                                         }
                                     },
-                                    enabled = !isOffline && !socialBusy && socialState != null,
+                                    enabled = !effectiveOffline && !socialBusy && socialState != null,
                                     label = {
                                         Text(
                                             if (socialState?.starred == true) "Com estrela no GitHub" else "Estrela no GitHub",
@@ -482,8 +532,8 @@ internal fun GitHubRepositoryDetailScreen(
                                     selected = socialState?.watching == true,
                                     onClick = {
                                         val activeSocial = socialState ?: return@FilterChip
-                                        if (socialBusy || isOffline) return@FilterChip
-                                        val parts = current.detail.fullName.split('/')
+                                        if (socialBusy || effectiveOffline) return@FilterChip
+                                        val parts = displayedDetail.fullName.split('/')
                                         val owner = if (parts.size == 2) parts[0] else repository.owner
                                         val name = if (parts.size == 2) parts[1] else repository.name
                                         val targetWatching = !activeSocial.watching
@@ -515,7 +565,7 @@ internal fun GitHubRepositoryDetailScreen(
                                             }
                                         }
                                     },
-                                    enabled = !isOffline && !socialBusy && socialState != null,
+                                    enabled = !effectiveOffline && !socialBusy && socialState != null,
                                     label = {
                                         Text(
                                             if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
@@ -534,22 +584,34 @@ internal fun GitHubRepositoryDetailScreen(
                                     modifier = Modifier.testTag("repo_social_error"),
                                 )
                             }
-                            ResponsiveKeyValueRow("Visibilidade", current.detail.visibility?.visibilityLabel())
-                            ResponsiveKeyValueRow("Branch padrão", current.detail.defaultBranch)
+                            ResponsiveKeyValueRow("Visibilidade", displayedDetail.visibility?.visibilityLabel())
+                            ResponsiveKeyValueRow("Branch padrão", displayedDetail.defaultBranch)
                             ResponsiveKeyValueRow("Estrelas", displayedStars?.toString())
-                            ResponsiveKeyValueRow("Forks", current.detail.forks?.toString())
-                            ResponsiveKeyValueRow("Issues + PRs abertas", current.detail.openIssuesAndPullRequests?.toString())
-                            ResponsiveKeyValueRow("Último push", current.detail.pushedAt?.let(::formatPushTime))
+                            ResponsiveKeyValueRow("Forks", displayedDetail.forks?.toString())
+                            ResponsiveKeyValueRow(
+                                "Issues + PRs abertas",
+                                displayedDetail.openIssuesAndPullRequests?.toString(),
+                            )
+                            ResponsiveKeyValueRow("Último push", displayedDetail.pushedAt?.let(::formatPushTime))
                             ResponsiveKeyValueRow(
                                 "Saúde",
                                 repositoryHealth(
-                                    current.detail.pushedAt,
-                                    current.detail.archived,
-                                    confirmedEmpty = current.detail.confirmedEmpty,
+                                    displayedDetail.pushedAt,
+                                    displayedDetail.archived,
+                                    confirmedEmpty = displayedDetail.confirmedEmpty,
                                 ).summary,
                             )
                         }
                     }
+                    val mutedOfflineColors =
+                        if (effectiveOffline) {
+                            ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -557,11 +619,17 @@ internal fun GitHubRepositoryDetailScreen(
                         Button(
                             onClick = {
                                 if (appNavigator != null) {
-                                    appNavigator.push(AppRoute.RepositoryActions(repository))
+                                    appNavigator.push(
+                                        AppRoute.RepositoryActions(
+                                            repository = repository,
+                                            isOffline = effectiveOffline,
+                                        ),
+                                    )
                                 } else {
                                     actionsOpen = true
                                 }
                             },
+                            colors = mutedOfflineColors,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("GitHub Actions")
@@ -572,13 +640,14 @@ internal fun GitHubRepositoryDetailScreen(
                                     appNavigator.push(
                                         AppRoute.RepositoryCreateIssue(
                                             repositoryFullName = repository.fullName,
-                                            isOffline = isOffline,
+                                            isOffline = effectiveOffline,
                                         ),
                                     )
                                 } else {
                                     createIssueOpen = true
                                 }
                             },
+                            colors = mutedOfflineColors,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Nova issue")
@@ -594,7 +663,7 @@ internal fun GitHubRepositoryDetailScreen(
                                     appNavigator.push(
                                         AppRoute.RepositoryWork(
                                             repository = repository,
-                                            isOffline = isOffline,
+                                            isOffline = effectiveOffline,
                                         ),
                                     )
                                 } else {
@@ -618,7 +687,7 @@ internal fun GitHubRepositoryDetailScreen(
                             Text("Releases e APKs")
                         }
                     }
-                    when (val readme = current.readme) {
+                    when (displayedReadme) {
                         is GitHubReadmeResult.Found -> {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AccessibleSectionHeading("README")
@@ -628,11 +697,11 @@ internal fun GitHubRepositoryDetailScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     GitHubMarkdownContent(
-                                        markdown = readme.text.ifBlank { "O README está vazio." },
+                                        markdown = displayedReadme.text.ifBlank { "O README está vazio." },
                                         contentPadding = PaddingValues(18.dp),
                                         repositoryImages =
-                                            current.detail.defaultBranch?.let { branch ->
-                                                val ownerAndName = current.detail.fullName.split('/', limit = 2)
+                                            displayedDetail.defaultBranch?.let { branch ->
+                                                val ownerAndName = displayedDetail.fullName.split('/', limit = 2)
                                                 ownerAndName.takeIf { it.size == 2 }?.let {
                                                     GitHubMarkdownRepositoryImages(it[0], it[1], branch)
                                                 }
@@ -652,7 +721,18 @@ internal fun GitHubRepositoryDetailScreen(
                         is GitHubReadmeResult.Failed -> {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AccessibleSectionHeading("README")
-                                DetailError(readme.error, readme.retryAtEpochMillis, enabled = !loading) { refreshVersion++ }
+                                if (effectiveOffline && displayedReadme.error == GitHubHttpError.NETWORK) {
+                                    Text(
+                                        "README indisponível no modo offline sem cache salvo.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    DetailError(
+                                        displayedReadme.error,
+                                        displayedReadme.retryAtEpochMillis,
+                                        enabled = !loading,
+                                    ) { refreshVersion++ }
+                                }
                             }
                         }
                     }

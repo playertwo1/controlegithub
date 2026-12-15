@@ -57,6 +57,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal sealed interface GitHubProfileLoadResult {
     data class Loaded(
         val profile: GitHubAccountProfile,
+        val isOfflineCache: Boolean = false,
+        val cachedAtMillis: Long? = null,
     ) : GitHubProfileLoadResult
 
     data object Unauthorized : GitHubProfileLoadResult
@@ -130,7 +132,19 @@ internal class GitHubProfileLoader(
                 if (response.error == GitHubHttpError.UNAUTHORIZED) {
                     GitHubProfileLoadResult.Unauthorized
                 } else {
-                    GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
+                    val cachedProfile =
+                        cached?.let { entry ->
+                            runCatching { GitHubAccountProfile.parse(entry.payload, session.user.login) }.getOrNull()
+                        }
+                    if (cached != null && cachedProfile != null) {
+                        GitHubProfileLoadResult.Loaded(
+                            profile = cachedProfile,
+                            isOfflineCache = true,
+                            cachedAtMillis = cached.createdAtMillis,
+                        )
+                    } else {
+                        GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
+                    }
                 }
             }
         }
@@ -145,12 +159,16 @@ internal class GitHubHomeState(
     initialLogin: String? = null,
     initialAccessToken: String? = null,
     initialProfile: GitHubAccountProfile? = null,
+    initialIsOffline: Boolean = false,
 ) {
     var sessionLogin: String? by mutableStateOf(initialLogin)
     var sessionAccessToken: String? by mutableStateOf(initialAccessToken)
+    var sessionOffline: Boolean by mutableStateOf(initialIsOffline)
     var profile: GitHubAccountProfile? by mutableStateOf(initialProfile)
     var profileLoaded: Boolean by mutableStateOf(initialProfile != null)
     var profileLoading: Boolean by mutableStateOf(false)
+    var profileOfflineCache: Boolean by mutableStateOf(false)
+    var profileCachedAtMillis: Long? by mutableStateOf(null)
     var profileError: String? by mutableStateOf(null)
     var profileErrorRetryAt: Long? by mutableStateOf(null)
     var summary: DailySummary? by mutableStateOf(null)
@@ -169,20 +187,37 @@ internal class GitHubHomeState(
     fun syncSession(session: GitHubSession?) {
         val nextLogin = session?.user?.login
         val nextToken = session?.accessToken
+        val nextOffline = session?.isOffline == true
         if (sessionLogin != nextLogin || sessionAccessToken != nextToken) {
             reset(session)
-        } else if (profile == null && !profileLoaded && session?.initialProfile != null) {
-            profile = session.initialProfile
-            profileLoaded = true
+        } else {
+            val promotedOnline = sessionOffline && session != null && !nextOffline
+            sessionOffline = nextOffline
+            val shouldApplyInitialProfile =
+                session?.initialProfile != null && (!nextOffline || (!profileLoaded && profile == null))
+            if (shouldApplyInitialProfile) {
+                profile = session?.initialProfile
+                profileLoaded = true
+                profileOfflineCache = false
+                profileCachedAtMillis = null
+                profileError = null
+            }
+            if (promotedOnline) {
+                summaryLoaded = false
+                recentRepositoriesLoaded = false
+            }
         }
     }
 
     fun reset(session: GitHubSession? = null) {
         sessionLogin = session?.user?.login
         sessionAccessToken = session?.accessToken
+        sessionOffline = session?.isOffline == true
         profile = session?.initialProfile
         profileLoaded = session?.initialProfile != null
         profileLoading = false
+        profileOfflineCache = false
+        profileCachedAtMillis = null
         profileError = null
         profileErrorRetryAt = null
         summary = null
@@ -268,7 +303,15 @@ internal fun GitHubHomeScreen(
         homeState.handledRecentRefreshVersion = targetRefresh
     }
 
-    LaunchedEffect(homeState, client, cacheStore, session.accessToken, homeState.refreshVersion, sessionRestoring) {
+    LaunchedEffect(
+        homeState,
+        client,
+        cacheStore,
+        session.accessToken,
+        session.isOffline,
+        homeState.refreshVersion,
+        sessionRestoring,
+    ) {
         if (sessionRestoring) return@LaunchedEffect
         homeState.syncSession(session)
         if (homeState.unauthorized || !homeState.shouldLoadProfile()) return@LaunchedEffect
@@ -283,6 +326,8 @@ internal fun GitHubHomeScreen(
                     homeState.profile = result.profile
                     homeState.profileLoaded = true
                     homeState.profileErrorRetryAt = null
+                    homeState.profileOfflineCache = result.isOfflineCache
+                    homeState.profileCachedAtMillis = result.cachedAtMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
                 }
 
@@ -290,6 +335,8 @@ internal fun GitHubHomeScreen(
                     homeState.profile = null
                     homeState.profileLoaded = false
                     homeState.profileErrorRetryAt = null
+                    homeState.profileOfflineCache = false
+                    homeState.profileCachedAtMillis = null
                     homeState.handledProfileRefreshVersion = targetRefresh
                     notifySessionExpiredOnce()
                 }
@@ -378,6 +425,16 @@ internal fun GitHubHomeScreen(
             }
         }
         Text("Sessão: @${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        val offlineReconnect = LocalOfflineReconnect.current
+        if (session.isOffline || homeState.profileOfflineCache) {
+            OfflineCacheBadge(
+                cachedAtMillis = homeState.profileCachedAtMillis,
+                onReconnect = {
+                    offlineReconnect?.invoke()
+                    homeState.refreshVersion++
+                },
+            )
+        }
 
         if (sessionRestoring || (loading && profile == null)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

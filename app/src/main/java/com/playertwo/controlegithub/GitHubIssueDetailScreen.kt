@@ -62,6 +62,7 @@ internal fun hasUnsavedIssueEditChanges(
         editLabels != detail.issue.labels.joinToString(", ") ||
         editAssignees != detail.issue.assignees.joinToString(", ")
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubIssueDetailScreen(
     modifier: Modifier,
@@ -72,17 +73,30 @@ internal fun GitHubIssueDetailScreen(
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
     isOffline: Boolean = session.isOffline,
+    cacheStore: GitHubCacheStore? = null,
     isActive: Boolean = true,
 ) {
     var refreshVersion by remember(issue.identity, session.accessToken) { mutableIntStateOf(0) }
     val loader =
-        remember(client, session.accessToken, issue.identity, refreshVersion) {
-            GitHubIssueDetailLoader(client, session.accessToken)
+        remember(client, session.accessToken, issue.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubIssueDetailLoader(
+                client = client,
+                accessToken = session.accessToken,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     val pager =
-        remember(client, session.accessToken, issue.identity, refreshVersion) {
-            GitHubIssueCommentPager(client, session.accessToken, issue)
+        remember(client, session.accessToken, issue.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubIssueCommentPager(
+                client = client,
+                accessToken = session.accessToken,
+                issue = issue,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
+    val offlineReconnect = LocalOfflineReconnect.current
     var detail by remember(issue.identity, session.accessToken) { mutableStateOf<GitHubIssueDetailResult?>(null) }
     var loadingDetail by remember(issue.identity, session.accessToken) { mutableStateOf(false) }
     val commentsState =
@@ -187,7 +201,7 @@ internal fun GitHubIssueDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = handleBack)
-    LaunchedEffect(loader, issue.identity, refreshVersion) {
+    LaunchedEffect(loader, issue.identity, refreshVersion, isOffline) {
         loadingDetail = true
         detail = withContext(Dispatchers.IO) { loader.load(issue) }
         loadingDetail = false
@@ -222,23 +236,40 @@ internal fun GitHubIssueDetailScreen(
             }
         }
 
-        when (val current = detail) {
-            null -> {
+        val current = detail
+        val isFallbackOffline =
+            current is GitHubIssueDetailResult.Failed &&
+                current.error != GitHubHttpError.UNAUTHORIZED &&
+                (isOffline || current.error == GitHubHttpError.NETWORK)
+        val effectiveOffline =
+            isOffline ||
+                (current is GitHubIssueDetailResult.Loaded && current.isOfflineCache) ||
+                isFallbackOffline
+        val displayedDetail =
+            when {
+                current is GitHubIssueDetailResult.Loaded -> current.detail
+                isFallbackOffline -> GitHubIssueDetail(issue = issue, body = null)
+                else -> null
+            }
+        val displayedCachedAt = (current as? GitHubIssueDetailResult.Loaded)?.cachedAtMillis
+
+        when {
+            current == null -> {
                 if (loadingDetail) LoadingIssueDetail()
             }
 
-            GitHubIssueDetailResult.Removed -> {
+            current is GitHubIssueDetailResult.Removed -> {
                 AccessibleStatusBanner(
                     text = "Esta issue foi removida do GitHub.",
                     isError = true,
                 )
             }
 
-            GitHubIssueDetailResult.Unavailable -> {
+            current is GitHubIssueDetailResult.Unavailable -> {
                 Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            is GitHubIssueDetailResult.Failed -> {
+            current is GitHubIssueDetailResult.Failed && !isFallbackOffline -> {
                 GitHubErrorBanner(
                     message = current.error.userMessage,
                     retryAtEpochMillis = current.retryAtEpochMillis,
@@ -250,7 +281,22 @@ internal fun GitHubIssueDetailScreen(
                 )
             }
 
-            is GitHubIssueDetailResult.Loaded -> {
+            displayedDetail != null -> {
+                if (effectiveOffline) {
+                    OfflineCacheBadge(
+                        cachedAtMillis = displayedCachedAt,
+                        message =
+                            if (isFallbackOffline) {
+                                "Modo offline · Exibindo resumo salvo em memória · Reconecta automaticamente"
+                            } else {
+                                null
+                            },
+                        onReconnect = {
+                            offlineReconnect?.invoke()
+                            refreshVersion++
+                        },
+                    )
+                }
                 if (editingIssue) {
                     Text(
                         "Editar issue",
@@ -330,12 +376,12 @@ internal fun GitHubIssueDetailScreen(
                                             editGitHubIssue(
                                                 client = client,
                                                 accessToken = session.accessToken,
-                                                currentIssue = current.detail.issue,
+                                                currentIssue = displayedDetail.issue,
                                                 title = trimmed,
                                                 body = editBody.trim().takeIf(String::isNotBlank),
                                                 labels = parsedLabels,
                                                 assignees = parsedAssignees,
-                                                isOffline = isOffline,
+                                                isOffline = effectiveOffline,
                                             )
                                         }
                                     when (result) {
@@ -417,23 +463,23 @@ internal fun GitHubIssueDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                current.detail.issue.title,
+                                displayedDetail.issue.title,
                                 fontSize = 26.sp,
                                 lineHeight = 32.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.accessibleHeading(),
                             )
                         }
-                        if (!isOffline) {
+                        if (!effectiveOffline) {
                             TextButton(
                                 onClick = {
-                                    editTitle = current.detail.issue.title
-                                    editBody = current.detail.body.orEmpty()
+                                    editTitle = displayedDetail.issue.title
+                                    editBody = displayedDetail.body.orEmpty()
                                     editLabels =
-                                        current.detail.issue.labels
+                                        displayedDetail.issue.labels
                                             .joinToString(", ")
                                     editAssignees =
-                                        current.detail.issue.assignees
+                                        displayedDetail.issue.assignees
                                             .joinToString(", ")
                                     editError = null
                                     editTitleError = null
@@ -450,16 +496,23 @@ internal fun GitHubIssueDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val issueIsOpen = displayedDetail.issue.state == GitHubIssueState.OPEN
+                        val issueStateLabel = if (issueIsOpen) "Aberta" else "Fechada"
                         Text(
-                            "${current.detail.issue.repository} · #${current.detail.issue.number} · ${if (current.detail.issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"}",
-                            color = if (current.detail.issue.state == GitHubIssueState.OPEN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            "${displayedDetail.issue.repository} · #${displayedDetail.issue.number} · $issueStateLabel",
+                            color =
+                                if (issueIsOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (!isOffline) {
-                            val isOpen = current.detail.issue.state == GitHubIssueState.OPEN
+                        if (!effectiveOffline) {
+                            val isOpen = displayedDetail.issue.state == GitHubIssueState.OPEN
                             val actionText = if (isOpen) "Fechar issue" else "Reabrir issue"
                             val targetState = if (isOpen) GitHubIssueState.CLOSED else GitHubIssueState.OPEN
                             Button(
@@ -485,11 +538,13 @@ internal fun GitHubIssueDetailScreen(
                             if (targetStateToConfirm != null) {
                                 val closing = targetStateToConfirm == GitHubIssueState.CLOSED
                                 val dialogTitle = if (closing) "Fechar issue?" else "Reabrir issue?"
+                                val issueRef =
+                                    "#${displayedDetail.issue.number} em ${displayedDetail.issue.repository}"
                                 val dialogBody =
                                     if (closing) {
-                                        "Deseja fechar a issue #${current.detail.issue.number} em ${current.detail.issue.repository}? Você poderá reabri-la depois."
+                                        "Deseja fechar a issue $issueRef? Você poderá reabri-la depois."
                                     } else {
-                                        "Deseja reabrir a issue #${current.detail.issue.number} em ${current.detail.issue.repository}?"
+                                        "Deseja reabrir a issue $issueRef?"
                                     }
                                 val confirmLabel = if (closing) "Fechar issue" else "Reabrir issue"
                                 AlertDialog(
@@ -508,9 +563,9 @@ internal fun GitHubIssueDetailScreen(
                                                             updateIssueState(
                                                                 client = client,
                                                                 accessToken = session.accessToken,
-                                                                currentIssue = current.detail.issue,
+                                                                currentIssue = displayedDetail.issue,
                                                                 newState = targetStateToConfirm,
-                                                                isOffline = isOffline,
+                                                                isOffline = effectiveOffline,
                                                             )
                                                         }
                                                     stateChanging = false
@@ -561,40 +616,52 @@ internal fun GitHubIssueDetailScreen(
                         )
                     }
                     Text(
-                        "Por ${current.detail.issue.author
+                        "Por ${displayedDetail.issue.author
                             ?.let { "@$it" } ?: "autor indisponível"}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     val assigneesText =
-                        if (current.detail.issue.assignees
+                        if (displayedDetail.issue.assignees
                                 .isNotEmpty()
                         ) {
                             "Responsáveis: " +
-                                current.detail.issue.assignees
+                                displayedDetail.issue.assignees
                                     .joinToString(", ") { "@$it" }
                         } else {
                             "Sem responsáveis"
                         }
                     Text(assigneesText, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("issue_assignees_text"))
                     val labelsText =
-                        if (current.detail.issue.labels
+                        if (displayedDetail.issue.labels
                                 .isNotEmpty()
                         ) {
                             "Rótulos: " +
-                                current.detail.issue.labels
+                                displayedDetail.issue.labels
                                     .joinToString(" · ")
                         } else {
                             "Sem rótulos"
                         }
                     Text(labelsText, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.testTag("issue_labels_text"))
                     AccessibleSectionHeading("Descrição")
-                    GitHubMarkdownContent(current.detail.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
+                    val fallbackBodyText =
+                        if (isFallbackOffline) {
+                            "Descrição indisponível no modo offline sem cache salvo."
+                        } else {
+                            "Sem descrição."
+                        }
+                    GitHubMarkdownContent(displayedDetail.body?.takeIf(String::isNotBlank) ?: fallbackBodyText)
                 }
 
                 AccessibleSectionHeading("Comentários")
                 if (!commentsLoaded && loadingComments) LoadingIssueDetail("Carregando comentários…")
                 if (commentsLoaded && comments.isEmpty() && commentsError == null) {
                     Text("Esta issue ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isFallbackOffline && comments.isEmpty() && !loadingComments) {
+                    Text(
+                        "Comentários indisponíveis no modo offline sem cache salvo.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 comments.forEach { comment -> IssueCommentCard(comment) }
                 commentsError?.let { message ->
@@ -620,10 +687,18 @@ internal fun GitHubIssueDetailScreen(
                     }
                 }
 
-                if (isOffline) {
+                if (effectiveOffline) {
                     AccessibleStatusBanner(
                         text = "Modo offline: Conexão necessária para comentar ou editar issues.",
                         isError = true,
+                        actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                        onAction =
+                            offlineReconnect?.let { reconnect ->
+                                {
+                                    reconnect()
+                                    refreshVersion++
+                                }
+                            },
                     )
                 } else {
                     AccessibleSectionHeading("Novo comentário", fontSize = 18.sp)
@@ -670,10 +745,10 @@ internal fun GitHubIssueDetailScreen(
                                             createIssueComment(
                                                 client = client,
                                                 accessToken = session.accessToken,
-                                                repository = current.detail.issue.repository,
-                                                issueNumber = current.detail.issue.number,
+                                                repository = displayedDetail.issue.repository,
+                                                issueNumber = displayedDetail.issue.number,
                                                 body = trimmed,
-                                                isOffline = isOffline,
+                                                isOffline = effectiveOffline,
                                             )
                                         }
                                     when (result) {

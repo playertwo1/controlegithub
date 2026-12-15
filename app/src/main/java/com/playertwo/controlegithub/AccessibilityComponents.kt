@@ -70,6 +70,7 @@ internal fun Modifier.expandableButton(
 
 internal fun Modifier.accessibleModeToggle(selected: Boolean): Modifier = minTouchTargetHeight().semantics { this.selected = selected }
 
+@Suppress("LongParameterList")
 @Composable
 internal fun AccessibleStatusBanner(
     text: String,
@@ -77,19 +78,16 @@ internal fun AccessibleStatusBanner(
     isError: Boolean = false,
     leadingIcon: ImageVector? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    actionLabel: String? = null,
+    actionTestTag: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val containerColor =
-        if (isError) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        }
+        if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
     val contentColor =
-        if (isError) {
-            MaterialTheme.colorScheme.onErrorContainer
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        }
+        if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    val hasAction = !actionLabel.isNullOrBlank() && onAction != null
+    val hasInteractiveAction = actions != null || hasAction
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -97,24 +95,19 @@ internal fun AccessibleStatusBanner(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(if (actions == null) Modifier.politeLiveRegion() else Modifier),
+                .then(if (hasInteractiveAction) Modifier else Modifier.politeLiveRegion()),
     ) {
         Row(
             modifier =
                 Modifier.padding(
                     horizontal = 14.dp,
-                    vertical = if (actions == null) 12.dp else 6.dp,
+                    vertical = if (!hasInteractiveAction) 12.dp else 6.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp),
-                )
+            leadingIcon?.let { icon ->
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
             }
             Text(
                 text = text,
@@ -122,7 +115,7 @@ internal fun AccessibleStatusBanner(
                 fontSize = 13.sp,
                 fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium,
                 modifier =
-                    if (actions != null) {
+                    if (hasInteractiveAction) {
                         Modifier
                             .weight(1f)
                             .politeLiveRegion()
@@ -136,6 +129,23 @@ internal fun AccessibleStatusBanner(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     content = actions,
                 )
+            }
+            if (hasAction) {
+                TextButton(
+                    onClick = onAction!!,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier =
+                        Modifier
+                            .minTouchTargetHeight()
+                            .then(actionTestTag?.let(Modifier::testTag) ?: Modifier),
+                ) {
+                    Text(
+                        text = actionLabel!!,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }

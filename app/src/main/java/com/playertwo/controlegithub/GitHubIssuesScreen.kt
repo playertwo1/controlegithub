@@ -250,6 +250,7 @@ internal fun GitHubIssuesScreen(
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isOffline = isOfflineCache || session.isOffline,
+            cacheStore = cacheStore,
         )
     } else if (viewMode == WorkIssueViewMode.KANBAN && session != null) {
         GitHubIssuesKanbanView(

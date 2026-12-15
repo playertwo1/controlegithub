@@ -223,6 +223,7 @@ internal fun GitHubRepositoryWorkScreen(
             onAppearance = onAppearance,
             isOffline = isOffline || issuesOfflineCache,
             isActive = isActive,
+            cacheStore = cacheStore,
         )
         return
     }
@@ -239,6 +240,7 @@ internal fun GitHubRepositoryWorkScreen(
             onAppearance = onAppearance,
             isOffline = isOffline || pullsOfflineCache,
             isActive = isActive,
+            cacheStore = cacheStore,
         )
         return
     }

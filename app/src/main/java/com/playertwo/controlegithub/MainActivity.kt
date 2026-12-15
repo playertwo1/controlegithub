@@ -1,6 +1,10 @@
 package com.playertwo.controlegithub
 
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -33,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.util.Consumer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -94,11 +100,11 @@ class MainActivity : ComponentActivity() {
                 onDispose { removeOnNewIntentListener(listener) }
             }
 
-            suspend fun restoreSession() {
-                sessionRestoring = true
-                sessionRetry = false
-                sessionStorageError = false
-                when (val result = sessions.restore()) {
+            val sessionRevalidator = remember(sessions) { SessionRevalidator(sessions::restore) }
+            val currentSessionState = rememberUpdatedState(session)
+
+            suspend fun applyRevalidatedSession(result: SessionRestoreResult) {
+                when (result) {
                     is SessionRestoreResult.Restored -> {
                         session = result.session
                         if (!result.session.isOffline) {
@@ -114,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     SessionRestoreResult.Retry -> {
-                        sessionRetry = true
+                        // Keep the current offline session active until connectivity stabilizes.
                     }
 
                     SessionRestoreResult.CleanupFailed -> {
@@ -122,7 +128,98 @@ class MainActivity : ComponentActivity() {
                         sessionStorageError = true
                     }
                 }
+            }
+
+            suspend fun restoreSession() {
+                sessionRestoring = true
+                sessionRetry = false
+                sessionStorageError = false
+                val result = sessionRevalidator.restoreExclusive()
+                if (result != null) {
+                    when (result) {
+                        is SessionRestoreResult.Restored -> {
+                            session = result.session
+                            if (!result.session.isOffline) {
+                                SyncScheduler.schedule(
+                                    context = this@MainActivity,
+                                    preferences = syncPreferences,
+                                )
+                            }
+                        }
+
+                        SessionRestoreResult.SignedOut -> {
+                            session = null
+                        }
+
+                        SessionRestoreResult.Retry -> {
+                            sessionRetry = true
+                        }
+
+                        SessionRestoreResult.CleanupFailed -> {
+                            session = null
+                            sessionStorageError = true
+                        }
+                    }
+                }
                 sessionRestoring = false
+            }
+
+            suspend fun revalidateOfflineSession() {
+                val result = sessionRevalidator.revalidateIfOffline(currentSessionState.value) ?: return
+                applyRevalidatedSession(result)
+            }
+
+            DisposableEffect(this@MainActivity, sessionRevalidator) {
+                val connectivityManager =
+                    getSystemService(ConnectivityManager::class.java)
+                val networkRequest =
+                    NetworkRequest
+                        .Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        .build()
+                val callback =
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            if (currentSessionState.value?.isOffline == true) {
+                                scope.launch { revalidateOfflineSession() }
+                            }
+                        }
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            networkCapabilities: NetworkCapabilities,
+                        ) {
+                            val validated =
+                                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                            if (validated && currentSessionState.value?.isOffline == true) {
+                                scope.launch { revalidateOfflineSession() }
+                            }
+                        }
+                    }
+                val callbackRegistered =
+                    if (connectivityManager != null) {
+                        runCatching {
+                            connectivityManager.registerNetworkCallback(networkRequest, callback)
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                val lifecycleObserver =
+                    LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME && currentSessionState.value?.isOffline == true) {
+                            scope.launch { revalidateOfflineSession() }
+                        }
+                    }
+                lifecycle.addObserver(lifecycleObserver)
+                onDispose {
+                    lifecycle.removeObserver(lifecycleObserver)
+                    if (callbackRegistered && connectivityManager != null) {
+                        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+                    }
+                }
             }
             LaunchedEffect(sessions) {
                 LocalNotificationManager.ensureChannel(this@MainActivity)
@@ -147,7 +244,16 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             ControleTheme(themeMode) {
-                CompositionLocalProvider(LocalMarkdownDraftStore provides draftStore) {
+                val triggerOfflineReconnect: () -> Unit =
+                    remember(scope, sessionRevalidator) {
+                        {
+                            scope.launch { revalidateOfflineSession() }
+                        }
+                    }
+                CompositionLocalProvider(
+                    LocalMarkdownDraftStore provides draftStore,
+                    LocalOfflineReconnect provides triggerOfflineReconnect,
+                ) {
                     ControleApp(
                         themeMode = themeMode,
                         preferenceError = preferenceError,
@@ -756,6 +862,7 @@ internal fun ControleApp(
                                                     repository = route.repository,
                                                     onBack = popRoute,
                                                     onSessionExpired = { onSessionExpired(activeSession) },
+                                                    isOffline = route.isOffline || activeSession.isOffline,
                                                     isActive = isActive,
                                                 )
                                             }
@@ -843,6 +950,7 @@ internal fun ControleApp(
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
                                                     isOffline = route.isOffline || activeSession.isOffline,
+                                                    cacheStore = cacheStore,
                                                     isActive = isActive,
                                                 )
                                             }
@@ -857,6 +965,7 @@ internal fun ControleApp(
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
                                                     isOffline = route.isOffline || activeSession.isOffline,
+                                                    cacheStore = cacheStore,
                                                     isActive = isActive,
                                                 )
                                             }
