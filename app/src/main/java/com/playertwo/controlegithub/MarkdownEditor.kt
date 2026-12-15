@@ -32,7 +32,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +40,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
@@ -242,21 +240,284 @@ internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStor
 }
 
 internal class MarkdownDraftWriter {
-    private val locks = ConcurrentHashMap<String, Mutex>()
+    private sealed interface PendingOp {
+        val store: MarkdownDraftStore
+        val generation: Long
+
+        data class Save(
+            override val store: MarkdownDraftStore,
+            val text: String,
+            override val generation: Long
+        ) : PendingOp
+
+        data class Delete(
+            override val store: MarkdownDraftStore,
+            override val generation: Long
+        ) : PendingOp
+    }
+
+    private sealed interface DrainStep {
+        data object Done : DrainStep
+        data object Skip : DrainStep
+        data class WaitForClear(val clearDone: CompletableDeferred<Unit>) : DrainStep
+        data class Execute(
+            val op: PendingOp,
+            val waiters: List<CompletableDeferred<Unit>>,
+            val opDone: CompletableDeferred<Unit>
+        ) : DrainStep
+    }
+
+    private class KeyState(val account: String) {
+        var draining: Boolean = false
+        var drainDone: CompletableDeferred<Unit>? = null
+        var pending: PendingOp? = null
+        val pendingWaiters = mutableListOf<CompletableDeferred<Unit>>()
+        var inFlightGeneration: Long = -1L
+        var inFlightDone: CompletableDeferred<Unit>? = null
+    }
+
+    private val stateLock = Any()
+    private val keyStates = HashMap<String, KeyState>()
+    private val accountGenerations = HashMap<String, Long>()
+    private val activeAccountClears = HashMap<String, CompletableDeferred<Unit>>()
 
     fun persist(scope: CoroutineScope, store: MarkdownDraftStore, key: String, text: String): Job {
-        val mutex = locks.computeIfAbsent(key) { Mutex() }
-        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val account = accountOf(key)
+        var stateToDrain: KeyState? = null
+        var drainDone: CompletableDeferred<Unit>
+        synchronized(stateLock) {
+            val state = keyStates.getOrPut(key) { KeyState(account) }
+            val generation = accountGenerations[account] ?: 0L
+            state.pending = if (text.isEmpty()) {
+                PendingOp.Delete(store, generation)
+            } else {
+                PendingOp.Save(store, text, generation)
+            }
+            if (state.draining) {
+                return state.drainDone!!
+            }
+            drainDone = CompletableDeferred()
+            state.draining = true
+            state.drainDone = drainDone
+            stateToDrain = state
+        }
+        val state = stateToDrain!!
+        var entered = false
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            entered = true
             withContext(NonCancellable) {
-                mutex.withLock {
-                    if (text.isEmpty()) store.delete(key) else store.save(key, text)
+                drainKey(key, state, drainDone)
+            }
+        }
+        if (!entered) {
+            cleanupCancelledStart(key, state, drainDone)
+        }
+        return drainDone
+    }
+
+    suspend fun delete(store: MarkdownDraftStore, key: String) {
+        val account = accountOf(key)
+        val waiter = CompletableDeferred<Unit>()
+        var stateToDrain: KeyState? = null
+        var drainDone: CompletableDeferred<Unit>? = null
+        synchronized(stateLock) {
+            val state = keyStates.getOrPut(key) { KeyState(account) }
+            val generation = accountGenerations[account] ?: 0L
+            state.pending = PendingOp.Delete(store, generation)
+            state.pendingWaiters.add(waiter)
+            if (!state.draining) {
+                val done = CompletableDeferred<Unit>()
+                state.draining = true
+                state.drainDone = done
+                stateToDrain = state
+                drainDone = done
+            }
+        }
+        withContext(NonCancellable) {
+            val state = stateToDrain
+            val done = drainDone
+            if (state != null && done != null) {
+                drainKey(key, state, done)
+            }
+            waiter.await()
+        }
+    }
+
+    suspend fun clearAccount(store: MarkdownDraftStore, account: String) {
+        val normalizedAccount = normalizeAccount(account)
+        withContext(NonCancellable) {
+            while (true) {
+                val previousClear = synchronized(stateLock) { activeAccountClears[normalizedAccount] }
+                if (previousClear != null) {
+                    previousClear.await()
+                    continue
                 }
+                val clearDone = CompletableDeferred<Unit>()
+                var activeKeyDones: List<CompletableDeferred<Unit>>? = null
+                var supersededWaiters: List<CompletableDeferred<Unit>> = emptyList()
+                synchronized(stateLock) {
+                    if (activeAccountClears[normalizedAccount] == null) {
+                        activeAccountClears[normalizedAccount] = clearDone
+                        val nextGen = (accountGenerations[normalizedAccount] ?: 0L) + 1L
+                        accountGenerations[normalizedAccount] = nextGen
+                        val dones = mutableListOf<CompletableDeferred<Unit>>()
+                        val waiters = mutableListOf<CompletableDeferred<Unit>>()
+                        keyStates.values.forEach { state ->
+                            if (state.account == normalizedAccount) {
+                                val pending = state.pending
+                                if (pending != null && pending.generation < nextGen) {
+                                    state.pending = null
+                                    waiters.addAll(state.pendingWaiters)
+                                    state.pendingWaiters.clear()
+                                }
+                                val inFlight = state.inFlightDone
+                                if (inFlight != null && state.inFlightGeneration < nextGen) {
+                                    dones.add(inFlight)
+                                }
+                            }
+                        }
+                        activeKeyDones = dones
+                        supersededWaiters = waiters
+                    }
+                }
+                val dones = activeKeyDones ?: continue
+                var failure: Throwable? = null
+                try {
+                    dones.forEach { it.await() }
+                    store.clearAccount(account)
+                } catch (t: Throwable) {
+                    failure = t
+                    throw t
+                } finally {
+                    synchronized(stateLock) {
+                        if (activeAccountClears[normalizedAccount] === clearDone) {
+                            activeAccountClears.remove(normalizedAccount)
+                        }
+                    }
+                    clearDone.complete(Unit)
+                    if (failure != null) {
+                        supersededWaiters.forEach { it.completeExceptionally(failure) }
+                    } else {
+                        supersededWaiters.forEach { it.complete(Unit) }
+                    }
+                }
+                return@withContext
             }
         }
     }
+
+    internal fun activeKeyCountForTest(): Int = synchronized(stateLock) { keyStates.size }
+
+    private suspend fun drainKey(key: String, state: KeyState, done: CompletableDeferred<Unit>) {
+        try {
+            while (true) {
+                val step: DrainStep = synchronized(stateLock) {
+                    val op = state.pending
+                    if (op == null) {
+                        state.draining = false
+                        state.drainDone = null
+                        if (keyStates[key] === state) {
+                            keyStates.remove(key)
+                        }
+                        DrainStep.Done
+                    } else {
+                        val currentGen = accountGenerations[state.account] ?: 0L
+                        if (op.generation < currentGen) {
+                            state.pending = null
+                            val staleWaiters = state.pendingWaiters.toList()
+                            state.pendingWaiters.clear()
+                            staleWaiters.forEach { it.complete(Unit) }
+                            DrainStep.Skip
+                        } else {
+                            val activeClear = activeAccountClears[state.account]
+                            if (activeClear != null) {
+                                DrainStep.WaitForClear(activeClear)
+                            } else {
+                                state.pending = null
+                                val waiters = state.pendingWaiters.toList()
+                                state.pendingWaiters.clear()
+                                val opDone = CompletableDeferred<Unit>()
+                                state.inFlightGeneration = op.generation
+                                state.inFlightDone = opDone
+                                DrainStep.Execute(op, waiters, opDone)
+                            }
+                        }
+                    }
+                }
+                when (step) {
+                    DrainStep.Done -> return
+                    DrainStep.Skip -> continue
+                    is DrainStep.WaitForClear -> {
+                        step.clearDone.await()
+                        continue
+                    }
+                    is DrainStep.Execute -> {
+                        var failure: Throwable? = null
+                        try {
+                            when (val op = step.op) {
+                                is PendingOp.Save -> op.store.save(key, op.text)
+                                is PendingOp.Delete -> op.store.delete(key)
+                            }
+                        } catch (t: Throwable) {
+                            failure = t
+                        } finally {
+                            synchronized(stateLock) {
+                                if (state.inFlightDone === step.opDone) {
+                                    state.inFlightDone = null
+                                    state.inFlightGeneration = -1L
+                                }
+                            }
+                            step.opDone.complete(Unit)
+                            if (failure != null) {
+                                step.waiters.forEach { it.completeExceptionally(failure) }
+                            } else {
+                                step.waiters.forEach { it.complete(Unit) }
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            synchronized(stateLock) {
+                if (state.drainDone === done) {
+                    state.draining = false
+                    state.drainDone = null
+                    if (state.pending == null && keyStates[key] === state) {
+                        keyStates.remove(key)
+                    }
+                }
+            }
+            done.complete(Unit)
+        }
+    }
+
+    private fun cleanupCancelledStart(key: String, state: KeyState, done: CompletableDeferred<Unit>) {
+        val waiters: List<CompletableDeferred<Unit>>
+        synchronized(stateLock) {
+            waiters = state.pendingWaiters.toList()
+            state.pendingWaiters.clear()
+            if (state.drainDone === done) {
+                state.draining = false
+                state.drainDone = null
+                state.pending = null
+                if (keyStates[key] === state) {
+                    keyStates.remove(key)
+                }
+            }
+        }
+        waiters.forEach { it.complete(Unit) }
+        done.complete(Unit)
+    }
+
+    private fun accountOf(key: String): String = normalizeAccount(key.substringBefore('|'))
+
+    private fun normalizeAccount(account: String): String = account.lowercase(Locale.ROOT)
 }
 
-private val markdownDraftWriter = MarkdownDraftWriter()
+internal val markdownDraftWriter = MarkdownDraftWriter()
+
+internal fun hasEditorTextChanged(currentText: String, nextText: String): Boolean =
+    nextText != currentText
 
 @Composable
 internal fun rememberMentionLogins(
@@ -342,8 +603,10 @@ internal fun MarkdownEditor(
     }
 
     fun edit(next: TextFieldValue) {
-        userEdited = true
+        val textChanged = hasEditorTextChanged(field.text, next.text)
         field = next
+        if (!textChanged) return
+        userEdited = true
         onValueChange(next.text)
         persist(next.text)
     }
