@@ -1,10 +1,10 @@
 # Spec: atualizar o Compose BOM e ativar o R8 na release
 
-**Repositório:** `playertwo1/controlegithub`  
-**Prioridade:** M (melhoria de manutenção e tamanho do APK)  
-**Estado:** READY (só especificação; a implementação fica para outro agente)  
-**Origem:** auditoria do Revisor de PR em 12/12/2026, achado 3 (controlegithub). Aprovado pelo Rafael com as palavras exatas: «Sim, abrir PR com spec no controlegithub para atualizar o Compose BOM e ativar o R8 na release».  
-**Conferido no `main` em `ebe3ea879ed653b4f7fc8c097e1c41e52cea7bbe`.**  
+**Repositório:** `playertwo1/controlegithub`
+**Prioridade:** M (melhoria de manutenção e tamanho do APK)
+**Estado:** READY (só especificação; a implementação fica para outro agente)
+**Origem:** auditoria do Revisor de PR em 12/12/2026, achado 3 (controlegithub). Aprovado pelo Rafael com as palavras exatas: «Sim, abrir PR com spec no controlegithub para atualizar o Compose BOM e ativar o R8 na release».
+**Conferido no `main` em `ebe3ea879ed653b4f7fc8c097e1c41e52cea7bbe`.**
 **Este PR não contém implementação.** Abre apenas este documento para outro agente executar o trabalho.
 
 ## Contexto e evidência
