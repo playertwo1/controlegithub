@@ -901,7 +901,7 @@ internal fun GitHubPullRequestDetailScreen(
                                             }
                                         when (result) {
                                             is CreatePullRequestCommentResult.Success -> {
-                                                drafts?.let { markdownDraftWriter.delete(it, commentDraftKey) }
+                                                deleteMarkdownDraft(drafts, commentDraftKey)
                                                 comments = comments + result.comment
                                                 newCommentText = ""
                                                 commentSubmitting = false
@@ -1085,7 +1085,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                 }
                                             when (result) {
                                                 is SubmitPullRequestReviewResult.Success -> {
-                                                    drafts?.delete(reviewDraftKey)
+                                                    deleteMarkdownDraft(drafts, reviewDraftKey)
                                                     reviews = reviews + result.review
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false

@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +89,12 @@ internal fun GitHubCreateIssueScreen(
             enabled = !isOffline && !accountLogin.isNullOrBlank(),
             onUnauthorized = onSessionExpired,
         )
+
+    DisposableEffect(drafts, titleDraftKey) {
+        onDispose {
+            flushMarkdownDraft(scope, drafts, titleDraftKey)
+        }
+    }
 
     LaunchedEffect(titleDraftKey) {
         if (titleRestored || titleUserEdited) {

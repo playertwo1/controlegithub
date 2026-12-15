@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,13 +31,17 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -45,6 +50,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 internal const val MENTION_CACHE_MILLIS = 120_000L
+internal const val DRAFT_DEBOUNCE_MILLIS = 300L
 
 internal enum class MarkdownShortcut { BOLD, ITALIC, CODE, LINK, LIST, QUOTE }
 
@@ -307,7 +313,9 @@ internal fun resolveDraftLoad(
     return if (currentValue.isEmpty()) DraftLoadOutcome.AUTO_RESTORE else DraftLoadOutcome.OFFER_RECOVERY
 }
 
-internal class MarkdownDraftWriter {
+internal class MarkdownDraftWriter(
+    private val debounceMillis: Long = DRAFT_DEBOUNCE_MILLIS,
+) {
     private sealed interface PendingOp {
         val store: MarkdownDraftStore
         val generation: Long
@@ -346,6 +354,9 @@ internal class MarkdownDraftWriter {
         var draining: Boolean = false
         var drainDone: CompletableDeferred<Unit>? = null
         var pending: PendingOp? = null
+        var readyToDrain: Boolean = false
+        var debounceJob: Job? = null
+        var debounceGeneration: Long = 0L
         val pendingWaiters = mutableListOf<CompletableDeferred<Unit>>()
         var inFlightGeneration: Long = -1L
         var inFlightDone: CompletableDeferred<Unit>? = null
@@ -355,6 +366,7 @@ internal class MarkdownDraftWriter {
     private val keyStates = HashMap<String, KeyState>()
     private val accountGenerations = HashMap<String, Long>()
     private val activeAccountClears = HashMap<String, CompletableDeferred<Unit>>()
+    private val fallbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun persist(
         scope: CoroutineScope,
@@ -362,52 +374,130 @@ internal class MarkdownDraftWriter {
         key: String,
         text: String,
     ): Job {
-        val account = accountOf(key)
-        var stateToDrain: KeyState? = null
-        var drainDone: CompletableDeferred<Unit>
+        if (text.isEmpty()) return delete(scope, store, key)
+        val account = draftAccountOf(key)
+        val previousDebounce: Job?
+        val debounceGen: Long
+        val state: KeyState
         synchronized(stateLock) {
-            val state = keyStates.getOrPut(key) { KeyState(account) }
+            state = keyStates.getOrPut(key) { KeyState(account) }
             val generation = accountGenerations[account] ?: 0L
-            state.pending =
-                if (text.isEmpty()) {
-                    PendingOp.Delete(store, generation)
+            state.pending = PendingOp.Save(store, text, generation)
+            state.readyToDrain = debounceMillis <= 0L
+            previousDebounce = state.debounceJob
+            debounceGen = ++state.debounceGeneration
+            state.debounceJob = null
+        }
+        previousDebounce?.cancel()
+
+        return if (debounceMillis <= 0L) {
+            ensureDraining(scope, key, state)
+        } else {
+            scheduleDebouncedDrain(scope, key, state, debounceGen)
+        }
+    }
+
+    private fun scheduleDebouncedDrain(
+        scope: CoroutineScope,
+        key: String,
+        state: KeyState,
+        debounceGen: Long,
+    ): Job {
+        fun markReady(): Boolean =
+            synchronized(stateLock) {
+                if (state.debounceGeneration == debounceGen && state.pending != null) {
+                    state.debounceJob = null
+                    state.readyToDrain = true
+                    true
                 } else {
-                    PendingOp.Save(store, text, generation)
+                    false
                 }
-            if (state.draining) {
-                return state.drainDone!!
             }
-            drainDone = CompletableDeferred()
-            state.draining = true
-            state.drainDone = drainDone
-            stateToDrain = state
-        }
-        val state = stateToDrain!!
-        var entered = false
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            entered = true
-            withContext(NonCancellable) {
-                drainKey(key, state, drainDone)
+
+        val targetScope = if (scope.isActive) scope else fallbackScope
+        val job =
+            targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val shouldDrain =
+                    try {
+                        delay(debounceMillis)
+                        markReady()
+                    } catch (e: CancellationException) {
+                        markReady().also { if (!it) throw e }
+                    }
+                if (shouldDrain) {
+                    withContext(NonCancellable) {
+                        var existingDone: CompletableDeferred<Unit>? = null
+                        var newDone: CompletableDeferred<Unit>? = null
+                        synchronized(stateLock) {
+                            if (state.draining) {
+                                existingDone = state.drainDone
+                            } else {
+                                val done = CompletableDeferred<Unit>()
+                                state.draining = true
+                                state.drainDone = done
+                                newDone = done
+                            }
+                        }
+                        val done = newDone
+                        if (done != null) {
+                            drainKey(key, state, done)
+                        } else {
+                            existingDone?.await()
+                        }
+                    }
+                }
             }
+        val cancelObsolete =
+            synchronized(stateLock) {
+                if (state.debounceGeneration == debounceGen) {
+                    if (job.isActive) state.debounceJob = job
+                    false
+                } else {
+                    true
+                }
+            }
+        if (cancelObsolete) job.cancel()
+        return job
+    }
+
+    fun delete(
+        scope: CoroutineScope,
+        store: MarkdownDraftStore,
+        key: String,
+    ): Job {
+        val account = draftAccountOf(key)
+        val previousDebounce: Job?
+        val state: KeyState
+        synchronized(stateLock) {
+            state = keyStates.getOrPut(key) { KeyState(account) }
+            val generation = accountGenerations[account] ?: 0L
+            state.pending = PendingOp.Delete(store, generation)
+            state.readyToDrain = true
+            previousDebounce = state.debounceJob
+            state.debounceGeneration++
+            state.debounceJob = null
         }
-        if (!entered) {
-            cleanupCancelledStart(key, state, drainDone)
-        }
-        return drainDone
+        previousDebounce?.cancel()
+        return ensureDraining(scope, key, state)
     }
 
     suspend fun delete(
         store: MarkdownDraftStore,
         key: String,
     ) {
-        val account = accountOf(key)
+        val account = draftAccountOf(key)
         val waiter = CompletableDeferred<Unit>()
         var stateToDrain: KeyState? = null
         var drainDone: CompletableDeferred<Unit>? = null
+        val previousDebounce: Job?
         synchronized(stateLock) {
             val state = keyStates.getOrPut(key) { KeyState(account) }
             val generation = accountGenerations[account] ?: 0L
             state.pending = PendingOp.Delete(store, generation)
+            state.readyToDrain = true
+            previousDebounce = state.debounceJob
+            state.debounceGeneration++
+            state.debounceJob = null
             state.pendingWaiters.add(waiter)
             if (!state.draining) {
                 val done = CompletableDeferred<Unit>()
@@ -417,6 +507,7 @@ internal class MarkdownDraftWriter {
                 drainDone = done
             }
         }
+        previousDebounce?.cancel()
         withContext(NonCancellable) {
             val state = stateToDrain
             val done = drainDone
@@ -427,11 +518,43 @@ internal class MarkdownDraftWriter {
         }
     }
 
+    fun flush(
+        scope: CoroutineScope,
+        @Suppress("UNUSED_PARAMETER") store: MarkdownDraftStore,
+        key: String,
+    ): Job {
+        var previousDebounce: Job? = null
+        var stateToFlush: KeyState? = null
+        var hasPending = false
+        var existingDone: CompletableDeferred<Unit>? = null
+        synchronized(stateLock) {
+            val state = keyStates[key]
+            if (state != null) {
+                stateToFlush = state
+                previousDebounce = state.debounceJob
+                state.debounceGeneration++
+                state.debounceJob = null
+                hasPending = state.pending != null
+                if (hasPending) {
+                    state.readyToDrain = true
+                }
+                existingDone = state.drainDone
+            }
+        }
+        previousDebounce?.cancel()
+        val state = stateToFlush
+        return if (state != null && hasPending) {
+            ensureDraining(scope, key, state)
+        } else {
+            existingDone ?: CompletableDeferred(Unit)
+        }
+    }
+
     suspend fun clearAccount(
         store: MarkdownDraftStore,
         account: String,
     ) {
-        val normalizedAccount = normalizeAccount(account)
+        val normalizedAccount = normalizeDraftAccount(account)
         withContext(NonCancellable) {
             while (true) {
                 val previousClear = synchronized(stateLock) { activeAccountClears[normalizedAccount] }
@@ -442,6 +565,7 @@ internal class MarkdownDraftWriter {
                 val clearDone = CompletableDeferred<Unit>()
                 var activeKeyDones: List<CompletableDeferred<Unit>>? = null
                 var supersededWaiters: List<CompletableDeferred<Unit>> = emptyList()
+                var cancelledDebounces: List<Job> = emptyList()
                 synchronized(stateLock) {
                     if (activeAccountClears[normalizedAccount] == null) {
                         activeAccountClears[normalizedAccount] = clearDone
@@ -449,13 +573,22 @@ internal class MarkdownDraftWriter {
                         accountGenerations[normalizedAccount] = nextGen
                         val dones = mutableListOf<CompletableDeferred<Unit>>()
                         val waiters = mutableListOf<CompletableDeferred<Unit>>()
-                        keyStates.values.forEach { state ->
+                        val debounces = mutableListOf<Job>()
+                        val keysToRemove = mutableListOf<String>()
+                        keyStates.forEach { (key, state) ->
                             if (state.account == normalizedAccount) {
                                 val pending = state.pending
                                 if (pending != null && pending.generation < nextGen) {
                                     state.pending = null
+                                    state.readyToDrain = false
+                                    state.debounceJob?.let(debounces::add)
+                                    state.debounceJob = null
+                                    state.debounceGeneration++
                                     waiters.addAll(state.pendingWaiters)
                                     state.pendingWaiters.clear()
+                                    if (!state.draining) {
+                                        keysToRemove.add(key)
+                                    }
                                 }
                                 val inFlight = state.inFlightDone
                                 if (inFlight != null && state.inFlightGeneration < nextGen) {
@@ -463,11 +596,14 @@ internal class MarkdownDraftWriter {
                                 }
                             }
                         }
+                        keysToRemove.forEach(keyStates::remove)
                         activeKeyDones = dones
                         supersededWaiters = waiters
+                        cancelledDebounces = debounces
                     }
                 }
                 val dones = activeKeyDones ?: continue
+                cancelledDebounces.forEach(Job::cancel)
                 var failure: Throwable? = null
                 try {
                     dones.forEach { it.await() }
@@ -495,6 +631,42 @@ internal class MarkdownDraftWriter {
 
     internal fun activeKeyCountForTest(): Int = synchronized(stateLock) { keyStates.size }
 
+    private fun ensureDraining(
+        scope: CoroutineScope,
+        key: String,
+        state: KeyState,
+    ): Job {
+        val drainDone: CompletableDeferred<Unit>
+        synchronized(stateLock) {
+            if (state.draining) {
+                return state.drainDone!!
+            }
+            drainDone = CompletableDeferred()
+            state.draining = true
+            state.drainDone = drainDone
+        }
+        var entered = false
+        val targetScope = if (scope.isActive) scope else fallbackScope
+        targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            entered = true
+            withContext(NonCancellable) {
+                drainKey(key, state, drainDone)
+            }
+        }
+        if (!entered && targetScope !== fallbackScope) {
+            fallbackScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                entered = true
+                withContext(NonCancellable) {
+                    drainKey(key, state, drainDone)
+                }
+            }
+        }
+        if (!entered) {
+            cleanupCancelledStart(key, state, drainDone)
+        }
+        return drainDone
+    }
+
     private suspend fun drainKey(
         key: String,
         state: KeyState,
@@ -505,10 +677,10 @@ internal class MarkdownDraftWriter {
                 val step: DrainStep =
                     synchronized(stateLock) {
                         val op = state.pending
-                        if (op == null) {
+                        if (op == null || !state.readyToDrain) {
                             state.draining = false
                             state.drainDone = null
-                            if (keyStates[key] === state) {
+                            if (op == null && state.debounceJob == null && keyStates[key] === state) {
                                 keyStates.remove(key)
                             }
                             DrainStep.Done
@@ -516,6 +688,7 @@ internal class MarkdownDraftWriter {
                             val currentGen = accountGenerations[state.account] ?: 0L
                             if (op.generation < currentGen) {
                                 state.pending = null
+                                state.readyToDrain = false
                                 val staleWaiters = state.pendingWaiters.toList()
                                 state.pendingWaiters.clear()
                                 staleWaiters.forEach { it.complete(Unit) }
@@ -526,6 +699,7 @@ internal class MarkdownDraftWriter {
                                     DrainStep.WaitForClear(activeClear)
                                 } else {
                                     state.pending = null
+                                    state.readyToDrain = false
                                     val waiters = state.pendingWaiters.toList()
                                     state.pendingWaiters.clear()
                                     val opDone = CompletableDeferred<Unit>()
@@ -581,7 +755,7 @@ internal class MarkdownDraftWriter {
                 if (state.drainDone === done) {
                     state.draining = false
                     state.drainDone = null
-                    if (state.pending == null && keyStates[key] === state) {
+                    if (state.pending == null && state.debounceJob == null && keyStates[key] === state) {
                         keyStates.remove(key)
                     }
                 }
@@ -603,7 +777,8 @@ internal class MarkdownDraftWriter {
                 state.draining = false
                 state.drainDone = null
                 state.pending = null
-                if (keyStates[key] === state) {
+                state.readyToDrain = false
+                if (state.debounceJob == null && keyStates[key] === state) {
                     keyStates.remove(key)
                 }
             }
@@ -611,11 +786,11 @@ internal class MarkdownDraftWriter {
         waiters.forEach { it.complete(Unit) }
         done.complete(Unit)
     }
-
-    private fun accountOf(key: String): String = normalizeAccount(key.substringBefore('|'))
-
-    private fun normalizeAccount(account: String): String = account.lowercase(Locale.ROOT)
 }
+
+private fun draftAccountOf(key: String): String = normalizeDraftAccount(key.substringBefore('|'))
+
+private fun normalizeDraftAccount(account: String): String = account.lowercase(Locale.ROOT)
 
 internal val markdownDraftWriter = MarkdownDraftWriter()
 
@@ -623,6 +798,17 @@ internal fun hasEditorTextChanged(
     currentText: String,
     nextText: String,
 ): Boolean = nextText != currentText
+
+internal fun applyEditorFieldChange(
+    current: TextFieldValue,
+    next: TextFieldValue,
+    onTextChanged: (String) -> Unit,
+): TextFieldValue {
+    if (hasEditorTextChanged(current.text, next.text)) {
+        onTextChanged(next.text)
+    }
+    return next
+}
 
 internal fun persistMarkdownDraft(
     scope: CoroutineScope,
@@ -632,6 +818,15 @@ internal fun persistMarkdownDraft(
 ) {
     if (store == null || key == null) return
     markdownDraftWriter.persist(scope, store, key, text)
+}
+
+internal fun flushMarkdownDraft(
+    scope: CoroutineScope,
+    store: MarkdownDraftStore?,
+    key: String?,
+) {
+    if (store == null || key == null) return
+    markdownDraftWriter.flush(scope, store, key)
 }
 
 internal suspend fun deleteMarkdownDraft(
@@ -715,6 +910,19 @@ internal fun MarkdownEditor(
         markdownDraftWriter.persist(scope, store, draftKey, text)
     }
 
+    fun deleteDraft() {
+        if (store == null || draftKey == null) return
+        markdownDraftWriter.delete(scope, store, draftKey)
+    }
+
+    DisposableEffect(store, draftKey) {
+        onDispose {
+            if (store != null && draftKey != null) {
+                markdownDraftWriter.flush(scope, store, draftKey)
+            }
+        }
+    }
+
     LaunchedEffect(draftKey) {
         if (restored || userEdited) {
             restored = true
@@ -750,19 +958,19 @@ internal fun MarkdownEditor(
         if (clearing) {
             draftRestoredNotice = false
             pendingRecoveryDraft = null
-            persist("")
+            deleteDraft()
         }
     }
 
     fun edit(next: TextFieldValue) {
-        val textChanged = hasEditorTextChanged(field.text, next.text)
-        field = next
-        if (!textChanged) return
-        userEdited = true
-        pendingRecoveryDraft = null
-        draftRestoredNotice = false
-        onValueChange(next.text)
-        persist(next.text)
+        field =
+            applyEditorFieldChange(field, next) { text ->
+                userEdited = true
+                pendingRecoveryDraft = null
+                draftRestoredNotice = false
+                onValueChange(text)
+                persist(text)
+            }
     }
 
     val query = mentionQuery(field.text, field.selection.end)
@@ -795,7 +1003,7 @@ internal fun MarkdownEditor(
                     TextButton(
                         onClick = {
                             pendingRecoveryDraft = null
-                            persist("")
+                            deleteDraft()
                         },
                         enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
