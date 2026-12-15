@@ -30,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -156,7 +155,10 @@ internal fun GitHubPullRequestsScreen(
     }
     DisposableEffect(pager) { onDispose { pager?.cancel() } }
 
-    val selected = selectedPullRequest.takeIf { selectedPullRequestAccountLogin == session?.user?.login }
+    val appNavigator = LocalAppNavigator.current
+    val selected = if (appNavigator == null) {
+        selectedPullRequest.takeIf { selectedPullRequestAccountLogin == session?.user?.login }
+    } else null
     if (selected != null && session != null) {
         GitHubPullRequestDetailScreen(
             modifier = modifier,
@@ -166,7 +168,7 @@ internal fun GitHubPullRequestsScreen(
             onBack = { selectedPullRequest = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
-            isOffline = session.isOffline
+            isOffline = isOfflineCache || session.isOffline
         )
         return
     }
@@ -280,7 +282,18 @@ internal fun GitHubPullRequestsScreen(
                     }
                 }
                 items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
-                    PullRequestCard(pullRequest) { selectedPullRequest = pullRequest }
+                    PullRequestCard(pullRequest) {
+                        if (appNavigator != null) {
+                            appNavigator.push(
+                                AppRoute.PullRequestDetail(
+                                    pullRequest = pullRequest,
+                                    isOffline = session.isOffline
+                                )
+                            )
+                        } else {
+                            selectedPullRequest = pullRequest
+                        }
+                    }
                 }
                 item(key = "pull-requests-more") {
                     if (hasNext && errorMessage == null) {
@@ -348,12 +361,14 @@ internal fun GitHubPullRequestDetailScreen(
     var hasMoreComments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingComments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var commentsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var commentsRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     var newCommentText by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
     var commentSubmitting by remember { mutableStateOf(false) }
     var commentError by remember { mutableStateOf<String?>(null) }
     var commentFieldError by remember { mutableStateOf<String?>(null) }
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")
+    val reviewDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-review")
     val mentionParticipants = buildList {
         pullRequest.author?.let(::add)
         addAll(comments.mapNotNull(GitHubPullRequestComment::author))
@@ -372,6 +387,7 @@ internal fun GitHubPullRequestDetailScreen(
     var hasMoreReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var reviewsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var reviewsRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     val initialIsAuthor = session.user.login.equals(pullRequest.author, ignoreCase = true)
     var reviewEvent by rememberSaveable(pullRequest.identity, session.user.login, refreshVersion) {
         mutableStateOf(if (initialIsAuthor) PullRequestReviewEvent.COMMENT else PullRequestReviewEvent.APPROVE)
@@ -398,6 +414,7 @@ internal fun GitHubPullRequestDetailScreen(
     var filesLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var filesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var filesRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     var expandedFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptySet<String>()) }
     var checks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestCheck>()) }
     var checksLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
@@ -405,12 +422,14 @@ internal fun GitHubPullRequestDetailScreen(
     var checksLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingChecks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var checksError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var checksRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     var statuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubCommitStatus>()) }
     var statusLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var hasMoreStatuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var statusesLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingStatuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var statusesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var statusesRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     var combinedStatus by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
 
     fun reportSessionExpiredOnce() {
@@ -424,10 +443,15 @@ internal fun GitHubPullRequestDetailScreen(
         if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
         loadingComments = true
         commentsError = null
+        commentsRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { commentsPager.loadNext() }) {
                 is GitHubPageResult.Loaded -> { comments = result.items; hasMoreComments = result.hasNext; commentsLoaded = true }
-                is GitHubPageResult.RateLimited -> { comments = result.items; commentsError = GitHubHttpError.RATE_LIMITED.userMessage }
+                is GitHubPageResult.RateLimited -> {
+                    comments = result.items
+                    commentsRetryAt = result.retryAtEpochMillis
+                    commentsError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
                 is GitHubPageResult.Failed -> {
                     comments = result.items
                     commentsError = result.message
@@ -441,10 +465,15 @@ internal fun GitHubPullRequestDetailScreen(
         if (loadingReviews || (reviewsLoaded && !hasMoreReviews && reviewsError == null)) return
         loadingReviews = true
         reviewsError = null
+        reviewsRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { reviewsPager.loadNext() }) {
                 is GitHubPageResult.Loaded -> { reviews = result.items; hasMoreReviews = result.hasNext; reviewsLoaded = true }
-                is GitHubPageResult.RateLimited -> { reviews = result.items; reviewsError = GitHubHttpError.RATE_LIMITED.userMessage }
+                is GitHubPageResult.RateLimited -> {
+                    reviews = result.items
+                    reviewsRetryAt = result.retryAtEpochMillis
+                    reviewsError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
                 is GitHubPageResult.Failed -> {
                     reviews = result.items
                     reviewsError = result.message
@@ -456,13 +485,17 @@ internal fun GitHubPullRequestDetailScreen(
 
     suspend fun loadFiles() {
         if (loadingFiles || (filesLoaded && !hasMoreFiles && filesError == null)) return
-        loadingFiles = true; filesError = null
+        loadingFiles = true; filesError = null; filesRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { filesPager.loadNext() }) {
                 is GitHubPullRequestFilesPageResult.Loaded -> {
                     files = result.page.files; hasMoreFiles = result.page.hasNext; filesLimited = result.page.limited; filesLoaded = true
                 }
-                is GitHubPullRequestFilesPageResult.RateLimited -> filesError = GitHubHttpError.RATE_LIMITED.userMessage
+                is GitHubPullRequestFilesPageResult.RateLimited -> {
+                    files = result.items
+                    filesRetryAt = result.retryAtEpochMillis
+                    filesError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
                 is GitHubPullRequestFilesPageResult.Failed -> {
                     files = result.items; filesError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
@@ -474,11 +507,15 @@ internal fun GitHubPullRequestDetailScreen(
     suspend fun loadChecks() {
         val pager = checkPager ?: return
         if (loadingChecks || (checksLoaded && !hasMoreChecks && checksError == null)) return
-        loadingChecks = true; checksError = null
+        loadingChecks = true; checksError = null; checksRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
                 is GitHubLimitedPageResult.Loaded -> { checks = result.page.items; hasMoreChecks = result.page.hasNext; checksLimited = result.page.limited; checksLoaded = true }
-                is GitHubLimitedPageResult.RateLimited -> checksError = GitHubHttpError.RATE_LIMITED.userMessage
+                is GitHubLimitedPageResult.RateLimited -> {
+                    checks = result.items
+                    checksRetryAt = result.retryAtEpochMillis
+                    checksError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
                 is GitHubLimitedPageResult.Failed -> {
                     checks = result.items; checksError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
@@ -490,14 +527,18 @@ internal fun GitHubPullRequestDetailScreen(
     suspend fun loadStatuses() {
         val pager = statusPager ?: return
         if (loadingStatuses || (statusLoaded && !hasMoreStatuses && statusesError == null)) return
-        loadingStatuses = true; statusesError = null
+        loadingStatuses = true; statusesError = null; statusesRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
                 is GitHubLimitedPageResult.Loaded -> {
                     statuses = result.page.items; hasMoreStatuses = result.page.hasNext; statusesLimited = result.page.limited; statusLoaded = true
                     combinedStatus = pager.summaryState
                 }
-                is GitHubLimitedPageResult.RateLimited -> statusesError = GitHubHttpError.RATE_LIMITED.userMessage
+                is GitHubLimitedPageResult.RateLimited -> {
+                    statuses = result.items
+                    statusesRetryAt = result.retryAtEpochMillis
+                    statusesError = GitHubHttpError.RATE_LIMITED.userMessage
+                }
                 is GitHubLimitedPageResult.Failed -> {
                     statuses = result.items; statusesError = result.message
                     if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
@@ -561,8 +602,9 @@ internal fun GitHubPullRequestDetailScreen(
                 Text("Esta pull request não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             is GitHubPullRequestDetailResult.Failed -> item(key = "pr_failed") {
-                AccessibleErrorBanner(
+                GitHubErrorBanner(
                     message = current.error.userMessage,
+                    retryAtEpochMillis = current.retryAtEpochMillis,
                     retryEnabled = !loadingDetail,
                     onRetry = { refreshVersion++; detail = null }
                 )
@@ -608,7 +650,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 filesError?.let { error ->
                     item(key = "pr_files_error") {
-                        PullRequestLoadError(error, loadingFiles) { scope.launch { loadFiles() } }
+                        PullRequestLoadError(error, loadingFiles, filesRetryAt) { scope.launch { loadFiles() } }
                     }
                 }
                 if (hasMoreFiles && filesError == null) {
@@ -620,9 +662,9 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_checks_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Checks do commit")
-                        if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando checks…")
-                        if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhum check informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AccessibleSectionHeading("Verificações do commit")
+                        if (!checksLoaded && loadingChecks) LoadingPullRequests("Carregando verificações…")
+                        if (checksLoaded && checks.isEmpty() && checksError == null) Text("Nenhuma verificação informada neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 itemsIndexed(checks, key = { index, check -> "pr_check_${check.id}_$index" }) { _, check ->
@@ -630,26 +672,26 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 checksError?.let { error ->
                     item(key = "pr_checks_error") {
-                        PullRequestLoadError(error, loadingChecks) { scope.launch { loadChecks() } }
+                        PullRequestLoadError(error, loadingChecks, checksRetryAt) { scope.launch { loadChecks() } }
                     }
                 }
                 if (hasMoreChecks && checksError == null) {
                     item(key = "pr_checks_more") {
-                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais checks") }
+                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais verificações") }
                     }
                 }
                 if (checksLimited) {
                     item(key = "pr_checks_limited") {
-                        Text("A lista de checks foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("A lista de verificações foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item(key = "pr_statuses_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Statuses do commit")
+                        AccessibleSectionHeading("Status do commit")
                         combinedStatus?.takeIf { statuses.isNotEmpty() || checks.isNotEmpty() }?.let {
                             Text("Resultado combinado: ${commitStateLabel(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando statuses…")
+                        if (!statusLoaded && loadingStatuses) LoadingPullRequests("Carregando status…")
                         if (statusLoaded && statuses.isEmpty() && statusesError == null) Text("Nenhum status informado neste repositório e commit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -658,17 +700,17 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 statusesError?.let { error ->
                     item(key = "pr_statuses_error") {
-                        PullRequestLoadError(error, loadingStatuses, "pull-request-statuses-retry") { scope.launch { loadStatuses() } }
+                        PullRequestLoadError(error, loadingStatuses, statusesRetryAt, "pull-request-statuses-retry") { scope.launch { loadStatuses() } }
                     }
                 }
                 if (hasMoreStatuses && statusesError == null) {
                     item(key = "pr_statuses_more") {
-                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais statuses") }
+                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais status") }
                     }
                 }
                 if (statusesLimited) {
                     item(key = "pr_statuses_limited") {
-                        Text("A lista de statuses foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("A lista de status foi limitada a 10.000 itens.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item(key = "pr_comments_header") {
@@ -683,7 +725,7 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 commentsError?.let { message ->
                     item(key = "pr_comments_error") {
-                        PullRequestLoadError(message, loadingComments) { scope.launch { loadComments() } }
+                        PullRequestLoadError(message, loadingComments, commentsRetryAt) { scope.launch { loadComments() } }
                     }
                 }
                 if (hasMoreComments && commentsError == null) {
@@ -811,9 +853,9 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_reviews_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccessibleSectionHeading("Reviews")
-                        if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando reviews…")
-                        if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem reviews.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AccessibleSectionHeading("Revisões")
+                        if (!reviewsLoaded && loadingReviews) LoadingPullRequests("Carregando revisões…")
+                        if (reviewsLoaded && reviews.isEmpty() && reviewsError == null) Text("Esta pull request ainda não tem revisões.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 itemsIndexed(reviews, key = { index, review -> "pr_review_${review.id}_$index" }) { _, review ->
@@ -821,13 +863,13 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 reviewsError?.let { message ->
                     item(key = "pr_reviews_error") {
-                        PullRequestLoadError(message, loadingReviews) { scope.launch { loadReviews() } }
+                        PullRequestLoadError(message, loadingReviews, reviewsRetryAt) { scope.launch { loadReviews() } }
                     }
                 }
                 if (hasMoreReviews && reviewsError == null) {
                     item(key = "pr_reviews_more") {
                         TextButton(onClick = { scope.launch { loadReviews() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
-                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais reviews")
+                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais revisões")
                         }
                     }
                 }
@@ -873,30 +915,31 @@ internal fun GitHubPullRequestDetailScreen(
                                     )
                                 }
                             }
-                            OutlinedTextField(
+                            MarkdownEditor(
                                 value = reviewBodyText,
                                 onValueChange = {
                                     reviewBodyText = it
                                     if (reviewFieldError != null && it.isNotBlank()) reviewFieldError = null
                                 },
-                                label = {
-                                    Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Justificativa das alterações (obrigatório)…"
-                                        else "Parecer da revisão (opcional)…"
-                                    )
+                                label = if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                    "Justificativa das alterações (obrigatório)…"
+                                } else {
+                                    "Parecer da revisão (opcional)…"
                                 },
-                                placeholder = {
-                                    Text(
-                                        if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) "Explique as mudanças necessárias para aprovação"
-                                        else "Deixe considerações sobre o código revisado"
-                                    )
+                                placeholder = if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES) {
+                                    "Explique as mudanças necessárias para aprovação"
+                                } else {
+                                    "Deixe considerações sobre o código revisado"
                                 },
+                                fieldTag = "pr_review_input",
                                 isError = reviewFieldError != null,
-                                supportingText = reviewFieldError?.let { error -> { Text(error, color = MaterialTheme.colorScheme.error) } },
+                                supportingText = reviewFieldError,
                                 enabled = !reviewSubmitting,
                                 minLines = 3,
                                 maxLines = 8,
-                                modifier = Modifier.fillMaxWidth().testTag("pr_review_input")
+                                draftKey = reviewDraftKey,
+                                mentionLogins = mentions.logins,
+                                mentionsLoading = mentions.loading
                             )
                             if (reviewError != null) {
                                 AccessibleStatusBanner(
@@ -943,6 +986,7 @@ internal fun GitHubPullRequestDetailScreen(
                                             }
                                             when (result) {
                                                 is SubmitPullRequestReviewResult.Success -> {
+                                                    drafts?.delete(reviewDraftKey)
                                                     reviews = reviews + result.review
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false
@@ -1007,11 +1051,11 @@ private fun PullRequestCommentCard(comment: GitHubPullRequestComment) {
 
 @Composable
 private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
-    val label = if (review.state == "PENDING" && review.submittedAt == null) "Review pendente" else when (review.state) {
+    val label = if (review.state == "PENDING" && review.submittedAt == null) "Revisão pendente" else when (review.state) {
         "APPROVED" -> "Aprovou"
         "CHANGES_REQUESTED" -> "Solicitou alterações"
-        "DISMISSED" -> "Review dispensada"
-        "PENDING" -> "Review pendente"
+        "DISMISSED" -> "Revisão dispensada"
+        "PENDING" -> "Revisão pendente"
         else -> "Comentou"
     }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -1118,11 +1162,18 @@ private fun commitStateLabel(state: String) = when (state) {
 private const val MAX_VISIBLE_PATCH_LENGTH = 20_000
 
 @Composable
-private fun PullRequestLoadError(message: String, loading: Boolean, retryTestTag: String? = null, onRetry: () -> Unit) {
-    AccessibleErrorBanner(
+private fun PullRequestLoadError(
+    message: String,
+    loading: Boolean,
+    retryAtEpochMillis: Long? = null,
+    retryTestTag: String? = null,
+    onRetry: () -> Unit
+) {
+    GitHubErrorBanner(
         message = message,
+        retryAtEpochMillis = retryAtEpochMillis,
         retryEnabled = !loading,
-        retryTestTag = retryTestTag,
+        retryButtonTag = retryTestTag,
         onRetry = onRetry
     )
 }

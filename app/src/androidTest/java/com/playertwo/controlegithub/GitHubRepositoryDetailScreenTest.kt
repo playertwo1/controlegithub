@@ -876,7 +876,7 @@ class GitHubRepositoryDetailScreenTest {
                     .any { !it.config.contains(SemanticsProperties.Disabled) }
             }
             compose.onNodeWithText("Estrela no GitHub").assertIsDisplayed()
-            compose.onNodeWithText("Acompanhar (Watch)").assertIsDisplayed()
+            compose.onNodeWithText("Acompanhar").assertIsDisplayed()
             compose.onNodeWithTag("repo_star_button").assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("repo_watch_button").assertHeightIsAtLeast(48.dp)
             compose.onNodeWithText("0").assertIsDisplayed()
@@ -892,9 +892,9 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithTag("repo_watch_button").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("PUT /repos/acme/Mobile/subscription ") } &&
-                    compose.onAllNodesWithText("Acompanhando (Watch)").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithText("Acompanhando").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Acompanhando (Watch)").assertIsDisplayed()
+            compose.onNodeWithText("Acompanhando").assertIsDisplayed()
 
             compose.onNodeWithTag("repo_star_button").performClick()
             compose.waitUntil(10_000) {

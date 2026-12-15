@@ -163,7 +163,8 @@ class GitHubSessionManagerTest {
     fun restoresInitialProfileAndCachesUserResponseWithEtag() = runBlocking {
         val store = FakeStore(SessionCredentials("access", "refresh", 200_000, 500_000))
         val cache = RecordingCacheStore()
-        val body = """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":8,"owned_private_repos":3,"followers":42}"""
+        val body = """{"login":"octocat","html_url":"https://github.com/octocat",""" +
+            """"name":"The Octocat","public_repos":8,"owned_private_repos":3,"followers":42}"""
         val manager = GitHubSessionManager(
             store = store,
             refreshToken = { OAuthTokenResult.Failure(BAD_REFRESH_TOKEN) },

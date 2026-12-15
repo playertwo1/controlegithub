@@ -241,7 +241,7 @@ internal class DailySummaryLoader(
         allowUnconditionalRetry: Boolean
     ): DomainFetchResult<T> = when (response) {
         is GitHubHttpResult.Success -> {
-            if (response.statusCode == 304) {
+            if (response.statusCode == HTTP_NOT_MODIFIED) {
                 val parsedCached = primaryCached?.let { cached ->
                     runCatching { parse(cached.payload) }.getOrNull()
                 }
@@ -366,6 +366,7 @@ internal class DailySummaryLoader(
     }
 
     internal companion object {
+        const val HTTP_NOT_MODIFIED = 304
         const val MAX_CI_REPOSITORIES = 5
         const val WORKFLOW_RUNS_PER_PAGE = 20
         const val DEFAULT_FRESHNESS_TTL_MILLIS = 2 * 60 * 1000L

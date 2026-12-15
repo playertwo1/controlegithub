@@ -1,11 +1,14 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso.closeSoftKeyboard
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -261,6 +264,68 @@ class SubmitPullRequestReviewUiTest {
             compose.onAllNodesWithTag("pr_review_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_review_submit_button").assertCountEquals(0)
             assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
+        }
+    }
+
+    @Test
+    fun reviewMarkdownEditorPersistsDraftAcrossExitsAndClearsOnSuccess() {
+        ReviewMockServer(reviewState = "APPROVED").use { server ->
+            val client = server.client()
+            val store = MemoryMarkdownDraftStore()
+            val draftKey = markdownDraftKey("reviewer-user", "owner/project", "pr-27-review")
+            val shown = mutableStateOf(true)
+
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                        if (shown.value) {
+                            GitHubPullRequestDetailScreen(
+                                modifier = Modifier,
+                                client = client,
+                                session = fixtureSession("reviewer-user"),
+                                pullRequest = fixturePullRequest("other-author"),
+                                onBack = {},
+                                onSessionExpired = {},
+                                onAppearance = {},
+                                isOffline = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").performTextInput("**Revisão em andamento**")
+            compose.waitUntil(10_000) { runBlocking { store.load(draftKey) } == "**Revisão em andamento**" }
+
+            compose.onNodeWithTag("pr_review_input_preview").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_review_input_rendered").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Revisão em andamento").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Navigate away and return to verify draft restoration
+            shown.value = false
+            compose.waitForIdle()
+            shown.value = true
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("**Revisão em andamento**")))
+
+            closeSoftKeyboard()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").performClick()
+
+            awaitSubmittedReview(server, "Aprovou · @reviewer-user")
+            compose.waitUntil(10_000) { runBlocking { store.load(draftKey) } == null }
         }
     }
 

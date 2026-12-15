@@ -562,10 +562,10 @@ class DailySummaryTest {
         StubDailySummaryServer(
             responderWithHeaders = { path, _ ->
                 when (path) {
-                    GitHubNotificationPager.FIRST_PAGE_PATH -> StubResponse(200, notificationsJson, etag = "\"notif-v1\"")
-                    githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> StubResponse(200, issuesJson, etag = "\"issues-v1\"")
-                    "/repos/octocat/repo-1/actions/runs?per_page=20" -> StubResponse(200, runsJson, etag = "\"runs-1\"")
-                    else -> StubResponse(200, """{"workflow_runs":[]}""", etag = "\"runs-empty\"")
+                    GitHubNotificationPager.FIRST_PAGE_PATH -> DailySummaryStubResponse(200, notificationsJson, etag = "\"notif-v1\"")
+                    githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> DailySummaryStubResponse(200, issuesJson, etag = "\"issues-v1\"")
+                    "/repos/octocat/repo-1/actions/runs?per_page=20" -> DailySummaryStubResponse(200, runsJson, etag = "\"runs-1\"")
+                    else -> DailySummaryStubResponse(200, """{"workflow_runs":[]}""", etag = "\"runs-empty\"")
                 }
             }
         ).use { server ->
@@ -646,13 +646,13 @@ class DailySummaryTest {
                     else -> null
                 }
                 if (expectedEtag != null && headers["if-none-match"] == expectedEtag) {
-                    StubResponse(304, "", etag = expectedEtag)
+                    DailySummaryStubResponse(304, "", etag = expectedEtag)
                 } else {
                     when (path) {
-                        GitHubNotificationPager.FIRST_PAGE_PATH -> StubResponse(200, notificationsJson, etag = expectedEtag)
-                        githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> StubResponse(200, issuesJson, etag = expectedEtag)
-                        "/repos/octocat/repo-1/actions/runs?per_page=20" -> StubResponse(200, runsJson, etag = expectedEtag)
-                        else -> StubResponse(404, "{}")
+                        GitHubNotificationPager.FIRST_PAGE_PATH -> DailySummaryStubResponse(200, notificationsJson, etag = expectedEtag)
+                        githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> DailySummaryStubResponse(200, issuesJson, etag = expectedEtag)
+                        "/repos/octocat/repo-1/actions/runs?per_page=20" -> DailySummaryStubResponse(200, runsJson, etag = expectedEtag)
+                        else -> DailySummaryStubResponse(404, "{}")
                     }
                 }
             }
@@ -710,18 +710,18 @@ class DailySummaryTest {
             responderWithHeaders = { path, headers ->
                 when (path) {
                     GitHubNotificationPager.FIRST_PAGE_PATH -> {
-                        if (headers["if-none-match"] == "\"n-1\"") StubResponse(304, "", etag = "\"n-1\"")
-                        else StubResponse(200, "[]", etag = "\"n-1\"")
+                        if (headers["if-none-match"] == "\"n-1\"") DailySummaryStubResponse(304, "", etag = "\"n-1\"")
+                        else DailySummaryStubResponse(200, "[]", etag = "\"n-1\"")
                     }
                     githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> {
-                        if (failIssues) StubResponse(503, "{}")
-                        else StubResponse(
+                        if (failIssues) DailySummaryStubResponse(503, "{}")
+                        else DailySummaryStubResponse(
                             200,
                             """[{"number":7,"title":"Recovered","state":"open","html_url":"https://github.com/octocat/r/issues/7","repository":{"full_name":"octocat/r"},"user":{"login":"octocat"},"assignees":[],"labels":[],"updated_at":"$recentUpdated"}]""",
                             etag = "\"i-1\""
                         )
                     }
-                    else -> StubResponse(404, "{}")
+                    else -> DailySummaryStubResponse(404, "{}")
                 }
             }
         ).use { server ->
@@ -843,18 +843,18 @@ private class InMemoryTestCacheStore(
     }
 }
 
-private data class StubResponse(
+private data class DailySummaryStubResponse(
     val statusCode: Int,
     val body: String,
     val etag: String? = null
 )
 
 private class StubDailySummaryServer(
-    private val responderWithHeaders: (String, Map<String, String>) -> StubResponse
+    private val responderWithHeaders: (String, Map<String, String>) -> DailySummaryStubResponse
 ) : AutoCloseable {
     constructor(responder: (String) -> Pair<Int, String>) : this({ path, _ ->
         val (status, body) = responder(path)
-        StubResponse(status, body)
+        DailySummaryStubResponse(status, body)
     })
 
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))

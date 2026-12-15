@@ -14,6 +14,16 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Compose BOM `2024.12.01` → `2026.06.01` (o mais novo compatível com `compileSdk = 36`).
 - A release usa R8 e redução de recursos. Em build local com chave de teste, o APK caiu de `12.866.779` para `2.095.731` bytes. Guarde `app/build/outputs/mapping/release/mapping.txt` de cada release para ler pilhas de erro.
 
+## [2.10.0] — 2026-12-14
+
+### Adicionado
+
+- Primitivas de acessibilidade compartilhadas, layout responsivo único, estado de navegação persistido, resumo diário multi-fonte, banners de erro/horário e salvamento durável de rascunhos do editor Markdown.
+
+### Alterado
+
+- Compose BOM atualizado e R8 ativado na release (ver acima); o APK caiu de 12,9 MB para 2,1 MB.
+
 ## [2.9.0] — 2026-12-05
 
 ### Adicionado

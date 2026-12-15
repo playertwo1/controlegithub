@@ -118,7 +118,8 @@ class HomeStateAndCachingTest {
 
     @Test
     fun profileLoaderCachesUserWithEtagAndReusesPayloadOn304() = runBlocking {
-        val body = """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":12,"owned_private_repos":4,"followers":88}"""
+        val body = """{"login":"octocat","html_url":"https://github.com/octocat",""" +
+            """"name":"The Octocat","public_repos":12,"owned_private_repos":4,"followers":88}"""
         var clock = 1_000_000L
         val cache = ProfileTestCacheStore { clock }
         val session = GitHubSession(
@@ -159,7 +160,8 @@ class HomeStateAndCachingTest {
 
     @Test
     fun profileLoaderPropagatesUnauthorizedWithoutCacheFallback() = runBlocking {
-        val body = """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":1,"owned_private_repos":0,"followers":2}"""
+        val body = """{"login":"octocat","html_url":"https://github.com/octocat",""" +
+            """"name":"The Octocat","public_repos":1,"owned_private_repos":0,"followers":2}"""
         val cache = ProfileTestCacheStore { 1_000L }
         cache.put("octocat", "/user", body, etag = "\"user-v1\"")
         val session = GitHubSession(

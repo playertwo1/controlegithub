@@ -177,7 +177,7 @@ class GitHubPullRequestsScreenTest {
             }
             compose.onNodeWithText("Fixture pull request").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Nenhum check informado neste repositório e commit.").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("Nenhuma verificação informada neste repositório e commit.").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithText("Nenhum status informado neste repositório e commit.").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Resultado combinado: Sucesso").assertDoesNotExist()
