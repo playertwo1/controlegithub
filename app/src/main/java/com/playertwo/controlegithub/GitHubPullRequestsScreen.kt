@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
@@ -421,6 +420,19 @@ internal fun GitHubPullRequestDetailScreen(
     var reviewSubmitting by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
     var reviewFieldError by remember { mutableStateOf<String?>(null) }
+    var mergeSubmitting by remember { mutableStateOf(false) }
+    var stateChanging by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var selectedMergeMethod by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf(PullRequestMergeMethod.MERGE)
+    }
+    var mergeCommitTitle by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var mergeCommitMessage by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var pendingStateChange by remember { mutableStateOf<GitHubPullRequestState?>(null) }
+    var prActionError by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<String?>(null)
+    }
+    val prMutationInFlight = commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging
     var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val filesPager =
@@ -624,7 +636,7 @@ internal fun GitHubPullRequestDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = {
-        if (commentSubmitting || reviewSubmitting) return@BackHandler
+        if (prMutationInFlight) return@BackHandler
         onBack()
     })
     LaunchedEffect(loader, pullRequest.identity, refreshVersion) {
@@ -663,13 +675,17 @@ internal fun GitHubPullRequestDetailScreen(
     ) {
         item(key = "pr_top_bar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }
+                IconButton(onClick = onBack, enabled = !prMutationInFlight) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests")
+                }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onAppearance, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
+                IconButton(onClick = onAppearance, enabled = !prMutationInFlight) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
+                }
                 IconButton(onClick = {
                     refreshVersion++
                     detail = null
-                }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
+                }, enabled = !loadingDetail && !prMutationInFlight) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull request")
                 }
             }
@@ -715,6 +731,155 @@ internal fun GitHubPullRequestDetailScreen(
                         Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
                         Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
+                        PullRequestHeaderActions(
+                            detail = value,
+                            uiState =
+                                PullRequestActionUiState(
+                                    isOffline = isOffline,
+                                    mutationInFlight = prMutationInFlight,
+                                    mergeSubmitting = mergeSubmitting,
+                                    stateChanging = stateChanging,
+                                    combinedStatus = combinedStatus,
+                                    actionError = prActionError,
+                                ),
+                            onMergeClick = {
+                                prActionError = null
+                                showMergeDialog = true
+                            },
+                            onStateChangeClick = { targetState ->
+                                prActionError = null
+                                pendingStateChange = targetState
+                            },
+                        )
+                        if (showMergeDialog && value.state == GitHubPullRequestState.OPEN) {
+                            PullRequestMergeDialog(
+                                detail = value,
+                                dialogState =
+                                    PullRequestMergeDialogState(
+                                        selectedMethod = selectedMergeMethod,
+                                        commitTitle = mergeCommitTitle,
+                                        commitMessage = mergeCommitMessage,
+                                    ),
+                                onStateChange = { updated ->
+                                    selectedMergeMethod = updated.selectedMethod
+                                    mergeCommitTitle = updated.commitTitle
+                                    mergeCommitMessage = updated.commitMessage
+                                },
+                                onDismiss = { showMergeDialog = false },
+                                onConfirm = {
+                                    showMergeDialog = false
+                                    if (isOffline) {
+                                        prActionError = "Não é possível mesclar no modo offline."
+                                        return@PullRequestMergeDialog
+                                    }
+                                    mergeSubmitting = true
+                                    prActionError = null
+                                    val method = selectedMergeMethod
+                                    val titleArg =
+                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitTitle
+                                    val messageArg =
+                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitMessage
+                                    scope.launch {
+                                        val result =
+                                            withContext(Dispatchers.IO) {
+                                                mergePullRequest(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    request =
+                                                        PullRequestMergeRequest(
+                                                            repository = value.repository,
+                                                            pullNumber = value.number,
+                                                            mergeMethod = method,
+                                                            headSha = value.headSha,
+                                                            commitTitle = titleArg,
+                                                            commitMessage = messageArg,
+                                                        ),
+                                                    isOffline = isOffline,
+                                                )
+                                            }
+                                        mergeSubmitting = false
+                                        when (result) {
+                                            is MergePullRequestResult.Success -> {
+                                                detail =
+                                                    GitHubPullRequestDetailResult.Loaded(
+                                                        value.copy(
+                                                            state = GitHubPullRequestState.MERGED,
+                                                            mergeable = false,
+                                                        ),
+                                                    )
+                                                mergeCommitTitle = ""
+                                                mergeCommitMessage = ""
+                                            }
+
+                                            MergePullRequestResult.Offline -> {
+                                                prActionError = "Não é possível mesclar no modo offline."
+                                            }
+
+                                            is MergePullRequestResult.Failure -> {
+                                                prActionError =
+                                                    mergePullRequestErrorMessage(result.error, result.statusCode)
+                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                    reportSessionExpiredOnce()
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        val targetStateToConfirm = pendingStateChange
+                        if (targetStateToConfirm != null) {
+                            PullRequestStateConfirmDialog(
+                                detail = value,
+                                targetState = targetStateToConfirm,
+                                onDismiss = { pendingStateChange = null },
+                                onConfirm = {
+                                    pendingStateChange = null
+                                    if (isOffline) {
+                                        prActionError =
+                                            "Não é possível alterar o estado do pull request no modo offline."
+                                        return@PullRequestStateConfirmDialog
+                                    }
+                                    stateChanging = true
+                                    prActionError = null
+                                    scope.launch {
+                                        val result =
+                                            withContext(Dispatchers.IO) {
+                                                updatePullRequestState(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    request =
+                                                        PullRequestStateUpdateRequest(
+                                                            repository = value.repository,
+                                                            pullNumber = value.number,
+                                                            newState = targetStateToConfirm,
+                                                        ),
+                                                    isOffline = isOffline,
+                                                )
+                                            }
+                                        stateChanging = false
+                                        when (result) {
+                                            is MutatePullRequestStateResult.Success -> {
+                                                detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                            }
+
+                                            MutatePullRequestStateResult.Offline -> {
+                                                prActionError =
+                                                    "Não é possível alterar o estado do pull request no modo offline."
+                                            }
+
+                                            is MutatePullRequestStateResult.Failure -> {
+                                                prActionError =
+                                                    updatePullRequestStateErrorMessage(result.error, result.statusCode)
+                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                    reportSessionExpiredOnce()
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
                         AccessibleSectionHeading("Origem")
                         Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AccessibleSectionHeading("Destino")
@@ -1197,14 +1362,7 @@ internal fun PullRequestFileCard(
                     Text("Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val truncated = file.patch.length > MAX_VISIBLE_PATCH_LENGTH
-                    SelectionContainer {
-                        Text(
-                            file.patch.take(MAX_VISIBLE_PATCH_LENGTH),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        )
-                    }
+                    UnifiedDiffBlock(patch = file.patch.take(MAX_VISIBLE_PATCH_LENGTH))
                     if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {

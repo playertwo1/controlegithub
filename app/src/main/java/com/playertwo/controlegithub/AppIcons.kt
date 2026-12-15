@@ -116,4 +116,27 @@ internal object AppIcons {
             }
         }
     }
+
+    val Merge: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Merge",
+            "M17 20.41L18.41 19 15 15.59 13.59 17 17 20.41zM7.5 8H11v5.59L5.59 19 7 20.41l6-6V8h3.5L12 3.5 7.5 8z",
+        )
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        pathIcon(
+            "Outlined.CheckCircle",
+            "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" +
+                "m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" +
+                "m4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z",
+        )
+    }
+
+    val Warning: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Warning",
+            "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+        )
+    }
 }
