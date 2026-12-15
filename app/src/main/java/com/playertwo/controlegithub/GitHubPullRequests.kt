@@ -530,20 +530,11 @@ internal class GitHubPullRequestLoader(
     }
 
     companion object {
-        fun detailPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(
-                pullRequest.repositoryPart(0),
-            )}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"
+        fun detailPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"
 
-        fun commentsPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(
-                pullRequest.repositoryPart(0),
-            )}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
+        fun commentsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
 
-        fun reviewsPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(
-                pullRequest.repositoryPart(0),
-            )}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"
+        fun reviewsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"
     }
 }
 

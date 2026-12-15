@@ -64,11 +64,7 @@ class SecurityAndPrivacyAuditTest {
                 "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
                 "android.permission.REQUEST_INSTALL_PACKAGES",
             )
-        assertEquals(
-            "Manifesto deve declarar somente permissões explicadas na política de privacidade",
-            expectedPermissions,
-            declaredPermissions,
-        )
+        assertEquals("Manifesto deve declarar somente permissões explicadas na política de privacidade", expectedPermissions, declaredPermissions)
 
         // Verifica proteções contra backup e extração
         assertTrue(manifestContent.contains("android:allowBackup=\"false\""))

@@ -165,14 +165,7 @@ class IssueMetadataAndStateTest {
             exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
-        return ServerFixture(
-            server,
-            URI.create("http://127.0.0.1:${server.address.port}/"),
-            lastMethod,
-            lastPath,
-            lastAuth,
-            lastBody,
-        ) { count }
+        return ServerFixture(server, URI.create("http://127.0.0.1:${server.address.port}/"), lastMethod, lastPath, lastAuth, lastBody) { count }
     }
 
     private class ServerFixture(

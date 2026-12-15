@@ -9,6 +9,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -293,7 +297,7 @@ class SubmitPullRequestReviewUiTest {
                                 onBack = {},
                                 onSessionExpired = {},
                                 onAppearance = {},
-                                isOffline = false
+                                isOffline = false,
                             )
                         }
                     }
@@ -323,7 +327,8 @@ class SubmitPullRequestReviewUiTest {
                 compose.onAllNodesWithText("Fixture PR Title").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
-            compose.onNodeWithTag("pr_review_input")
+            compose
+                .onNodeWithTag("pr_review_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("**Revisão em andamento**")))
 
             closeSoftKeyboard()

@@ -78,7 +78,7 @@ internal fun GitHubReleasesScreen(
     initialReleaseFallbackMessage: String? = null,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     val pager =
@@ -610,7 +610,7 @@ private fun ReleaseDetail(
         item { AccessibleSectionHeading("Notas") }
         item {
             GitHubMarkdownContent(
-                markdown = release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento."
+                markdown = release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento.",
             )
         }
     }

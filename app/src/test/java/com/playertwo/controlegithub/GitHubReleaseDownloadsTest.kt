@@ -33,10 +33,7 @@ class GitHubReleaseDownloadsTest {
     }
 
     @Test fun acceptsOnlyHttpsRedirectsWithoutUserInfoFragmentOrNonstandardPort() {
-        assertEquals(
-            URI("https://assets.example.net/file?sig=temporary"),
-            validateReleaseAssetRedirect("https://assets.example.net/file?sig=temporary"),
-        )
+        assertEquals(URI("https://assets.example.net/file?sig=temporary"), validateReleaseAssetRedirect("https://assets.example.net/file?sig=temporary"))
         assertNull(validateReleaseAssetRedirect("http://assets.example.net/file"))
         assertNull(validateReleaseAssetRedirect("https://user@assets.example.net/file"))
         assertNull(validateReleaseAssetRedirect("https://assets.example.net:8443/file"))

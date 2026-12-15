@@ -18,21 +18,21 @@ internal class GitHubSessionManager(
     private val loadUser: suspend (String) -> GitHubHttpResult,
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val cacheStore: GitHubCacheStore? = null,
-    private val parseUser: (String) -> GitHubUser = GitHubUser::parse
+    private val parseUser: (String) -> GitHubUser = GitHubUser::parse,
 ) {
     constructor(
         store: SessionCredentialStore,
         oauth: GitHubOAuthClient,
         nowMillis: () -> Long = System::currentTimeMillis,
         cacheStore: GitHubCacheStore? = null,
-        parseUser: (String) -> GitHubUser = GitHubUser::parse
+        parseUser: (String) -> GitHubUser = GitHubUser::parse,
     ) : this(
         store,
         { token -> oauth.refresh(token).await() },
         { token -> oauth.user(token).await() },
         nowMillis,
         cacheStore,
-        parseUser
+        parseUser,
     )
 
     suspend fun persist(session: GitHubSession) {
@@ -82,7 +82,7 @@ internal class GitHubSessionManager(
                     saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
                 }
                 return SessionRestoreResult.Restored(
-                    GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile)
+                    GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
                 )
             }
 
@@ -116,7 +116,7 @@ internal class GitHubSessionManager(
                             saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
                         }
                         SessionRestoreResult.Restored(
-                            GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile)
+                            GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
                         )
                     }
 
@@ -203,30 +203,40 @@ internal class GitHubSessionManager(
             false
         }
 
-    private suspend fun loadProfile(accessToken: String): ProfileOutcome = try {
-        when (val response = loadUser(accessToken)) {
-            is GitHubHttpResult.Success -> if (response.statusCode == 200) {
-                val user = runCatching { parseUser(response.body) }.getOrNull()
-                if (user == null) {
-                    ProfileOutcome.Unavailable
-                } else {
-                    val accountProfile = runCatching {
-                        GitHubAccountProfile.parse(response.body, user.login)
-                    }.getOrNull()
-                    cacheStore?.put(
-                        accountLogin = user.login,
-                        resourceKey = USER_PROFILE_CACHE_KEY,
-                        payload = response.body,
-                        statusCode = response.statusCode,
-                        etag = response.headers.etag
-                    )
-                    ProfileOutcome.Valid(user, accountProfile)
+    private suspend fun loadProfile(accessToken: String): ProfileOutcome =
+        try {
+            when (val response = loadUser(accessToken)) {
+                is GitHubHttpResult.Success -> {
+                    if (response.statusCode == 200) {
+                        val user = runCatching { parseUser(response.body) }.getOrNull()
+                        if (user == null) {
+                            ProfileOutcome.Unavailable
+                        } else {
+                            val accountProfile =
+                                runCatching {
+                                    GitHubAccountProfile.parse(response.body, user.login)
+                                }.getOrNull()
+                            cacheStore?.put(
+                                accountLogin = user.login,
+                                resourceKey = USER_PROFILE_CACHE_KEY,
+                                payload = response.body,
+                                statusCode = response.statusCode,
+                                etag = response.headers.etag,
+                            )
+                            ProfileOutcome.Valid(user, accountProfile)
+                        }
+                    } else {
+                        ProfileOutcome.Unavailable
+                    }
                 }
-            } else ProfileOutcome.Unavailable
-            is GitHubHttpResult.Failure -> if (response.error == GitHubHttpError.UNAUTHORIZED) {
-                ProfileOutcome.Unauthorized
-            } else {
-                ProfileOutcome.Unavailable
+
+                is GitHubHttpResult.Failure -> {
+                    if (response.error == GitHubHttpError.UNAUTHORIZED) {
+                        ProfileOutcome.Unauthorized
+                    } else {
+                        ProfileOutcome.Unavailable
+                    }
+                }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -247,8 +257,9 @@ internal class GitHubSessionManager(
     private sealed interface ProfileOutcome {
         data class Valid(
             val user: GitHubUser,
-            val accountProfile: GitHubAccountProfile? = null
+            val accountProfile: GitHubAccountProfile? = null,
         ) : ProfileOutcome
+
         data object Unauthorized : ProfileOutcome
 
         data object Unavailable : ProfileOutcome

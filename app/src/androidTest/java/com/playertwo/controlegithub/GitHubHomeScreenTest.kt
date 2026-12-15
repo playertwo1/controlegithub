@@ -103,9 +103,9 @@ class GitHubHomeScreenTest {
                     "GET /user HTTP/1.1",
                     "GET /issues?filter=assigned&state=open&pulls=false&per_page=50 HTTP/1.1",
                     "GET /notifications?all=true&per_page=50 HTTP/1.1",
-                    "GET /user HTTP/1.1"
+                    "GET /user HTTP/1.1",
                 ),
-                api.requests
+                api.requests,
             )
             if (androidx.test.platform.app.InstrumentationRegistry
                     .getArguments()

@@ -51,7 +51,7 @@ internal class GitHubSession(
     val user: GitHubUser,
     val credentials: SessionCredentials,
     val isOffline: Boolean = false,
-    val initialProfile: GitHubAccountProfile? = null
+    val initialProfile: GitHubAccountProfile? = null,
 ) {
     val accessToken: String get() = credentials.accessToken
 

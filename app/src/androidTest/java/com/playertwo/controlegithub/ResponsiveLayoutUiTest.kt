@@ -573,27 +573,31 @@ class ResponsiveLayoutUiTest {
 
     @Test
     fun kanbanBoardScrollsInLandscapeAndLargeFontScaleToExposeCardsAndMoveButton() {
-        val fakeKanbanStore = object : KanbanStore {
-            override suspend fun load(accountLogin: String): Map<String, KanbanColumn> = emptyMap()
-            override suspend fun setColumn(
-                accountLogin: String,
-                issueIdentity: String,
-                column: KanbanColumn
-            ): Map<String, KanbanColumn> = mapOf(issueIdentity.lowercase() to column)
-            override suspend fun clear(accountLogin: String) = Unit
-        }
+        val fakeKanbanStore =
+            object : KanbanStore {
+                override suspend fun load(accountLogin: String): Map<String, KanbanColumn> = emptyMap()
+
+                override suspend fun setColumn(
+                    accountLogin: String,
+                    issueIdentity: String,
+                    column: KanbanColumn,
+                ): Map<String, KanbanColumn> = mapOf(issueIdentity.lowercase() to column)
+
+                override suspend fun clear(accountLogin: String) = Unit
+            }
         ResponsiveMockServer().use { server ->
             val client = server.client()
             compose.setContent {
                 val baseDensity = LocalDensity.current
                 CompositionLocalProvider(
-                    LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)
+                    LocalDensity provides Density(baseDensity.density, fontScale = 1.5f),
                 ) {
                     ControleTheme(AppThemeMode.LIGHT) {
                         Box(
-                            modifier = Modifier
-                                .size(width = 640.dp, height = 320.dp)
-                                .testTag("kanban_landscape_viewport")
+                            modifier =
+                                Modifier
+                                    .size(width = 640.dp, height = 320.dp)
+                                    .testTag("kanban_landscape_viewport"),
                         ) {
                             GitHubIssuesScreen(
                                 modifier = Modifier.fillMaxSize(),
@@ -605,7 +609,7 @@ class ResponsiveLayoutUiTest {
                                 onSessionExpired = {},
                                 onAppearance = {},
                                 kanbanStore = fakeKanbanStore,
-                                initialKanban = true
+                                initialKanban = true,
                             )
                         }
                     }
@@ -613,25 +617,30 @@ class ResponsiveLayoutUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Corrigir layout do quadro em paisagem")
-                    .fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithText("Corrigir layout do quadro em paisagem")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
 
             compose.onNodeWithTag("kanban_filter_summary").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("kanban_filters_button").assertIsDisplayed().assertHasClickAction()
             compose.onNodeWithTag("kanban_local_banner").performScrollTo().assertIsDisplayed()
 
-            val boardBounds = compose.onNodeWithTag("kanban_board_row")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+            val boardBounds =
+                compose
+                    .onNodeWithTag("kanban_board_row")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
             assertTrue(
                 "Kanban board must keep at least 320.dp height on short landscape viewports",
-                (boardBounds.bottom - boardBounds.top) >= 319.dp
+                (boardBounds.bottom - boardBounds.top) >= 319.dp,
             )
 
             compose.onNodeWithText("Corrigir layout do quadro em paisagem").assertIsDisplayed()
-            compose.onNodeWithTag("kanban_move_card_42")
+            compose
+                .onNodeWithTag("kanban_move_card_42")
                 .assertIsDisplayed()
                 .assertHasClickAction()
                 .performClick()
@@ -676,81 +685,27 @@ class ResponsiveLayoutUiTest {
                                 if (header.isNullOrEmpty()) break
                             }
 
-                    requests += requestLine
-                    val (status, body) = when {
-                        requestLine.startsWith("GET /issues") ->
-                            200 to """[{
-                                "number": 42,
-                                "title": "Corrigir layout do quadro em paisagem",
-                                "state": "open",
-                                "html_url": "https://github.com/playertwo1/controle-github-android/issues/42",
-                                "repository": {"full_name": "playertwo1/controle-github-android"},
-                                "user": {"login": "reviewer-user"},
-                                "labels": [{"name": "ui"}]
-                            }]""".trimIndent()
-                        requestLine.startsWith("GET /search/issues") -> 200 to searchBody
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/readme") ->
-                            200 to """{"content":"IyBSRUFETUUK","encoding":"base64"}"""
-                        requestLine.startsWith("GET /user/starred/playertwo1/controle-github-android") ->
-                            204 to ""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/subscription") ->
-                            200 to """{"subscribed":true}"""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android ") ->
-                            200 to """{
-                                "id": 42,
-                                "name": "controle-github-android",
-                                "full_name": "playertwo1/controle-github-android",
-                                "owner": {"login": "playertwo1"},
-                                "private": false,
-                                "visibility": "public",
-                                "description": "Cliente Android nativo para GitHub",
-                                "default_branch": "main",
-                                "stargazers_count": 128,
-                                "forks_count": 14,
-                                "open_issues_count": 19,
-                                "pushed_at": "2026-10-17T20:30:00Z",
-                                "archived": false
-                            }""".trimIndent()
-                        requestLine.startsWith("GET /repos/$issueRepository/issues/104/comments") ->
-                            200 to "[]"
-                        requestLine.startsWith("GET /repos/$issueRepository/issues/104") ->
-                            200 to """{
-                                "number": 104,
-                                "title": "Corrigir layout em telas estreitas",
-                                "state": "open",
-                                "html_url": "https://github.com/$issueRepository/issues/104",
-                                "body": "Descrição da issue",
-                                "user": {"login": "playertwo1"},
-                                "labels": [{"name": "ui"}],
-                                "assignees": [{"login": "playertwo1"}]
-                            }""".trimIndent()
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/pulls/42/files") ->
-                            200 to """[
-                                {"filename":"MainActivity.kt","status":"modified","additions":24,"deletions":12,"changes":36,"patch":"@@ -1 +1 @@\n+line"},
-                                {"filename":"ResponsiveLayout.kt","status":"added","additions":86,"deletions":0,"changes":86,"patch":"@@ -0,0 +1 @@\n+new"}
-                            ]""".trimIndent()
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/commits/${"b".repeat(40)}/check-runs") ->
-                            200 to """{"total_count":1,"check_runs":[{"id":1,"name":"Android CI","status":"completed","conclusion":"success"}]}"""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/commits/${"b".repeat(40)}/status") ->
-                            200 to """{"state":"success","sha":"${"b".repeat(40)}","statuses":[{"id":2,"context":"lint/check","state":"success","description":"OK"}]}"""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/issues/42/comments") ->
-                            200 to """[{"id":10,"user":{"login":"octocat"},"body":"Comentário existente no PR","created_at":"2026-10-17T20:30:00Z"}]"""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/pulls/42/reviews") ->
-                            200 to """[{"id":20,"user":{"login":"octocat"},"state":"APPROVED","body":"Ótimo trabalho","submitted_at":"2026-10-17T20:35:00Z"}]"""
-                        requestLine.startsWith("GET /repos/playertwo1/controle-github-android/pulls/42") ->
-                            200 to """{
-                                "number": 42,
-                                "title": "Corrigir layout responsivo em telas compactas",
-                                "state": "open",
-                                "merged_at": null,
-                                "body": "Refatoração para lista única e suporte a teclado.",
-                                "user": {"login": "playertwo1"},
-                                "labels": [{"name": "ui"}],
-                                "head": {"ref": "responsive", "sha": "${"b".repeat(40)}", "repo": {"full_name": "playertwo1/controle-github-android"}},
-                                "base": {"ref": "main", "repo": {"full_name": "playertwo1/controle-github-android"}}
-                            }""".trimIndent()
-                        else -> 200 to "[]"
-                    }
+                            requests += requestLine
+                            val (status, body) =
+                                when {
+                                    requestLine.startsWith("GET /issues") -> {
+                                        200 to
+                                            """
+                                            [{
+                                                "number": 42,
+                                                "title": "Corrigir layout do quadro em paisagem",
+                                                "state": "open",
+                                                "html_url": "https://github.com/playertwo1/controle-github-android/issues/42",
+                                                "repository": {"full_name": "playertwo1/controle-github-android"},
+                                                "user": {"login": "reviewer-user"},
+                                                "labels": [{"name": "ui"}]
+                                            }]
+                                            """.trimIndent()
+                                    }
+
+                                    requestLine.startsWith("GET /search/issues") -> {
+                                        200 to searchBody
+                                    }
 
                                     requestLine.startsWith("GET /repos/playertwo1/controle-github-android/readme") -> {
                                         200 to """{"content":"IyBSRUFETUUK","encoding":"base64"}"""

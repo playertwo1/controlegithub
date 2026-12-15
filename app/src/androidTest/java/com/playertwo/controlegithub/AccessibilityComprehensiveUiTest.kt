@@ -84,12 +84,13 @@ class AccessibilityComprehensiveUiTest {
         Surface(modifier = Modifier.fillMaxWidth().testTag("dock_surface")) {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
-                val icons = listOf(
-                    Icons.Outlined.Home,
-                    AppIcons.Folder,
-                    Icons.Outlined.CheckCircle,
-                    Icons.Outlined.Notifications
-                )
+                val icons =
+                    listOf(
+                        Icons.Outlined.Home,
+                        AppIcons.Folder,
+                        Icons.Outlined.CheckCircle,
+                        Icons.Outlined.Notifications,
+                    )
                 labels.forEachIndexed { index, label ->
                     NavigationBarItem(
                         modifier = Modifier.testTag("dock_item_$index"),

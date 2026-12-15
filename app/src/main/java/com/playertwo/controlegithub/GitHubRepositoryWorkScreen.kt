@@ -443,13 +443,13 @@ internal fun GitHubRepositoryWorkScreen(
                                 appNavigator.push(
                                     AppRoute.IssueDetail(
                                         issue = issue,
-                                        isOffline = isOffline || issuesOfflineCache
-                                    )
+                                        isOffline = isOffline || issuesOfflineCache,
+                                    ),
                                 )
                             } else {
                                 selectedIssue = issue
                             }
-                        }
+                        },
                     )
                 }
                 if (issuesHasNext && issuesError == null) {
@@ -503,13 +503,13 @@ internal fun GitHubRepositoryWorkScreen(
                                 appNavigator.push(
                                     AppRoute.PullRequestDetail(
                                         pullRequest = pullRequest,
-                                        isOffline = isOffline || pullsOfflineCache
-                                    )
+                                        isOffline = isOffline || pullsOfflineCache,
+                                    ),
                                 )
                             } else {
                                 selectedPullRequest = pullRequest
                             }
-                        }
+                        },
                     )
                 }
                 if (pullsHasNext && pullsError == null) {

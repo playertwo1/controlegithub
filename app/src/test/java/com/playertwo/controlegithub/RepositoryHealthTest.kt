@@ -254,15 +254,10 @@ class RepositoryHealthTest {
 
         StubCommitsApi(
             mapOf(
-                "/repos/me/empty" to
-                    (200 to """{"id":1,"name":"empty","full_name":"me/empty","owner":{"login":"me"},"private":false,"size":0}"""),
+                "/repos/me/empty" to (200 to """{"id":1,"name":"empty","full_name":"me/empty","owner":{"login":"me"},"private":false,"size":0}"""),
                 "/repos/me/empty/commits?per_page=1" to (409 to """{"message":"Git Repository is empty."}"""),
                 "/repos/me/empty/readme" to (404 to """{"message":"Not Found"}"""),
-                "/repos/me/falsezero" to
-                    (
-                        200 to
-                            """{"id":2,"name":"falsezero","full_name":"me/falsezero","owner":{"login":"me"},"private":false,"size":0,"pushed_at":"2026-10-19T12:00:00Z"}"""
-                    ),
+                "/repos/me/falsezero" to (200 to """{"id":2,"name":"falsezero","full_name":"me/falsezero","owner":{"login":"me"},"private":false,"size":0,"pushed_at":"2026-10-19T12:00:00Z"}"""),
                 "/repos/me/falsezero/commits?per_page=1" to (200 to """[{"sha":"abc"}]"""),
                 "/repos/me/falsezero/readme" to (404 to """{"message":"Not Found"}"""),
             ),
@@ -286,12 +281,7 @@ class RepositoryHealthTest {
             assertFalse(falseZeroLoaded.detail.confirmedEmpty)
             assertEquals(
                 RepositoryHealthStatus.ACTIVE,
-                repositoryHealth(
-                    falseZeroLoaded.detail.pushedAt,
-                    falseZeroLoaded.detail.archived,
-                    now,
-                    falseZeroLoaded.detail.confirmedEmpty,
-                ).status,
+                repositoryHealth(falseZeroLoaded.detail.pushedAt, falseZeroLoaded.detail.archived, now, falseZeroLoaded.detail.confirmedEmpty).status,
             )
         }
     }

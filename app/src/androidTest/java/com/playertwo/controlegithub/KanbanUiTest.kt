@@ -296,7 +296,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -368,30 +368,42 @@ private class MockIssuesServer(
                         requests += request
                         while (reader.readLine()?.isNotEmpty() == true) Unit
 
-                val status = responseStatus
-                val body = if (status == 200) {
-                    when {
-                        request.contains("filter=created") && request.contains("state=all") ->
-                            "[$issueCreated,$issueClosed]"
-                        request.contains("filter=created") ->
-                            "[$issueCreated]"
-                        request.contains("state=all") ->
-                            "[$issueOne,$issueClosed]"
-                        request.contains("state=closed") ->
-                            "[$issueClosed]"
-                        else ->
-                            "[$issueOne]"
+                        val status = responseStatus
+                        val body =
+                            if (status == 200) {
+                                when {
+                                    request.contains("filter=created") && request.contains("state=all") -> {
+                                        "[$issueCreated,$issueClosed]"
+                                    }
+
+                                    request.contains("filter=created") -> {
+                                        "[$issueCreated]"
+                                    }
+
+                                    request.contains("state=all") -> {
+                                        "[$issueOne,$issueClosed]"
+                                    }
+
+                                    request.contains("state=closed") -> {
+                                        "[$issueClosed]"
+                                    }
+
+                                    else -> {
+                                        "[$issueOne]"
+                                    }
+                                }
+                            } else {
+                                "{}"
+                            }
+                        val reason = if (status == 200) "OK" else "Too Many Requests"
+                        val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n${retryHeader}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
                     }
-                } else {
-                    "{}"
-                }
-                val reason = if (status == 200) "OK" else "Too Many Requests"
-                val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
-                val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n${retryHeader}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                    write(bytes)
-                    flush()
                 }
             }
         }.apply {

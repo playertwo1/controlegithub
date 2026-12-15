@@ -36,6 +36,7 @@ internal fun GitHubSignIn(
     enabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current

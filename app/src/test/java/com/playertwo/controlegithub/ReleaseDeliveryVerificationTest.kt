@@ -73,10 +73,7 @@ class ReleaseDeliveryVerificationTest {
         val manualFile = File(projectRoot, "docs/MANUAL_DO_USUARIO.md")
         assertTrue("docs/MANUAL_DO_USUARIO.md deve existir", manualFile.exists())
         val manualText = manualFile.readText(Charsets.UTF_8)
-        assertTrue(
-            "Manual deve orientar sobre autenticação Device Flow",
-            manualText.contains("Device Flow") || manualText.contains("github.com/login/device"),
-        )
+        assertTrue("Manual deve orientar sobre autenticação Device Flow", manualText.contains("Device Flow") || manualText.contains("github.com/login/device"))
         assertTrue("Manual deve orientar sobre o Kanban local", manualText.contains("Kanban"))
         assertTrue("Manual deve orientar sobre o modo offline", manualText.contains("offline") || manualText.contains("Offline"))
         assertTrue("Manual deve orientar sobre logout seguro", manualText.contains("Sair") || manualText.contains("Logout"))
@@ -84,18 +81,9 @@ class ReleaseDeliveryVerificationTest {
         val operacaoFile = File(projectRoot, "docs/OPERACAO_E_SUPORTE.md")
         assertTrue("docs/OPERACAO_E_SUPORTE.md deve existir", operacaoFile.exists())
         val operacaoText = operacaoFile.readText(Charsets.UTF_8)
-        assertTrue(
-            "Guia de operação deve descrever revogação remota no portal do GitHub",
-            operacaoText.contains("settings/applications") || operacaoText.contains("Authorized OAuth Apps"),
-        )
-        assertTrue(
-            "Guia de operação deve conter procedimentos de suporte e issues",
-            operacaoText.contains("github.com/playertwo1/controlegithub/issues"),
-        )
-        assertTrue(
-            "Guia de operação deve conter orientações de compatibilidade e rollback",
-            operacaoText.contains("Rollback") || operacaoText.contains("rollback"),
-        )
+        assertTrue("Guia de operação deve descrever revogação remota no portal do GitHub", operacaoText.contains("settings/applications") || operacaoText.contains("Authorized OAuth Apps"))
+        assertTrue("Guia de operação deve conter procedimentos de suporte e issues", operacaoText.contains("github.com/playertwo1/controlegithub/issues"))
+        assertTrue("Guia de operação deve conter orientações de compatibilidade e rollback", operacaoText.contains("Rollback") || operacaoText.contains("rollback"))
     }
 
     @Test

@@ -46,9 +46,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,74 +55,85 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal sealed interface GitHubProfileLoadResult {
-    data class Loaded(val profile: GitHubAccountProfile) : GitHubProfileLoadResult
+    data class Loaded(
+        val profile: GitHubAccountProfile,
+    ) : GitHubProfileLoadResult
+
     data object Unauthorized : GitHubProfileLoadResult
-    data class Failed(val message: String, val retryAtEpochMillis: Long? = null) : GitHubProfileLoadResult
+
+    data class Failed(
+        val message: String,
+        val retryAtEpochMillis: Long? = null,
+    ) : GitHubProfileLoadResult
 }
 
 internal class GitHubProfileLoader(
     private val client: GitHubHttpClient,
     private val cacheStore: GitHubCacheStore? = null,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    suspend fun load(session: GitHubSession): GitHubProfileLoadResult = withContext(Dispatchers.IO) {
-        val cached = cacheStore?.get(session.user.login, USER_PROFILE_PATH)
-        try {
-            val response = client.get(USER_PROFILE_PATH, session.accessToken, ifNoneMatch = cached?.etag).await()
-            handleResponse(session, cached, response, allowUnconditionalRetry = true)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            GitHubProfileLoadResult.Failed(INVALID_PROFILE_MESSAGE)
+    suspend fun load(session: GitHubSession): GitHubProfileLoadResult =
+        withContext(Dispatchers.IO) {
+            val cached = cacheStore?.get(session.user.login, USER_PROFILE_PATH)
+            try {
+                val response = client.get(USER_PROFILE_PATH, session.accessToken, ifNoneMatch = cached?.etag).await()
+                handleResponse(session, cached, response, allowUnconditionalRetry = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                GitHubProfileLoadResult.Failed(INVALID_PROFILE_MESSAGE)
+            }
         }
-    }
 
     private suspend fun handleResponse(
         session: GitHubSession,
         cached: CachedResponse?,
         response: GitHubHttpResult,
-        allowUnconditionalRetry: Boolean
-    ): GitHubProfileLoadResult = when (response) {
-        is GitHubHttpResult.Success -> {
-            if (response.statusCode == 304) {
-                val cachedProfile = cached?.let { entry ->
-                    runCatching { GitHubAccountProfile.parse(entry.payload, session.user.login) }.getOrNull()
-                }
-                if (cached != null && cachedProfile != null) {
-                    val updatedEtag = response.headers.etag ?: cached.etag
-                    cacheStore?.updateTimestamp(
+        allowUnconditionalRetry: Boolean,
+    ): GitHubProfileLoadResult =
+        when (response) {
+            is GitHubHttpResult.Success -> {
+                if (response.statusCode == 304) {
+                    val cachedProfile =
+                        cached?.let { entry ->
+                            runCatching { GitHubAccountProfile.parse(entry.payload, session.user.login) }.getOrNull()
+                        }
+                    if (cached != null && cachedProfile != null) {
+                        val updatedEtag = response.headers.etag ?: cached.etag
+                        cacheStore?.updateTimestamp(
+                            accountLogin = session.user.login,
+                            resourceKey = USER_PROFILE_PATH,
+                            revalidatedAtMillis = nowMillis(),
+                            etag = updatedEtag,
+                        )
+                        GitHubProfileLoadResult.Loaded(cachedProfile)
+                    } else if (allowUnconditionalRetry) {
+                        val freshResponse = client.get(USER_PROFILE_PATH, session.accessToken, ifNoneMatch = null).await()
+                        handleResponse(session, cached, freshResponse, allowUnconditionalRetry = false)
+                    } else {
+                        GitHubProfileLoadResult.Failed(INVALID_PROFILE_MESSAGE)
+                    }
+                } else {
+                    val parsed = GitHubAccountProfile.parse(response.body, session.user.login)
+                    cacheStore?.put(
                         accountLogin = session.user.login,
                         resourceKey = USER_PROFILE_PATH,
-                        revalidatedAtMillis = nowMillis(),
-                        etag = updatedEtag
+                        payload = response.body,
+                        statusCode = response.statusCode,
+                        etag = response.headers.etag,
                     )
-                    GitHubProfileLoadResult.Loaded(cachedProfile)
-                } else if (allowUnconditionalRetry) {
-                    val freshResponse = client.get(USER_PROFILE_PATH, session.accessToken, ifNoneMatch = null).await()
-                    handleResponse(session, cached, freshResponse, allowUnconditionalRetry = false)
-                } else {
-                    GitHubProfileLoadResult.Failed(INVALID_PROFILE_MESSAGE)
+                    GitHubProfileLoadResult.Loaded(parsed)
                 }
-            } else {
-                val parsed = GitHubAccountProfile.parse(response.body, session.user.login)
-                cacheStore?.put(
-                    accountLogin = session.user.login,
-                    resourceKey = USER_PROFILE_PATH,
-                    payload = response.body,
-                    statusCode = response.statusCode,
-                    etag = response.headers.etag
-                )
-                GitHubProfileLoadResult.Loaded(parsed)
+            }
+
+            is GitHubHttpResult.Failure -> {
+                if (response.error == GitHubHttpError.UNAUTHORIZED) {
+                    GitHubProfileLoadResult.Unauthorized
+                } else {
+                    GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
+                }
             }
         }
-        is GitHubHttpResult.Failure -> {
-            if (response.error == GitHubHttpError.UNAUTHORIZED) {
-                GitHubProfileLoadResult.Unauthorized
-            } else {
-                GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
-            }
-        }
-    }
 
     internal companion object {
         const val USER_PROFILE_PATH = "/user"
@@ -136,7 +144,7 @@ internal class GitHubProfileLoader(
 internal class GitHubHomeState(
     initialLogin: String? = null,
     initialAccessToken: String? = null,
-    initialProfile: GitHubAccountProfile? = null
+    initialProfile: GitHubAccountProfile? = null,
 ) {
     var sessionLogin: String? by mutableStateOf(initialLogin)
     var sessionAccessToken: String? by mutableStateOf(initialAccessToken)
@@ -191,21 +199,17 @@ internal class GitHubHomeState(
         sessionExpiryReported = AtomicBoolean(false)
     }
 
-    fun shouldLoadProfile(): Boolean =
-        !profileLoaded || refreshVersion != handledProfileRefreshVersion
+    fun shouldLoadProfile(): Boolean = !profileLoaded || refreshVersion != handledProfileRefreshVersion
 
-    fun isForcedProfileRefresh(): Boolean =
-        refreshVersion != handledProfileRefreshVersion
+    fun isForcedProfileRefresh(): Boolean = refreshVersion != handledProfileRefreshVersion
 
-    fun shouldLoadSummary(): Boolean =
-        !summaryLoaded || isForcedSummaryRefresh()
+    fun shouldLoadSummary(): Boolean = !summaryLoaded || isForcedSummaryRefresh()
 
     fun isForcedSummaryRefresh(): Boolean =
         refreshVersion != handledSummaryRefreshVersion ||
             summaryRefreshVersion != handledSummaryRetryVersion
 
-    fun shouldLoadRecentRepositories(): Boolean =
-        !recentRepositoriesLoaded || refreshVersion != handledRecentRefreshVersion
+    fun shouldLoadRecentRepositories(): Boolean = !recentRepositoriesLoaded || refreshVersion != handledRecentRefreshVersion
 
     fun markSessionExpiredOnce(): Boolean {
         unauthorized = true
@@ -225,20 +229,22 @@ internal fun GitHubHomeScreen(
     onAppearance: () -> Unit,
     cacheStore: GitHubCacheStore? = null,
     providedSummary: DailySummary? = null,
-    homeState: GitHubHomeState = remember(session.user.login, session.accessToken) {
-        GitHubHomeState(
-            initialLogin = session.user.login,
-            initialAccessToken = session.accessToken,
-            initialProfile = session.initialProfile
-        )
-    }
+    homeState: GitHubHomeState =
+        remember(session.user.login, session.accessToken) {
+            GitHubHomeState(
+                initialLogin = session.user.login,
+                initialAccessToken = session.accessToken,
+                initialProfile = session.initialProfile,
+            )
+        },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val markdownNavigator = LocalGitHubMarkdownNavigator.current
-    val recentStore = LocalRecentRepositoriesStore.current ?: remember(context) {
-        DataStoreRecentRepositoriesStore(context)
-    }
+    val recentStore =
+        LocalRecentRepositoriesStore.current ?: remember(context) {
+            DataStoreRecentRepositoriesStore(context)
+        }
 
     LaunchedEffect(homeState, session.user.login, session.accessToken, session.initialProfile) {
         homeState.syncSession(session)
@@ -255,9 +261,10 @@ internal fun GitHubHomeScreen(
         homeState.syncSession(session)
         if (!homeState.shouldLoadRecentRepositories()) return@LaunchedEffect
         val targetRefresh = homeState.refreshVersion
-        homeState.recentRepositories = withContext(Dispatchers.IO) {
-            runCatching { recentStore.load(session.user.login) }.getOrDefault(emptyList())
-        }
+        homeState.recentRepositories =
+            withContext(Dispatchers.IO) {
+                runCatching { recentStore.load(session.user.login) }.getOrDefault(emptyList())
+            }
         homeState.recentRepositoriesLoaded = true
         homeState.handledRecentRefreshVersion = targetRefresh
     }
@@ -278,12 +285,14 @@ internal fun GitHubHomeScreen(
                     homeState.profileLoaded = true
                     homeState.handledProfileRefreshVersion = targetRefresh
                 }
+
                 GitHubProfileLoadResult.Unauthorized -> {
                     homeState.profile = null
                     homeState.profileLoaded = false
                     homeState.handledProfileRefreshVersion = targetRefresh
                     notifySessionExpiredOnce()
                 }
+
                 is GitHubProfileLoadResult.Failed -> {
                     homeState.profileError = result.message
                     homeState.profileRetryAt = result.retryAtEpochMillis
@@ -315,11 +324,12 @@ internal fun GitHubHomeScreen(
         val targetRefresh = homeState.refreshVersion
         val targetSummaryRetry = homeState.summaryRefreshVersion
         val forceRefresh = homeState.isForcedSummaryRefresh()
-        val loader = DailySummaryLoader(
-            client = client,
-            cacheStore = cacheStore,
-            recentRepositoriesStore = recentStore
-        )
+        val loader =
+            DailySummaryLoader(
+                client = client,
+                cacheStore = cacheStore,
+                recentRepositoriesStore = recentStore,
+            )
         val result = loader.load(session, forceRefresh = forceRefresh)
         if (result.unauthorized) {
             homeState.handledSummaryRefreshVersion = targetRefresh
@@ -408,12 +418,13 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
-                onRetry = if (homeState.profileError == null) {
-                    { homeState.summaryRefreshVersion++ }
-                } else {
-                    null
-                },
-                modifier = Modifier.fillMaxWidth()
+                onRetry =
+                    if (homeState.profileError == null) {
+                        { homeState.summaryRefreshVersion++ }
+                    } else {
+                        null
+                    },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
@@ -424,7 +435,7 @@ internal fun GitHubHomeScreen(
                 retryAtEpochMillis = homeState.profileRetryAt,
                 retryEnabled = !homeState.profileLoading,
                 retryButtonTag = "home_profile_retry_button",
-                onRetry = { homeState.refreshVersion++ }
+                onRetry = { homeState.refreshVersion++ },
             )
         }
 
@@ -453,8 +464,8 @@ internal fun GitHubHomeScreen(
                     appNavigator.push(
                         AppRoute.RepositoryDetail(
                             repository = entry.toGitHubRepository(),
-                            isOffline = session.isOffline
-                        )
+                            isOffline = session.isOffline,
+                        ),
                     )
                 } else {
                     markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))

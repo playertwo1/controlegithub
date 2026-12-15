@@ -43,7 +43,7 @@ internal data class CachePutEntry(
     val payload: String,
     val statusCode: Int = 200,
     val ttlMillis: Long = GitHubCacheStore.DEFAULT_TTL_MILLIS,
-    val etag: String? = null
+    val etag: String? = null,
 )
 
 internal interface GitHubCacheStore {
@@ -60,6 +60,7 @@ internal interface GitHubCacheStore {
         ttlMillis: Long = DEFAULT_TTL_MILLIS,
         etag: String? = null,
     ): Boolean
+
     fun putBatch(entries: List<CachePutEntry>): Int {
         var written = 0
         for (entry in entries) {
@@ -69,7 +70,7 @@ internal interface GitHubCacheStore {
                     payload = entry.payload,
                     statusCode = entry.statusCode,
                     ttlMillis = entry.ttlMillis,
-                    etag = entry.etag
+                    etag = entry.etag,
                 )
             ) {
                 written++
@@ -77,6 +78,7 @@ internal interface GitHubCacheStore {
         }
         return written
     }
+
     fun updateTimestamp(
         accountLogin: String,
         resourceKey: String,
@@ -217,31 +219,33 @@ internal class SQLiteGitHubCacheStore(
         payload: String,
         statusCode: Int,
         ttlMillis: Long,
-        etag: String?
-    ): Boolean = putBatch(
-        listOf(
-            CachePutEntry(
-                accountLogin = accountLogin,
-                resourceKey = resourceKey,
-                payload = payload,
-                statusCode = statusCode,
-                ttlMillis = ttlMillis,
-                etag = etag
-            )
-        )
-    ) > 0
+        etag: String?,
+    ): Boolean =
+        putBatch(
+            listOf(
+                CachePutEntry(
+                    accountLogin = accountLogin,
+                    resourceKey = resourceKey,
+                    payload = payload,
+                    statusCode = statusCode,
+                    ttlMillis = ttlMillis,
+                    etag = etag,
+                ),
+            ),
+        ) > 0
 
     override fun putBatch(entries: List<CachePutEntry>): Int {
         if (entries.isEmpty()) return 0
-        val cacheableEntries = entries.mapNotNull { entry ->
-            val cleanAccount = entry.accountLogin.trim().lowercase(Locale.ROOT)
-            val cleanKey = entry.resourceKey.trim()
-            if (!isCacheableResource(cleanKey, entry.payload)) {
-                null
-            } else {
-                entry.copy(accountLogin = cleanAccount, resourceKey = cleanKey)
+        val cacheableEntries =
+            entries.mapNotNull { entry ->
+                val cleanAccount = entry.accountLogin.trim().lowercase(Locale.ROOT)
+                val cleanKey = entry.resourceKey.trim()
+                if (!isCacheableResource(cleanKey, entry.payload)) {
+                    null
+                } else {
+                    entry.copy(accountLogin = cleanAccount, resourceKey = cleanKey)
+                }
             }
-        }
         if (cacheableEntries.isEmpty()) return 0
 
         val now = nowMillis()
@@ -252,15 +256,16 @@ internal class SQLiteGitHubCacheStore(
             var written = 0
             try {
                 for (entry in cacheableEntries) {
-                    val values = ContentValues().apply {
-                        put(COL_ACCOUNT, entry.accountLogin)
-                        put(COL_KEY, entry.resourceKey)
-                        put(COL_PAYLOAD, entry.payload)
-                        put(COL_STATUS, entry.statusCode)
-                        put(COL_CREATED, now)
-                        put(COL_EXPIRES, now + entry.ttlMillis)
-                        put(COL_ETAG, entry.etag)
-                    }
+                    val values =
+                        ContentValues().apply {
+                            put(COL_ACCOUNT, entry.accountLogin)
+                            put(COL_KEY, entry.resourceKey)
+                            put(COL_PAYLOAD, entry.payload)
+                            put(COL_STATUS, entry.statusCode)
+                            put(COL_CREATED, now)
+                            put(COL_EXPIRES, now + entry.ttlMillis)
+                            put(COL_ETAG, entry.etag)
+                        }
                     db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
                     affectedAccounts.add(entry.accountLogin)
                     written++

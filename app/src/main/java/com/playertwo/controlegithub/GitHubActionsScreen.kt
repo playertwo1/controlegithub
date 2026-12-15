@@ -64,7 +64,7 @@ internal fun GitHubActionsScreen(
     repository: GitHubRepository,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
@@ -246,8 +246,11 @@ private fun RunCard(
             Text("#${run.runNumber}")
             Text(workflowConclusionLabel(run.conclusion, run.status), color = MaterialTheme.colorScheme.primary)
         }
-        Text("${workflowRunStatusLabel(run.status)} · ${run.branch ?: "Branch indisponível"} · ${workflowEventLabel(run.event)}",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text(
+            "${workflowRunStatusLabel(run.status)} · ${run.branch ?: "Branch indisponível"} · ${workflowEventLabel(run.event)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+        )
         run.createdAt?.let { Text(formatActionsDate(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
     }
 }
@@ -439,7 +442,7 @@ private fun JobLogsContent(
             AccessibleStatusBanner(
                 text = "Os logs podem conter dados sensíveis. Evite compartilhá-los.",
                 isError = false,
-                leadingIcon = Icons.Outlined.Info
+                leadingIcon = Icons.Outlined.Info,
             )
         }
         when (val current = result) {
@@ -457,19 +460,13 @@ private fun JobLogsContent(
                     Text("Este job ainda não tem logs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            is GitHubActionJobLogsResult.Failed -> item {
-                GitHubErrorBanner(
-                    message = current.message,
-                    retryEnabled = true,
-                    onRetry = onRetry
-                )
-            }
-            is GitHubActionJobLogsResult.Loaded -> {
-                if (current.truncated) item {
-                    AccessibleStatusBanner(
-                        text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
-                        isError = false,
-                        leadingIcon = Icons.Outlined.Description
+
+            is GitHubActionJobLogsResult.Failed -> {
+                item {
+                    GitHubErrorBanner(
+                        message = current.message,
+                        retryEnabled = true,
+                        onRetry = onRetry,
                     )
                 }
             }
@@ -479,7 +476,8 @@ private fun JobLogsContent(
                     item {
                         AccessibleStatusBanner(
                             text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
-                            isError = true,
+                            isError = false,
+                            leadingIcon = Icons.Outlined.Description,
                         )
                     }
                 }
@@ -492,17 +490,19 @@ private fun JobLogsContent(
                     ) {
                         SelectionContainer {
                             Column(
-                                modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(12.dp)
+                                modifier =
+                                    Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(12.dp),
                             ) {
                                 chunks.forEach { chunk ->
                                     Text(
                                         text = chunk,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        softWrap = false
+                                        style =
+                                            MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                            ),
+                                        softWrap = false,
                                     )
                                 }
                             }

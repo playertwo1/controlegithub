@@ -49,9 +49,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun GitHubIssueDetailScreen(
@@ -83,6 +80,7 @@ internal fun GitHubIssueDetailScreen(
     var commentsError by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
     var commentsRetryAt by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
     val sessionExpiryReported = remember(issue.identity, session.accessToken) { AtomicBoolean(false) }
+
     fun reportSessionExpiredOnce() {
         if (sessionExpiryReported.compareAndSet(false, true)) {
             onSessionExpired(session)
@@ -116,16 +114,16 @@ internal fun GitHubIssueDetailScreen(
                 addAll(loaded.assignees)
             }
         }
-    }
-    val mentions = rememberMentionLogins(
-        client = client,
-        accessToken = session.accessToken,
-        accountLogin = session.user.login,
-        repository = issue.repository,
-        participants = mentionParticipants,
-        enabled = !isOffline,
-        onUnauthorized = ::reportSessionExpiredOnce
-    )
+    val mentions =
+        rememberMentionLogins(
+            client = client,
+            accessToken = session.accessToken,
+            accountLogin = session.user.login,
+            repository = issue.repository,
+            participants = mentionParticipants,
+            enabled = !isOffline,
+            onUnauthorized = ::reportSessionExpiredOnce,
+        )
 
     var stateChanging by remember { mutableStateOf(false) }
     var stateChangeError by remember { mutableStateOf<String?>(null) }
@@ -182,8 +180,9 @@ internal fun GitHubIssueDetailScreen(
         if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) loadComments()
     }
     LaunchedEffect(detail, commentsError) {
-        val expired = (detail as? GitHubIssueDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED ||
-            commentsError == GitHubHttpError.UNAUTHORIZED.userMessage
+        val expired =
+            (detail as? GitHubIssueDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED ||
+                commentsError == GitHubHttpError.UNAUTHORIZED.userMessage
         if (expired) reportSessionExpiredOnce()
     }
     DisposableEffect(pager) { onDispose { pager.cancel() } }
@@ -209,18 +208,33 @@ internal fun GitHubIssueDetailScreen(
         }
 
         when (val current = detail) {
-            null -> if (loadingDetail) LoadingIssueDetail()
-            GitHubIssueDetailResult.Removed -> AccessibleStatusBanner(
-                text = "Esta issue foi removida do GitHub.",
-                isError = true
-            )
-            GitHubIssueDetailResult.Unavailable -> Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is GitHubIssueDetailResult.Failed -> GitHubErrorBanner(
-                message = current.error.userMessage,
-                retryAtEpochMillis = current.retryAtEpochMillis,
-                retryEnabled = !loadingDetail,
-                onRetry = { refreshVersion++; detail = null }
-            )
+            null -> {
+                if (loadingDetail) LoadingIssueDetail()
+            }
+
+            GitHubIssueDetailResult.Removed -> {
+                AccessibleStatusBanner(
+                    text = "Esta issue foi removida do GitHub.",
+                    isError = true,
+                )
+            }
+
+            GitHubIssueDetailResult.Unavailable -> {
+                Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            is GitHubIssueDetailResult.Failed -> {
+                GitHubErrorBanner(
+                    message = current.error.userMessage,
+                    retryAtEpochMillis = current.retryAtEpochMillis,
+                    retryEnabled = !loadingDetail,
+                    onRetry = {
+                        refreshVersion++
+                        detail = null
+                    },
+                )
+            }
+
             is GitHubIssueDetailResult.Loaded -> {
                 if (editingIssue) {
                     Text(
@@ -475,11 +489,12 @@ internal fun GitHubIssueDetailScreen(
                                                             if (result.error == GitHubHttpError.UNAUTHORIZED) {
                                                                 reportSessionExpiredOnce()
                                                             }
-                                                            stateChangeError = if (result.statusCode == 403) {
-                                                                "Você não tem permissão para alterar o estado desta issue."
-                                                            } else {
-                                                                result.error.userMessage
-                                                            }
+                                                            stateChangeError =
+                                                                if (result.statusCode == 403) {
+                                                                    "Você não tem permissão para alterar o estado desta issue."
+                                                                } else {
+                                                                    result.error.userMessage
+                                                                }
                                                         }
 
                                                         MutateIssueStateResult.Offline -> {
@@ -554,7 +569,7 @@ internal fun GitHubIssueDetailScreen(
                         retryAtEpochMillis = commentsRetryAt,
                         retryEnabled = !loadingComments,
                         retryButtonTag = "issue-comments-retry",
-                        onRetry = { scope.launch { loadComments() } }
+                        onRetry = { scope.launch { loadComments() } },
                     )
                 }
                 if (hasMoreComments && commentsError == null) {

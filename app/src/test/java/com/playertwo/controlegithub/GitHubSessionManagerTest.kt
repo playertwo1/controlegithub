@@ -188,70 +188,80 @@ class GitHubSessionManagerTest {
         }
 
     @Test
-    fun restoresInitialProfileAndCachesUserResponseWithEtag() = runBlocking {
-        val store = FakeStore(SessionCredentials("access", "refresh", 200_000, 500_000))
-        val cache = RecordingCacheStore()
-        val body = """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":8,"owned_private_repos":3,"followers":42}"""
-        val manager = GitHubSessionManager(
-            store = store,
-            refreshToken = { OAuthTokenResult.Failure(BAD_REFRESH_TOKEN) },
-            loadUser = {
-                GitHubHttpResult.Success(
-                    statusCode = 200,
-                    body = body,
-                    headers = GitHubResponseHeaders(etag = "\"user-etag-1\"")
+    fun restoresInitialProfileAndCachesUserResponseWithEtag() =
+        runBlocking {
+            val store = FakeStore(SessionCredentials("access", "refresh", 200_000, 500_000))
+            val cache = RecordingCacheStore()
+            val body = """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":8,"owned_private_repos":3,"followers":42}"""
+            val manager =
+                GitHubSessionManager(
+                    store = store,
+                    refreshToken = { OAuthTokenResult.Failure(BAD_REFRESH_TOKEN) },
+                    loadUser = {
+                        GitHubHttpResult.Success(
+                            statusCode = 200,
+                            body = body,
+                            headers = GitHubResponseHeaders(etag = "\"user-etag-1\""),
+                        )
+                    },
+                    nowMillis = { 100_000 },
+                    parseUser = GitHubUser::parse,
+                    cacheStore = cache,
                 )
-            },
-            nowMillis = { 100_000 },
-            parseUser = GitHubUser::parse,
-            cacheStore = cache
-        )
 
-        val result = manager.restore()
+            val result = manager.restore()
 
-        assertTrue(result is SessionRestoreResult.Restored)
-        val session = (result as SessionRestoreResult.Restored).session
-        assertEquals("The Octocat", session.initialProfile?.displayName)
-        assertEquals(8L, session.initialProfile?.publicRepositories)
-        assertEquals(3L, session.initialProfile?.ownedPrivateRepositories)
-        assertEquals(42L, session.initialProfile?.followers)
+            assertTrue(result is SessionRestoreResult.Restored)
+            val session = (result as SessionRestoreResult.Restored).session
+            assertEquals("The Octocat", session.initialProfile?.displayName)
+            assertEquals(8L, session.initialProfile?.publicRepositories)
+            assertEquals(3L, session.initialProfile?.ownedPrivateRepositories)
+            assertEquals(42L, session.initialProfile?.followers)
 
-        val cached = cache.get("octocat", "/user")
-        assertEquals("\"user-etag-1\"", cached?.etag)
-        assertEquals(body, cached?.payload)
-    }
+            val cached = cache.get("octocat", "/user")
+            assertEquals("\"user-etag-1\"", cached?.etag)
+            assertEquals(body, cached?.payload)
+        }
 
     private class RecordingCacheStore : GitHubCacheStore {
         private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
-        override fun get(accountLogin: String, resourceKey: String): CachedResponse? =
-            entries[accountLogin.lowercase() to resourceKey]
+
+        override fun get(
+            accountLogin: String,
+            resourceKey: String,
+        ): CachedResponse? = entries[accountLogin.lowercase() to resourceKey]
+
         override fun put(
             accountLogin: String,
             resourceKey: String,
             payload: String,
             statusCode: Int,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean {
-            entries[accountLogin.lowercase() to resourceKey] = CachedResponse(
-                accountLogin = accountLogin.lowercase(),
-                resourceKey = resourceKey,
-                payload = payload,
-                statusCode = statusCode,
-                createdAtMillis = 100_000L,
-                expiresAtMillis = 100_000L + ttlMillis,
-                etag = etag
-            )
+            entries[accountLogin.lowercase() to resourceKey] =
+                CachedResponse(
+                    accountLogin = accountLogin.lowercase(),
+                    resourceKey = resourceKey,
+                    payload = payload,
+                    statusCode = statusCode,
+                    createdAtMillis = 100_000L,
+                    expiresAtMillis = 100_000L + ttlMillis,
+                    etag = etag,
+                )
             return true
         }
+
         override fun updateTimestamp(
             accountLogin: String,
             resourceKey: String,
             revalidatedAtMillis: Long,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean = false
+
         override fun clear(accountLogin: String): Boolean = true
+
         override fun clearAll(): Boolean = true
     }
 

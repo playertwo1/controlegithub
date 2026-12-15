@@ -59,7 +59,7 @@ internal fun GitHubCodeBrowserScreen(
     isOffline: Boolean = false,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }

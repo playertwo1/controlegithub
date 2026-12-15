@@ -85,13 +85,7 @@ internal class GitHubPaginator<T>(
                         when (freshResponse) {
                             is GitHubHttpResult.Success -> {
                                 if (cacheStore != null && accountLogin != null) {
-                                    cacheStore.put(
-                                        accountLogin,
-                                        path,
-                                        freshResponse.body,
-                                        freshResponse.statusCode,
-                                        etag = freshResponse.headers.etag,
-                                    )
+                                    cacheStore.put(accountLogin, path, freshResponse.body, freshResponse.statusCode, etag = freshResponse.headers.etag)
                                 }
                                 addPage(path, freshResponse)
                             }

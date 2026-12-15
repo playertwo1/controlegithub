@@ -65,7 +65,7 @@ internal fun GitHubRepositoryDetailScreen(
     initialReleasesOpen: Boolean = false,
     initialReleaseId: Long? = null,
     initialReleaseFallbackMessage: String? = null,
-    externalRefreshVersion: Int = 0
+    externalRefreshVersion: Int = 0,
 ) {
     val appNavigator = LocalAppNavigator.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -309,8 +309,8 @@ internal fun GitHubRepositoryDetailScreen(
                                 owner = repository.owner,
                                 name = repository.name,
                                 defaultBranch = branch,
-                                isOffline = isOffline
-                            )
+                                isOffline = isOffline,
+                            ),
                         )
                     } else {
                         codeBranch = branch
@@ -340,7 +340,7 @@ internal fun GitHubRepositoryDetailScreen(
         githubRepositoryBrowserUrl(webRepositoryName)?.let { url ->
             TextButton(
                 onClick = { openExternalUriSafely(context, url) },
-                modifier = Modifier.testTag("repository_browser_button")
+                modifier = Modifier.testTag("repository_browser_button"),
             ) {
                 Text("Abrir no navegador")
             }
@@ -517,7 +517,7 @@ internal fun GitHubRepositoryDetailScreen(
                                     actionsOpen = true
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
                         ) {
                             Text("GitHub Actions")
                         }
@@ -527,14 +527,14 @@ internal fun GitHubRepositoryDetailScreen(
                                     appNavigator.push(
                                         AppRoute.RepositoryCreateIssue(
                                             repositoryFullName = repository.fullName,
-                                            isOffline = isOffline
-                                        )
+                                            isOffline = isOffline,
+                                        ),
                                     )
                                 } else {
                                     createIssueOpen = true
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
                         ) {
                             Text("Nova issue")
                         }
@@ -549,14 +549,14 @@ internal fun GitHubRepositoryDetailScreen(
                                     appNavigator.push(
                                         AppRoute.RepositoryWork(
                                             repository = repository,
-                                            isOffline = isOffline
-                                        )
+                                            isOffline = isOffline,
+                                        ),
                                     )
                                 } else {
                                     workOpen = true
                                 }
                             },
-                            modifier = Modifier.weight(1f).testTag("repository_work_button")
+                            modifier = Modifier.weight(1f).testTag("repository_work_button"),
                         ) {
                             Text("Issues e PRs")
                         }
@@ -568,7 +568,7 @@ internal fun GitHubRepositoryDetailScreen(
                                     releasesOpen = true
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
                         ) {
                             Text("Releases e APKs")
                         }
