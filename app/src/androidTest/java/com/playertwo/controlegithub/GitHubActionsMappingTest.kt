@@ -59,8 +59,10 @@ class GitHubActionsMappingTest {
         assertEquals("Conclusão não informada", workflowConclusionLabel(null, "completed"))
         assertEquals("Aguardando conclusão", workflowConclusionLabel(null, "in_progress"))
         assertEquals("Sucesso", workflowConclusionLabel("success"))
-        assertEquals("Conclusão desconhecida: future", workflowConclusionLabel("future"))
-        assertEquals("Estado desconhecido: future_state", workflowRunStatusLabel(run.status))
+        assertEquals("Conclusão desconhecida", workflowConclusionLabel("future"))
+        assertEquals("Estado desconhecido", workflowRunStatusLabel(run.status))
+        assertEquals("Push", workflowEventLabel(run.event))
+        assertEquals("Outro evento", workflowEventLabel("future_event"))
         assertEquals(null, run.createdAt)
     }
 
