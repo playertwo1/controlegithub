@@ -73,12 +73,19 @@ internal fun GitHubIssueDetailScreen(
         }
     var detail by remember(issue.identity, session.accessToken) { mutableStateOf<GitHubIssueDetailResult?>(null) }
     var loadingDetail by remember(issue.identity, session.accessToken) { mutableStateOf(false) }
-    var comments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubIssueComment>()) }
-    var commentsLoaded by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var commentsError by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var commentsRetryAt by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val commentsState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = Triple(issue.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubIssueCommentPager::cancel,
+        )
+    val comments = commentsState.items
+    val commentsLoaded = commentsState.loaded
+    val hasMoreComments = commentsState.hasNext
+    val loadingComments = commentsState.loading
+    val commentsError = commentsState.errorMessage
+    val commentsRetryAt = commentsState.retryAt
     val sessionExpiryReported = remember(issue.identity, session.accessToken) { AtomicBoolean(false) }
 
     fun reportSessionExpiredOnce() {
@@ -129,35 +136,6 @@ internal fun GitHubIssueDetailScreen(
     var stateChangeError by remember { mutableStateOf<String?>(null) }
     var pendingStateChange by rememberSaveable(issue.identity) { mutableStateOf<GitHubIssueState?>(null) }
 
-    suspend fun loadComments() {
-        if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
-        loadingComments = true
-        commentsError = null
-        commentsRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    comments = result.items
-                    hasMoreComments = result.hasNext
-                    commentsLoaded = true
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    comments = result.items
-                    commentsRetryAt = result.retryAtEpochMillis
-                    commentsError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPageResult.Failed -> {
-                    comments = result.items
-                    commentsError = result.message
-                }
-            }
-        } finally {
-            loadingComments = false
-        }
-    }
-
     val handleBack: () -> Unit = {
         if (!commentSubmitting && !editSubmitting && !stateChanging) {
             if (editingIssue) {
@@ -177,7 +155,7 @@ internal fun GitHubIssueDetailScreen(
         loadingDetail = false
     }
     LaunchedEffect(detail, pager, refreshVersion) {
-        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) loadComments()
+        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) commentsState.loadNext()
     }
     LaunchedEffect(detail, commentsError) {
         val expired =
@@ -185,7 +163,6 @@ internal fun GitHubIssueDetailScreen(
                 commentsError == GitHubHttpError.UNAUTHORIZED.userMessage
         if (expired) reportSessionExpiredOnce()
     }
-    DisposableEffect(pager) { onDispose { pager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
     ResponsiveScreenColumn(
@@ -569,12 +546,12 @@ internal fun GitHubIssueDetailScreen(
                         retryAtEpochMillis = commentsRetryAt,
                         retryEnabled = !loadingComments,
                         retryButtonTag = "issue-comments-retry",
-                        onRetry = { scope.launch { loadComments() } },
+                        onRetry = { scope.launch { commentsState.loadNext() } },
                     )
                 }
                 if (hasMoreComments && commentsError == null) {
                     TextButton(
-                        onClick = { scope.launch { loadComments() } },
+                        onClick = { scope.launch { commentsState.loadNext() } },
                         enabled = !loadingComments,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -645,7 +622,7 @@ internal fun GitHubIssueDetailScreen(
                                     when (result) {
                                         is CreateIssueCommentResult.Success -> {
                                             drafts?.delete(commentDraftKey)
-                                            comments = comments + result.comment
+                                            commentsState.updateItems { it + result.comment }
                                             newCommentText = ""
                                             commentSubmitting = false
                                         }
