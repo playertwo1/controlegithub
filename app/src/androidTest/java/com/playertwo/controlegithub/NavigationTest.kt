@@ -243,9 +243,138 @@ class AuthenticatedNavigationTest {
             compose.onNodeWithText("Seu centro de comando").assertIsDisplayed()
         }
     }
+
+    @Test fun openingRepositoryAndCreateIssueHidesBottomBarAndBackPopsStack() {
+        NavigationFixtureApi(includeSampleRepository = true).use { api ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
+            val session =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("fixture-token"),
+                )
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        favoriteCleanupError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onThemeModeChange = {},
+                    )
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Repos")).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("controlegithub").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
+            compose.onNode(tabMatcher("Início")).assertDoesNotExist()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Nova issue").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Nova issue").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("create_issue_title_input").assertIsDisplayed()
+            compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
+
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithText("fixture-user/controlegithub").assertIsDisplayed()
+            compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
+
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Repos")).assertIsSelected()
+            compose.onNode(tabMatcher("Início")).assertIsDisplayed()
+        }
+    }
+
+    @Test fun switchingAccountClearsHoistedRouteStack() {
+        NavigationFixtureApi(includeSampleRepository = true).use { api ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
+            val firstSession =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("fixture-token-1"),
+                )
+            val secondSession =
+                GitHubSession(
+                    GitHubUser("second-user", "https://github.com/second-user"),
+                    SessionCredentials("fixture-token-2"),
+                )
+            val sessionState = mutableStateOf<GitHubSession?>(firstSession)
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        session = sessionState.value,
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        favoriteCleanupError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { connected ->
+                            sessionState.value = connected
+                            true
+                        },
+                        onSessionExpired = { sessionState.value = null },
+                        onLogout = { sessionState.value = null },
+                        onThemeModeChange = {},
+                    )
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Repos")).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("controlegithub").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
+
+            compose.runOnIdle { sessionState.value = secondSession }
+            compose.waitForIdle()
+            compose.onNode(tabMatcher("Repos")).assertIsDisplayed()
+            compose.onNodeWithText("fixture-user/controlegithub").assertDoesNotExist()
+        }
+    }
 }
 
-private class NavigationFixtureApi : AutoCloseable {
+private class NavigationFixtureApi(
+    private val includeSampleRepository: Boolean = false,
+) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
     private val worker =
@@ -257,10 +386,26 @@ private class NavigationFixtureApi : AutoCloseable {
                         val line = reader.readLine().orEmpty()
                         while (reader.readLine()?.isNotEmpty() == true) Unit
                         val body =
-                            if (line.startsWith("GET /user ")) {
-                                """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":0,"owned_private_repos":0,"followers":0}"""
-                            } else {
-                                "[]"
+                            when {
+                                line.startsWith("GET /user ") -> {
+                                    """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":1,"owned_private_repos":0,"followers":0}"""
+                                }
+
+                                includeSampleRepository && line.startsWith("GET /user/repos") -> {
+                                    """[{"id":101,"name":"controlegithub","full_name":"fixture-user/controlegithub","owner":{"login":"fixture-user"},"private":false,"description":"App Android","language":"Kotlin","stargazers_count":5,"open_issues_count":1,"archived":false,"size":128}]"""
+                                }
+
+                                includeSampleRepository && line.startsWith("GET /repos/fixture-user/controlegithub ") -> {
+                                    """{"id":101,"name":"controlegithub","full_name":"fixture-user/controlegithub","owner":{"login":"fixture-user"},"private":false,"description":"App Android","language":"Kotlin","stargazers_count":5,"forks_count":1,"open_issues_count":1,"default_branch":"main","archived":false,"size":128,"html_url":"https://github.com/fixture-user/controlegithub"}"""
+                                }
+
+                                includeSampleRepository && line.startsWith("GET /repos/fixture-user/controlegithub/readme") -> {
+                                    """{"content":"IyBDb250cm9sZUdpdEh1Yg==","encoding":"base64"}"""
+                                }
+
+                                else -> {
+                                    "[]"
+                                }
                             }
                         val bytes = body.toByteArray(StandardCharsets.UTF_8)
                         socket.getOutputStream().apply {

@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,6 +11,18 @@ class RootNavigationStateTest {
         GitHubSession(
             GitHubUser("playertwo1", "https://github.com/playertwo1"),
             SessionCredentials("fixture-token"),
+        )
+
+    private val sampleRepo =
+        GitHubRepository(
+            id = 1L,
+            name = "controlegithub",
+            fullName = "playertwo1/controlegithub",
+            owner = "playertwo1",
+            isPrivate = false,
+            description = "Client",
+            language = "Kotlin",
+            stars = 5,
         )
 
     @Test
@@ -53,7 +66,7 @@ class RootNavigationStateTest {
     }
 
     @Test
-    fun rootBackDisablesHandlerForSignedInUserOnHomeWithoutOverlaysOrMarkdownStack() {
+    fun rootBackDisablesHandlerForSignedInUserOnHomeWithoutOverlaysOrRouteStack() {
         assertEquals(
             RootBackAction.NONE,
             resolveRootBackAction(
@@ -61,14 +74,14 @@ class RootNavigationStateTest {
                 appearanceOpen = false,
                 hasDemoSelection = false,
                 page = 0,
-                hasMarkdownRoutes = false,
+                hasRoutes = false,
                 hasActiveSession = true,
             ),
         )
     }
 
     @Test
-    fun rootBackReturnsToHomeTabFromSecondaryTabsWhenMarkdownStackIsEmpty() {
+    fun rootBackReturnsToHomeTabFromSecondaryTabsWhenRouteStackIsEmpty() {
         listOf(1, 2, 3).forEach { tab ->
             assertEquals(
                 RootBackAction.RETURN_TO_HOME_TAB,
@@ -77,7 +90,7 @@ class RootNavigationStateTest {
                     appearanceOpen = false,
                     hasDemoSelection = false,
                     page = tab,
-                    hasMarkdownRoutes = false,
+                    hasRoutes = false,
                     hasActiveSession = true,
                 ),
             )
@@ -88,7 +101,7 @@ class RootNavigationStateTest {
                     appearanceOpen = false,
                     hasDemoSelection = false,
                     page = tab,
-                    hasMarkdownRoutes = false,
+                    hasRoutes = false,
                     hasActiveSession = false,
                 ),
             )
@@ -104,14 +117,14 @@ class RootNavigationStateTest {
                 appearanceOpen = false,
                 hasDemoSelection = false,
                 page = 0,
-                hasMarkdownRoutes = false,
+                hasRoutes = false,
                 hasActiveSession = false,
             ),
         )
     }
 
     @Test
-    fun rootBackPrioritizesAppearanceThenMarkdownStackThenDemoSelection() {
+    fun rootBackPrioritizesAppearanceThenRouteStackThenDemoSelection() {
         assertEquals(
             RootBackAction.CLOSE_APPEARANCE,
             resolveRootBackAction(
@@ -119,7 +132,7 @@ class RootNavigationStateTest {
                 appearanceOpen = true,
                 hasDemoSelection = true,
                 page = 2,
-                hasMarkdownRoutes = true,
+                hasRoutes = true,
                 hasActiveSession = true,
             ),
         )
@@ -130,7 +143,7 @@ class RootNavigationStateTest {
                 appearanceOpen = false,
                 hasDemoSelection = false,
                 page = 2,
-                hasMarkdownRoutes = true,
+                hasRoutes = true,
                 hasActiveSession = true,
             ),
         )
@@ -141,7 +154,7 @@ class RootNavigationStateTest {
                 appearanceOpen = false,
                 hasDemoSelection = true,
                 page = 0,
-                hasMarkdownRoutes = false,
+                hasRoutes = false,
                 hasActiveSession = false,
             ),
         )
@@ -152,8 +165,133 @@ class RootNavigationStateTest {
                 appearanceOpen = false,
                 hasDemoSelection = false,
                 page = 0,
-                hasMarkdownRoutes = false,
+                hasRoutes = false,
                 hasActiveSession = false,
+            ),
+        )
+    }
+
+    @Test
+    fun floatingBottomBarHidesWhenRouteStackNonEmptyOrOverlayActive() {
+        assertTrue(
+            shouldShowFloatingBottomBar(
+                started = true,
+                appearanceOpen = false,
+                hasRoutes = false,
+                keyboardOpen = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingBottomBar(
+                started = true,
+                appearanceOpen = false,
+                hasRoutes = true,
+                keyboardOpen = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingBottomBar(
+                started = true,
+                appearanceOpen = true,
+                hasRoutes = false,
+                keyboardOpen = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingBottomBar(
+                started = false,
+                appearanceOpen = false,
+                hasRoutes = false,
+                keyboardOpen = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingBottomBar(
+                started = true,
+                appearanceOpen = false,
+                hasRoutes = false,
+                keyboardOpen = true,
+            ),
+        )
+    }
+
+    @Test
+    fun routeStackPushPopAndReplaceTopBehaveDeterministically() {
+        val repoRoute = AppRoute.RepositoryDetail(sampleRepo)
+        val workRoute = AppRoute.RepositoryWork(sampleRepo)
+        val createIssueRoute = AppRoute.RepositoryCreateIssue(sampleRepo.fullName)
+
+        val pushed = pushAppRoute(pushAppRoute(emptyList(), repoRoute), workRoute)
+        assertEquals(listOf(repoRoute, workRoute), pushed)
+
+        val replaced = replaceTopAppRoute(pushed, createIssueRoute)
+        assertEquals(listOf(repoRoute, createIssueRoute), replaced)
+
+        val popped = popAppRoute(replaced)
+        assertEquals(listOf(repoRoute), popped)
+        assertEquals(emptyList<AppRoute>(), popAppRoute(popped))
+        assertEquals(emptyList<AppRoute>(), popAppRoute(emptyList()))
+    }
+
+    @Test
+    fun appendMarkdownAppRouteEnforcesDepthLimitAndReusesExistingDestination() {
+        var stack = emptyList<AppRoute>()
+        repeat(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH) { index ->
+            val updated =
+                appendMarkdownAppRoute(
+                    stack,
+                    GitHubMarkdownDestination.Repository("owner", "repo-$index"),
+                )
+            assertTrue("Expected append to succeed at depth $index", updated != null)
+            stack = updated!!
+        }
+        assertEquals(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH, stack.size)
+        assertNull(
+            appendMarkdownAppRoute(
+                stack,
+                GitHubMarkdownDestination.Repository("owner", "overflow"),
+            ),
+        )
+        val reused =
+            appendMarkdownAppRoute(
+                stack,
+                GitHubMarkdownDestination.Repository("owner", "repo-2"),
+            )
+        assertEquals(3, reused?.size)
+    }
+
+    @Test
+    fun sessionChangeClearsRoutesOnLoginChangeTokenChangeOrLogout() {
+        assertFalse(
+            shouldClearRoutesOnSessionChange(
+                previousLogin = "alice",
+                previousToken = "token-1",
+                currentLogin = "alice",
+                currentToken = "token-1",
+            ),
+        )
+        assertTrue(
+            shouldClearRoutesOnSessionChange(
+                previousLogin = "alice",
+                previousToken = "token-1",
+                currentLogin = "bob",
+                currentToken = "token-1",
+            ),
+        )
+        assertTrue(
+            shouldClearRoutesOnSessionChange(
+                previousLogin = "alice",
+                previousToken = "token-1",
+                currentLogin = "alice",
+                currentToken = "token-2",
+            ),
+        )
+        assertTrue(
+            shouldClearRoutesOnSessionChange(
+                previousLogin = "alice",
+                previousToken = "token-1",
+                currentLogin = null,
+                currentToken = null,
             ),
         )
     }

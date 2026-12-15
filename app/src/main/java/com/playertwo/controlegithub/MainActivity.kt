@@ -346,14 +346,16 @@ internal fun ControleApp(
     var workAreaPullRequests by rememberSaveable { mutableStateOf(false) }
     var workAreaKanban by rememberSaveable { mutableStateOf(false) }
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var markdownRouteStack by rememberSaveable(stateSaver = MarkdownRouteStackSaver) {
-        mutableStateOf(emptyList<GitHubMarkdownDestination>())
+    var routeStack by rememberSaveable(stateSaver = AppRouteStackSaver) {
+        mutableStateOf(emptyList<AppRoute>())
     }
     var markdownRouteDepthExceeded by remember { mutableStateOf(false) }
+    var repositoryRefreshVersion by remember { mutableIntStateOf(0) }
+    var readNotificationIds by remember(session?.user?.login) { mutableStateOf(emptySet<String>()) }
     var logoutConfirm by rememberSaveable { mutableStateOf(false) }
     var repositorySessionExpired by remember { mutableStateOf(false) }
-    var markdownRouteSessionLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
-    var markdownRouteSessionToken by remember { mutableStateOf(session?.accessToken) }
+    var routeSessionLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
+    var routeSessionToken by remember { mutableStateOf(session?.accessToken) }
     LaunchedEffect(initialShortcutPage, alertIntent, session, sessionRestoring) {
         val requestedPage = if (alertIntent != null) 3 else initialShortcutPage
         if (requestedPage != null && session != null && !sessionRestoring) {
@@ -363,7 +365,7 @@ internal fun ControleApp(
             workAreaKanban = false
             selectedName = null
             appearanceOpen = false
-            markdownRouteStack = emptyList()
+            routeStack = emptyList()
             markdownRouteDepthExceeded = false
             onShortcutConsumed()
         }
@@ -379,6 +381,8 @@ internal fun ControleApp(
             selectedName = null
             workAreaPullRequests = false
             workAreaKanban = false
+            routeStack = emptyList()
+            markdownRouteDepthExceeded = false
             hadActiveSession = false
         }
     }
@@ -386,15 +390,13 @@ internal fun ControleApp(
         if (sessionRestoring) return@LaunchedEffect
         val currentLogin = session?.user?.login
         val currentToken = session?.accessToken
-        val loginChanged = markdownRouteSessionLogin != currentLogin
-        val tokenChanged = markdownRouteSessionToken != null && markdownRouteSessionToken != currentToken
-        if (loginChanged || tokenChanged) {
-            markdownRouteStack = emptyList()
+        if (shouldClearRoutesOnSessionChange(routeSessionLogin, routeSessionToken, currentLogin, currentToken)) {
+            routeStack = emptyList()
             markdownRouteDepthExceeded = false
             appearanceOpen = false
         }
-        markdownRouteSessionLogin = currentLogin
-        markdownRouteSessionToken = currentToken
+        routeSessionLogin = currentLogin
+        routeSessionToken = currentToken
     }
     val connectAndPersist: suspend (GitHubSession) -> Boolean = { connected ->
         val saved = onConnected(connected)
@@ -404,6 +406,25 @@ internal fun ControleApp(
         }
         saved
     }
+    val appNavigator =
+        remember {
+            object : AppNavigator {
+                override fun push(route: AppRoute) {
+                    routeStack = pushAppRoute(routeStack, route)
+                    markdownRouteDepthExceeded = false
+                }
+
+                override fun pop() {
+                    routeStack = popAppRoute(routeStack)
+                    markdownRouteDepthExceeded = false
+                }
+
+                override fun replaceTop(route: AppRoute) {
+                    routeStack = replaceTopAppRoute(routeStack, route)
+                    markdownRouteDepthExceeded = false
+                }
+            }
+        }
     val selected = DemoData.repositories.firstOrNull { it.name == selectedName }
     val keyboardOpen = WindowInsets.isImeVisible
     val rootBackAction =
@@ -412,7 +433,7 @@ internal fun ControleApp(
             appearanceOpen = appearanceOpen,
             hasDemoSelection = selected != null,
             page = page,
-            hasMarkdownRoutes = markdownRouteStack.isNotEmpty(),
+            hasRoutes = routeStack.isNotEmpty(),
             hasActiveSession = session != null,
         )
     BackHandler(enabled = rootBackAction != RootBackAction.NONE) {
@@ -440,12 +461,8 @@ internal fun ControleApp(
             }
         }
     }
-    BackHandler(enabled = markdownRouteStack.isNotEmpty() && !appearanceOpen) {
-        markdownRouteStack = markdownRouteStack.dropLast(1)
-        markdownRouteDepthExceeded = false
-    }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
-        if (started && !appearanceOpen && markdownRouteStack.isEmpty() && !keyboardOpen) {
+        if (shouldShowFloatingBottomBar(started = started, appearanceOpen = appearanceOpen, hasRoutes = routeStack.isNotEmpty(), keyboardOpen = keyboardOpen)) {
             Box(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
@@ -458,7 +475,7 @@ internal fun ControleApp(
                 ) {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
                         val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
-                        val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
+                        val icons = listOf(Icons.Outlined.Home, AppIcons.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
                         labels.forEachIndexed { index, label ->
                             NavigationBarItem(
                                 selected = page == index,
@@ -479,13 +496,20 @@ internal fun ControleApp(
     }) { padding ->
         CompositionLocalProvider(
             LocalRecentRepositoriesStore provides activeRecentRepositoriesStore,
+            LocalAppNavigator provides appNavigator,
             LocalGitHubMarkdownNavigator provides { destination ->
-                if (session != null) {
-                    val updatedStack = appendMarkdownRoute(markdownRouteStack, destination)
+                val currentSession = session
+                if (currentSession != null) {
+                    val updatedStack =
+                        appendMarkdownAppRoute(
+                            stack = routeStack,
+                            destination = destination,
+                            isOffline = currentSession.isOffline,
+                        )
                     if (updatedStack == null) {
                         markdownRouteDepthExceeded = true
                     } else {
-                        markdownRouteStack = updatedStack
+                        routeStack = updatedStack
                         markdownRouteDepthExceeded = false
                     }
                 }
@@ -495,10 +519,10 @@ internal fun ControleApp(
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.fillMaxSize().then(
-                            if (markdownRouteStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier,
+                            if (routeStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier,
                         ),
                     ) {
-                        if (appearanceOpen && markdownRouteStack.isEmpty()) {
+                        if (appearanceOpen && routeStack.isEmpty()) {
                             AppearanceScreen(
                                 Modifier.padding(padding),
                                 themeMode,
@@ -602,6 +626,7 @@ internal fun ControleApp(
                                 onAppearance = { appearanceOpen = true },
                                 alertIntent = alertIntent,
                                 onAlertConsumed = onAlertConsumed,
+                                externalReadNotificationIds = readNotificationIds,
                             )
                         } else {
                             LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -704,9 +729,9 @@ internal fun ControleApp(
                     val activeSession = session
                     if (activeSession != null) {
                         Box(Modifier.padding(padding).fillMaxSize()) {
-                            markdownRouteStack.forEachIndexed { routeIndex, destination ->
-                                val isActive = routeIndex == markdownRouteStack.lastIndex && !appearanceOpen
-                                key(routeIndex, destination) {
+                            routeStack.forEachIndexed { routeIndex, route ->
+                                val isActive = routeIndex == routeStack.lastIndex && !appearanceOpen
+                                key(routeIndex, route) {
                                     Surface(
                                         modifier =
                                             Modifier
@@ -715,81 +740,151 @@ internal fun ControleApp(
                                                 .then(if (isActive) Modifier else Modifier.clearAndSetSemantics { }),
                                         color = MaterialTheme.colorScheme.background,
                                     ) {
-                                        val onBackFromLinkedDestination = {
-                                            markdownRouteStack = markdownRouteStack.dropLast(1)
-                                            markdownRouteDepthExceeded = false
-                                        }
-                                        when (destination) {
-                                            is GitHubMarkdownDestination.Repository -> {
-                                                val owner = destination.owner
-                                                val name = destination.repository
+                                        val popRoute = { appNavigator.pop() }
+                                        when (route) {
+                                            is AppRoute.RepositoryDetail -> {
                                                 GitHubRepositoryDetailScreen(
                                                     modifier = Modifier,
                                                     client = apiClient,
                                                     session = activeSession,
-                                                    repository =
-                                                        GitHubRepository(
-                                                            UNRESOLVED_GITHUB_REPOSITORY_ID,
-                                                            name,
-                                                            "$owner/$name",
-                                                            owner,
-                                                            false,
-                                                            null,
-                                                            null,
-                                                            0,
-                                                        ),
-                                                    onBack = onBackFromLinkedDestination,
+                                                    repository = route.repository,
+                                                    onBack = popRoute,
+                                                    backContentDescription = route.backContentDescription,
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
-                                                    isOffline = activeSession.isOffline,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
                                                     cacheStore = cacheStore,
+                                                    isActive = isActive,
+                                                    externalRefreshVersion = repositoryRefreshVersion,
+                                                )
+                                            }
+
+                                            is AppRoute.RepositoryActions -> {
+                                                GitHubActionsScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    repository = route.repository,
+                                                    onBack = popRoute,
+                                                    onSessionExpired = { onSessionExpired(activeSession) },
                                                     isActive = isActive,
                                                 )
                                             }
 
-                                            is GitHubMarkdownDestination.Issue -> {
+                                            is AppRoute.RepositoryCreateIssue -> {
+                                                GitHubCreateIssueScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    repositoryFullName = route.repositoryFullName,
+                                                    accountLogin = activeSession.user.login,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
+                                                    onIssueCreated = {
+                                                        repositoryRefreshVersion++
+                                                        appNavigator.pop()
+                                                    },
+                                                    onCancel = popRoute,
+                                                    onSessionExpired = { onSessionExpired(activeSession) },
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is AppRoute.RepositoryWork -> {
+                                                GitHubRepositoryWorkScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    repository = route.repository,
+                                                    cacheStore = cacheStore,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
+                                                    onBack = popRoute,
+                                                    onCreateIssue = {
+                                                        appNavigator.replaceTop(
+                                                            AppRoute.RepositoryCreateIssue(
+                                                                repositoryFullName = route.repository.fullName,
+                                                                isOffline = route.isOffline || activeSession.isOffline,
+                                                            ),
+                                                        )
+                                                    },
+                                                    onSessionExpired = onSessionExpired,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is AppRoute.RepositoryCodeBrowser -> {
+                                                GitHubCodeBrowserScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    owner = route.owner,
+                                                    name = route.name,
+                                                    defaultBranch = route.defaultBranch,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
+                                                    onBack = popRoute,
+                                                    onSessionExpired = { onSessionExpired(activeSession) },
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is AppRoute.RepositoryReleases -> {
+                                                GitHubReleasesScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    repository = route.repository,
+                                                    cacheStore = cacheStore,
+                                                    accountLogin = activeSession.user.login,
+                                                    initialReleaseId = route.initialReleaseId,
+                                                    initialReleaseFallbackMessage = route.initialReleaseFallbackMessage,
+                                                    onBack = popRoute,
+                                                    onSessionExpired = { onSessionExpired(activeSession) },
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is AppRoute.IssueDetail -> {
                                                 GitHubIssueDetailScreen(
                                                     modifier = Modifier,
                                                     client = apiClient,
                                                     session = activeSession,
-                                                    issue =
-                                                        GitHubIssue(
-                                                            destination.number,
-                                                            "Issue do GitHub",
-                                                            GitHubIssueState.OPEN,
-                                                            "${destination.owner}/${destination.repository}",
-                                                            null,
-                                                            emptyList(),
-                                                            emptyList(),
-                                                            null,
-                                                        ),
-                                                    onBack = onBackFromLinkedDestination,
+                                                    issue = route.issue,
+                                                    onBack = popRoute,
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
-                                                    isOffline = activeSession.isOffline,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
                                                     isActive = isActive,
                                                 )
                                             }
 
-                                            is GitHubMarkdownDestination.PullRequest -> {
+                                            is AppRoute.PullRequestDetail -> {
                                                 GitHubPullRequestDetailScreen(
                                                     modifier = Modifier,
                                                     client = apiClient,
                                                     session = activeSession,
-                                                    pullRequest =
-                                                        GitHubPullRequest(
-                                                            destination.number,
-                                                            "Pull request do GitHub",
-                                                            GitHubPullRequestState.OPEN,
-                                                            "${destination.owner}/${destination.repository}",
-                                                            null,
-                                                            emptyList(),
-                                                            null,
-                                                        ),
-                                                    onBack = onBackFromLinkedDestination,
+                                                    pullRequest = route.pullRequest,
+                                                    onBack = popRoute,
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
-                                                    isOffline = activeSession.isOffline,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
+                                                    isActive = isActive,
+                                                )
+                                            }
+
+                                            is AppRoute.NotificationDetail -> {
+                                                GitHubNotificationDetailRoute(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    notification = route.notification,
+                                                    isOffline = route.isOffline || activeSession.isOffline,
+                                                    onBack = popRoute,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    onSessionExpired = onSessionExpired,
+                                                    onNotificationMarkedRead = { updated ->
+                                                        readNotificationIds = readNotificationIds + updated.id
+                                                        appNavigator.replaceTop(route.copy(notification = updated))
+                                                    },
                                                     isActive = isActive,
                                                 )
                                             }
@@ -799,7 +894,7 @@ internal fun ControleApp(
                             }
                             if (appearanceOpen) {
                                 Surface(
-                                    modifier = Modifier.fillMaxSize().zIndex(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1f),
+                                    modifier = Modifier.fillMaxSize().zIndex((routeStack.size + MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1).toFloat()),
                                     color = MaterialTheme.colorScheme.background,
                                 ) {
                                     AppearanceScreen(
@@ -863,12 +958,12 @@ internal fun resolveRootBackAction(
     appearanceOpen: Boolean,
     hasDemoSelection: Boolean,
     page: Int,
-    hasMarkdownRoutes: Boolean,
+    hasRoutes: Boolean,
     hasActiveSession: Boolean,
 ): RootBackAction =
     when {
         appearanceOpen -> RootBackAction.CLOSE_APPEARANCE
-        !started || hasMarkdownRoutes -> RootBackAction.NONE
+        !started || hasRoutes -> RootBackAction.NONE
         hasDemoSelection -> RootBackAction.CLEAR_DEMO_SELECTION
         page != 0 -> RootBackAction.RETURN_TO_HOME_TAB
         !hasActiveSession -> RootBackAction.EXIT_DEMO_TO_WELCOME
@@ -900,7 +995,7 @@ internal fun Welcome(
             }
         }
         Column {
-            Icon(Icons.Outlined.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
+            Icon(AppIcons.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
             Spacer(Modifier.height(28.dp))
             Text("Seu código.\nSua visão.\nSeu controle.", fontSize = 44.sp, lineHeight = 50.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(20.dp))

@@ -4,6 +4,7 @@ plugins {
     id("com.android.application") version "9.1.1" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
     id("com.diffplug.spotless") version "8.12.0"
+    id("io.gitlab.arturbosch.detekt") version "1.23.8" apply false
 }
 
 spotless {

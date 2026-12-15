@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -252,7 +251,7 @@ internal fun GitHubHomeScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text("Seus repositórios", fontWeight = FontWeight.SemiBold)
                     Text("Abrir a lista real da conta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -260,12 +259,22 @@ internal fun GitHubHomeScreen(
                 Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
+        val appNavigator = LocalAppNavigator.current
         var confirmClearHistory by rememberSaveable(session.user.login) { mutableStateOf(false) }
         RecentRepositoriesSection(
             entries = recentRepositories,
             onClearHistory = { confirmClearHistory = true },
             onSelectEntry = { entry ->
-                markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
+                if (appNavigator != null) {
+                    appNavigator.push(
+                        AppRoute.RepositoryDetail(
+                            repository = entry.toGitHubRepository(),
+                            isOffline = session.isOffline,
+                        ),
+                    )
+                } else {
+                    markdownNavigator?.invoke(GitHubMarkdownDestination.Repository(entry.owner, entry.name))
+                }
             },
             modifier = Modifier.testTag("home_recent_repositories_section"),
             useCardContainer = true,
@@ -292,6 +301,7 @@ internal fun DailySummaryCard(
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
 ) {
+    @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     val dateFormatter =

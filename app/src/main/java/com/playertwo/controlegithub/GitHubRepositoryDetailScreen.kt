@@ -70,7 +70,9 @@ internal fun GitHubRepositoryDetailScreen(
     initialReleasesOpen: Boolean = false,
     initialReleaseId: Long? = null,
     initialReleaseFallbackMessage: String? = null,
+    externalRefreshVersion: Int = 0,
 ) {
+    val appNavigator = LocalAppNavigator.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val recentStore =
         LocalRecentRepositoriesStore.current ?: remember(context) {
@@ -212,7 +214,7 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = onBack)
-    LaunchedEffect(loader, socialClient, repository.id, refreshVersion) {
+    LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion) {
         loading = true
         socialError = null
         val (loadedResult, loadedSocial) =
@@ -305,8 +307,20 @@ internal fun GitHubRepositoryDetailScreen(
             Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = {
-                    codeBranch = (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.defaultBranch
-                    codeOpen = true
+                    val branch = (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.defaultBranch
+                    if (appNavigator != null) {
+                        appNavigator.push(
+                            AppRoute.RepositoryCodeBrowser(
+                                owner = repository.owner,
+                                name = repository.name,
+                                defaultBranch = branch,
+                                isOffline = isOffline,
+                            ),
+                        )
+                    } else {
+                        codeBranch = branch
+                        codeOpen = true
+                    }
                 },
                 enabled = result is GitHubRepositoryDetailResult.Loaded,
                 modifier = Modifier.testTag("code_browser_button"),
@@ -512,13 +526,30 @@ internal fun GitHubRepositoryDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
-                            onClick = { actionsOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(AppRoute.RepositoryActions(repository))
+                                } else {
+                                    actionsOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("GitHub Actions")
                         }
                         Button(
-                            onClick = { createIssueOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryCreateIssue(
+                                            repositoryFullName = repository.fullName,
+                                            isOffline = isOffline,
+                                        ),
+                                    )
+                                } else {
+                                    createIssueOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Nova issue")
@@ -529,13 +560,30 @@ internal fun GitHubRepositoryDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
-                            onClick = { workOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryWork(
+                                            repository = repository,
+                                            isOffline = isOffline,
+                                        ),
+                                    )
+                                } else {
+                                    workOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f).testTag("repository_work_button"),
                         ) {
                             Text("Issues e PRs")
                         }
                         Button(
-                            onClick = { releasesOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(AppRoute.RepositoryReleases(repository))
+                                } else {
+                                    releasesOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Releases e APKs")

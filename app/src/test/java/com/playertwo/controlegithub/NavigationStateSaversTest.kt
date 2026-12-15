@@ -159,4 +159,72 @@ class NavigationStateSaversTest {
         assertEquals(job, roundTrip(GitHubActionJobSaver, job))
         assertNull(roundTrip(GitHubActionJobSaver, null))
     }
+
+    @Test
+    fun appRouteStackSaverRoundTripsAllNineRouteVariantsAndEmptyList() {
+        val repo =
+            GitHubRepository(
+                id = 123456L,
+                name = "controlegithub",
+                fullName = "playertwo1/controlegithub",
+                owner = "playertwo1",
+                isPrivate = true,
+                description = "App Android",
+                language = "Kotlin",
+                stars = 12,
+                pushedAt = Instant.ofEpochMilli(1_730_000_000_000L),
+                archived = false,
+                openIssues = 4,
+                sizeKb = 512L,
+                confirmedEmpty = false,
+            )
+        val issue =
+            GitHubIssue(
+                number = 42,
+                title = "Hoist routes",
+                state = GitHubIssueState.OPEN,
+                repository = "playertwo1/controlegithub",
+                author = "playertwo1",
+                assignees = listOf("alice"),
+                labels = listOf("navigation"),
+                updatedAt = Instant.ofEpochMilli(1_730_000_000_000L),
+            )
+        val pr =
+            GitHubPullRequest(
+                number = 27,
+                title = "Unified root back stack",
+                state = GitHubPullRequestState.OPEN,
+                repository = "playertwo1/controlegithub",
+                author = "playertwo1",
+                labels = listOf("ready"),
+                updatedAt = Instant.ofEpochMilli(1_730_000_000_000L),
+            )
+        val notification =
+            GitHubNotification(
+                id = "thread-900",
+                unread = true,
+                reason = "mention",
+                title = "Revisar PR #27",
+                subjectType = "PullRequest",
+                repositoryId = 999L,
+                repositoryFullName = "playertwo1/controlegithub",
+                updatedAt = Instant.ofEpochMilli(1_730_000_000_000L),
+                subjectApiUrl = "https://api.github.com/repos/playertwo1/controlegithub/pulls/27",
+            )
+        val stack =
+            listOf(
+                AppRoute.RepositoryDetail(repo, isOffline = true, backContentDescription = "Voltar aos avisos"),
+                AppRoute.RepositoryActions(repo),
+                AppRoute.RepositoryCreateIssue("playertwo1/controlegithub", isOffline = false),
+                AppRoute.RepositoryWork(repo, isOffline = true),
+                AppRoute.RepositoryCodeBrowser("playertwo1", "controlegithub", "main", isOffline = false),
+                AppRoute.RepositoryReleases(repo, initialReleaseId = 77L, initialReleaseFallbackMessage = "Fallback"),
+                AppRoute.IssueDetail(issue, isOffline = true),
+                AppRoute.PullRequestDetail(pr, isOffline = false),
+                AppRoute.NotificationDetail(notification, isOffline = true),
+            )
+        assertEquals(stack, roundTrip(AppRouteStackSaver, stack))
+        assertNull(with(AppRouteStackSaver) { bundlePrimitiveScope.save(emptyList()) })
+        assertEquals(emptyList<AppRoute>(), AppRouteStackSaver.restore(emptyList<Any>()))
+    }
 }

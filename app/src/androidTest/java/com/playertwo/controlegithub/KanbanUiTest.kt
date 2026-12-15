@@ -279,6 +279,70 @@ class KanbanUiTest {
             compose.onNodeWithText("Fixture issue one").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun kanbanFilterSheetSwitchesFiltersReloadsBoardAndSyncsWithListMode() {
+        MockIssuesServer().use { server ->
+            val store = TestMemoryKanbanStore()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssuesScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = GitHubHttpClient(server.baseUri),
+                        session = fixtureSession("kanban-filter-user"),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        kanbanStore = store,
+                        initialKanban = true,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture issue one").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Summary bar shows active scope and state
+            compose.onNodeWithTag("kanban_filter_summary").assertIsDisplayed()
+            compose.onNodeWithText("Filtros: Atribuídas a mim · Abertas").assertIsDisplayed()
+
+            // Open filter sheet and verify open-state hint is shown
+            compose.onNodeWithTag("kanban_filters_button").performClick()
+            compose.onNodeWithTag("kanban_open_state_hint").assertIsDisplayed()
+
+            // Switch Estado to Todas: hint disappears and board reloads with closed issue
+            compose.onNodeWithText("Todas").performClick()
+            compose.onNodeWithTag("kanban_open_state_hint").assertDoesNotExist()
+            compose.onNodeWithTag("kanban_filter_sheet_done").performClick()
+
+            compose.waitUntil(10_000) {
+                server.requests.any { it.contains("state=all") } &&
+                    compose.onAllNodesWithText("Fixture closed issue").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Filtros: Atribuídas a mim · Todas").assertIsDisplayed()
+            compose.onNodeWithTag("kanban_column_done").performScrollTo()
+            compose.onNodeWithText("Fixture closed issue").assertIsDisplayed()
+
+            // Switch Participação to Criadas por mim and verify reload + sync with list mode
+            compose.onNodeWithTag("kanban_filters_button").performClick()
+            compose.onNodeWithText("Criadas por mim").performClick()
+            compose.onNodeWithTag("kanban_filter_sheet_done").performClick()
+
+            compose.waitUntil(10_000) {
+                server.requests.any { it.contains("filter=created") } &&
+                    compose.onAllNodesWithText("Fixture created issue").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Filtros: Criadas por mim · Todas").assertIsDisplayed()
+
+            // Switch to Issues list mode and verify both filters remain selected
+            compose.onNodeWithText("Issues").performClick()
+            compose.onNodeWithText("Criadas por mim").assertIsSelected()
+            compose.onNodeWithText("Todas").assertIsSelected()
+        }
+    }
 }
 
 private class MockIssuesServer(
@@ -291,6 +355,8 @@ private class MockIssuesServer(
     @Volatile var responseStatus: Int = initialStatus
 
     private val issueOne = """{"number":18,"title":"Fixture issue one","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
+    private val issueClosed = """{"number":22,"title":"Fixture closed issue","state":"closed","html_url":"https://github.com/fixture-owner/fixture-repo/issues/22","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
+    private val issueCreated = """{"number":23,"title":"Fixture created issue","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/23","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
 
     private val worker =
         Thread {
@@ -303,7 +369,32 @@ private class MockIssuesServer(
                         while (reader.readLine()?.isNotEmpty() == true) Unit
 
                         val status = responseStatus
-                        val body = if (status == 200) "[$issueOne]" else "{}"
+                        val body =
+                            if (status == 200) {
+                                when {
+                                    request.contains("filter=created") && request.contains("state=all") -> {
+                                        "[$issueCreated,$issueClosed]"
+                                    }
+
+                                    request.contains("filter=created") -> {
+                                        "[$issueCreated]"
+                                    }
+
+                                    request.contains("state=all") -> {
+                                        "[$issueOne,$issueClosed]"
+                                    }
+
+                                    request.contains("state=closed") -> {
+                                        "[$issueClosed]"
+                                    }
+
+                                    else -> {
+                                        "[$issueOne]"
+                                    }
+                                }
+                            } else {
+                                "{}"
+                            }
                         val reason = if (status == 200) "OK" else "Too Many Requests"
                         val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
                         val bytes = body.toByteArray(StandardCharsets.UTF_8)

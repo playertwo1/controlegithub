@@ -58,6 +58,7 @@ internal fun GitHubActionsScreen(
     repository: GitHubRepository,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    isActive: Boolean = true,
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
@@ -106,7 +107,7 @@ internal fun GitHubActionsScreen(
         }
     }
 
-    BackHandler(onBack = ::back)
+    BackHandler(enabled = isActive, onBack = ::back)
     Column(modifier.fillMaxSize()) {
         AccessibleScreenHeader(
             title = title,

@@ -78,6 +78,7 @@ internal fun GitHubReleasesScreen(
     initialReleaseFallbackMessage: String? = null,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    isActive: Boolean = true,
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     val pager =
@@ -113,7 +114,7 @@ internal fun GitHubReleasesScreen(
             onBack()
         }
     }
-    BackHandler(onBack = closeSelectedOrBack)
+    BackHandler(enabled = isActive, onBack = closeSelectedOrBack)
     LaunchedEffect(pager, loadMoreVersion, initialReleaseId) {
         loading = true
         var page = withContext(Dispatchers.IO) { pager.loadNext() }
