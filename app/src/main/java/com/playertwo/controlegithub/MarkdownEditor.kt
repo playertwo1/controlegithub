@@ -904,6 +904,7 @@ internal fun MarkdownEditor(
     var userEdited by rememberSaveable(draftKey) { mutableStateOf(false) }
     var pendingRecoveryDraft by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
     var draftRestoredNotice by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var pendingAutoRestoreText by remember(draftKey) { mutableStateOf<String?>(null) }
 
     fun persist(text: String) {
         if (store == null || draftKey == null) return
@@ -933,6 +934,7 @@ internal fun MarkdownEditor(
             if (!userEdited && saved != null) {
                 when (resolveDraftLoad(value, saved)) {
                     DraftLoadOutcome.AUTO_RESTORE -> {
+                        pendingAutoRestoreText = saved
                         field = TextFieldValue(saved, TextRange(saved.length))
                         if (saved != value) onValueChange(saved)
                         draftRestoredNotice = true
@@ -951,8 +953,15 @@ internal fun MarkdownEditor(
         }
         restored = true
     }
-    LaunchedEffect(value, restored) {
-        if (!restored || value == field.text) return@LaunchedEffect
+    val isRestored = restored
+    LaunchedEffect(value, isRestored) {
+        if (!isRestored) return@LaunchedEffect
+        if (value == field.text) {
+            pendingAutoRestoreText = null
+            return@LaunchedEffect
+        }
+        if (value.isEmpty() && pendingAutoRestoreText == field.text) return@LaunchedEffect
+        pendingAutoRestoreText = null
         val clearing = value.isEmpty() && field.text.isNotEmpty()
         field = TextFieldValue(value, TextRange(value.length))
         if (clearing) {
@@ -966,6 +975,7 @@ internal fun MarkdownEditor(
         field =
             applyEditorFieldChange(field, next) { text ->
                 userEdited = true
+                pendingAutoRestoreText = null
                 pendingRecoveryDraft = null
                 draftRestoredNotice = false
                 onValueChange(text)
@@ -986,6 +996,7 @@ internal fun MarkdownEditor(
                     TextButton(
                         onClick = {
                             userEdited = true
+                            pendingAutoRestoreText = null
                             pendingRecoveryDraft = null
                             draftRestoredNotice = false
                             field = TextFieldValue(recoveryDraft, TextRange(recoveryDraft.length))
@@ -1024,6 +1035,7 @@ internal fun MarkdownEditor(
                     TextButton(
                         onClick = {
                             userEdited = true
+                            pendingAutoRestoreText = null
                             draftRestoredNotice = false
                             field = TextFieldValue("")
                             onValueChange("")
