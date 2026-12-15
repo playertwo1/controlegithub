@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
@@ -212,44 +213,40 @@ internal fun GitHubRepositoryDetailScreen(
     LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion) {
         loading = true
         socialError = null
-        val (loadedResult, loadedSocial) =
-            withContext(Dispatchers.IO) {
-                val detailResult = loader.load(repository)
-                val socialResult =
-                    if (
-                        detailResult is GitHubRepositoryDetailResult.Loaded &&
-                        detailResult.readme !is GitHubReadmeResult.Failed &&
-                        !isOffline
-                    ) {
-                        val parts = detailResult.detail.fullName.split('/')
-                        val owner = if (parts.size == 2) parts[0] else repository.owner
-                        val name = if (parts.size == 2) parts[1] else repository.name
-                        socialClient.loadState(owner, name)
-                    } else {
-                        null
-                    }
-                detailResult to socialResult
+        val socialDeferred =
+            if (!isOffline) {
+                async { socialClient.loadState(repository.owner, repository.name) }
+            } else {
+                null
             }
+        val loadedResult = loader.load(repository)
         result = loadedResult
-        when (loadedSocial) {
-            is GitHubRepositorySocialResult.Loaded -> {
-                initialStarred = loadedSocial.state.starred
-                socialState = loadedSocial.state
-            }
+        loading = false
+        if (
+            loadedResult is GitHubRepositoryDetailResult.Loaded &&
+            loadedResult.readme !is GitHubReadmeResult.Failed
+        ) {
+            when (val loadedSocial = socialDeferred?.await()) {
+                is GitHubRepositorySocialResult.Loaded -> {
+                    initialStarred = loadedSocial.state.starred
+                    socialState = loadedSocial.state
+                }
 
-            is GitHubRepositorySocialResult.Failed -> {
-                if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
-                    onSessionExpired(session)
-                } else {
-                    socialError = loadedSocial.message
+                is GitHubRepositorySocialResult.Failed -> {
+                    if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
+                        onSessionExpired(session)
+                    } else {
+                        socialError = loadedSocial.message
+                    }
+                }
+
+                null -> {
+                    Unit
                 }
             }
-
-            null -> {
-                Unit
-            }
+        } else {
+            socialDeferred?.cancel()
         }
-        loading = false
     }
     LaunchedEffect(result, repository.id, repository.fullName, session.user.login) {
         val expired =

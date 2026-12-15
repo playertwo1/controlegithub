@@ -1,5 +1,9 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
@@ -54,64 +58,109 @@ internal class GitHubRepositoryDetailLoader(
     private val client: GitHubHttpClient,
     private val accessToken: String,
 ) {
-    fun load(repository: GitHubRepository): GitHubRepositoryDetailResult {
-        val route = repositoryRoute(repository.owner, repository.name)
-        val metadata =
-            when (val response = client.get(route, accessToken).execute()) {
-                is GitHubHttpResult.Failure -> {
-                    return GitHubRepositoryDetailResult.Failed(
+    suspend fun load(repository: GitHubRepository): GitHubRepositoryDetailResult =
+        withContext(Dispatchers.IO) {
+            val route = repositoryRoute(repository.owner, repository.name)
+            val metadata =
+                when (val outcome = fetchMetadata(route, repository)) {
+                    is MetadataOutcome.Failed -> return@withContext outcome.result
+                    is MetadataOutcome.Loaded -> outcome.detail
+                }
+            val readmePath =
+                "$route/readme" +
+                    metadata.defaultBranch
+                        ?.let {
+                            "?ref=${encodePathSegment(it)}"
+                        }.orEmpty()
+
+            coroutineScope {
+                val emptyProbeDeferred =
+                    if (isEmptyRepositoryCandidate(metadata.archived, metadata.sizeKb)) {
+                        async {
+                            val probe =
+                                confirmRepositoryEmpty(
+                                    client,
+                                    accessToken,
+                                    repository.owner,
+                                    repository.name,
+                                )
+                            probe.status == RepositoryEmptyStatus.EMPTY
+                        }
+                    } else {
+                        null
+                    }
+                val readmeDeferred = async { fetchReadme(readmePath) }
+
+                val confirmedEmpty = emptyProbeDeferred?.await() ?: false
+                val resolvedMetadata =
+                    if (confirmedEmpty) metadata.copy(confirmedEmpty = true) else metadata
+                GitHubRepositoryDetailResult.Loaded(resolvedMetadata, readmeDeferred.await())
+            }
+        }
+
+    private sealed interface MetadataOutcome {
+        data class Loaded(
+            val detail: GitHubRepositoryDetail,
+        ) : MetadataOutcome
+
+        data class Failed(
+            val result: GitHubRepositoryDetailResult.Failed,
+        ) : MetadataOutcome
+    }
+
+    private fun fetchMetadata(
+        route: String,
+        repository: GitHubRepository,
+    ): MetadataOutcome =
+        when (val response = client.get(route, accessToken).execute()) {
+            is GitHubHttpResult.Failure -> {
+                MetadataOutcome.Failed(
+                    GitHubRepositoryDetailResult.Failed(
                         response.error,
                         response.retryAtEpochMillis,
-                    )
-                }
+                    ),
+                )
+            }
 
-                is GitHubHttpResult.Success -> {
+            is GitHubHttpResult.Success -> {
+                val parsed =
                     try {
                         parseGitHubRepositoryDetail(response.body)
                     } catch (_: Exception) {
-                        return GitHubRepositoryDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+                        null
                     }
+                val idMatches =
+                    parsed != null &&
+                        (repository.id == UNRESOLVED_GITHUB_REPOSITORY_ID || parsed.id == repository.id)
+                val nameMatches =
+                    parsed != null && parsed.fullName.equals(repository.fullName, ignoreCase = true)
+                if (parsed != null && idMatches && nameMatches) {
+                    MetadataOutcome.Loaded(parsed)
+                } else {
+                    MetadataOutcome.Failed(
+                        GitHubRepositoryDetailResult.Failed(GitHubHttpError.UNEXPECTED),
+                    )
                 }
             }
-        if ((repository.id != UNRESOLVED_GITHUB_REPOSITORY_ID && metadata.id != repository.id) ||
-            !metadata.fullName.equals(repository.fullName, ignoreCase = true)
-        ) {
-            return GitHubRepositoryDetailResult.Failed(GitHubHttpError.UNEXPECTED)
         }
 
-        val confirmedEmpty =
-            if (isEmptyRepositoryCandidate(metadata.archived, metadata.sizeKb)) {
-                confirmRepositoryEmpty(client, accessToken, repository.owner, repository.name).status == RepositoryEmptyStatus.EMPTY
-            } else {
-                false
-            }
-        val resolvedMetadata = if (confirmedEmpty) metadata.copy(confirmedEmpty = true) else metadata
-
-        val readmePath =
-            "$route/readme" +
-                resolvedMetadata.defaultBranch
-                    ?.let {
-                        "?ref=${encodePathSegment(it)}"
-                    }.orEmpty()
-        val readme =
-            when (val response = client.get(readmePath, accessToken).execute()) {
-                is GitHubHttpResult.Success -> {
-                    try {
-                        GitHubReadmeResult.Found(parseGitHubReadme(response.body))
-                    } catch (_: Exception) {
-                        GitHubReadmeResult.Failed(GitHubHttpError.UNEXPECTED)
-                    }
-                }
-
-                is GitHubHttpResult.Failure -> {
-                    when (response.statusCode) {
-                        404 -> GitHubReadmeResult.Missing
-                        else -> GitHubReadmeResult.Failed(response.error, response.retryAtEpochMillis)
-                    }
+    private fun fetchReadme(readmePath: String): GitHubReadmeResult =
+        when (val response = client.get(readmePath, accessToken).execute()) {
+            is GitHubHttpResult.Success -> {
+                try {
+                    GitHubReadmeResult.Found(parseGitHubReadme(response.body))
+                } catch (_: Exception) {
+                    GitHubReadmeResult.Failed(GitHubHttpError.UNEXPECTED)
                 }
             }
-        return GitHubRepositoryDetailResult.Loaded(resolvedMetadata, readme)
-    }
+
+            is GitHubHttpResult.Failure -> {
+                when (response.statusCode) {
+                    404 -> GitHubReadmeResult.Missing
+                    else -> GitHubReadmeResult.Failed(response.error, response.retryAtEpochMillis)
+                }
+            }
+        }
 
     private fun repositoryRoute(
         owner: String,
