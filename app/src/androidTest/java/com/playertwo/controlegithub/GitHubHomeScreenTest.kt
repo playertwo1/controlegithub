@@ -184,7 +184,7 @@ class GitHubHomeScreenTest {
             compose.onNodeWithText("Fixture Developer").assertDoesNotExist()
 
             api.responseStatus = 200
-            compose.onNodeWithText("Tentar novamente").performClick()
+            compose.onNodeWithTag("home_profile_retry_button").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.size == 2 &&
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
@@ -214,7 +214,7 @@ class GitHubHomeScreenTest {
                         .fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Sessão: @fixture-user").assertIsDisplayed()
-            compose.onNodeWithText("Tentar novamente").assertIsDisplayed()
+            compose.onNodeWithTag("home_profile_retry_button").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Fixture Developer").assertDoesNotExist()
         }
     }
@@ -228,7 +228,7 @@ class GitHubHomeScreenTest {
                         .fetchSemanticsNodes().isNotEmpty()
             }
             api.responseStatus = 200
-            compose.onNodeWithText("Tentar novamente").performClick()
+            compose.onNodeWithTag("home_profile_retry_button").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.size == 2 &&
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()
@@ -245,7 +245,7 @@ class GitHubHomeScreenTest {
                     compose.onAllNodesWithText("Não foi possível conectar ao GitHub. Verifique sua rede.")
                         .fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Tentar novamente").performClick()
+            compose.onNodeWithTag("home_profile_retry_button").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.size == 2 &&
                     compose.onAllNodesWithText("Fixture Developer").fetchSemanticsNodes().isNotEmpty()

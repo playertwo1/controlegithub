@@ -1,7 +1,6 @@
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
-import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,8 +84,10 @@ internal fun GitHubNotificationsScreen(
     onAppearance: () -> Unit,
     cacheStore: GitHubCacheStore? = null,
     alertIntent: android.content.Intent? = null,
-    onAlertConsumed: () -> Unit = {}
+    onAlertConsumed: () -> Unit = {},
+    externalReadNotificationIds: Set<String> = emptySet()
 ) {
+    val appNavigator = LocalAppNavigator.current
     val login = session?.user?.login
     val token = session?.accessToken
     var refreshVersion by remember(token) { mutableIntStateOf(0) }
@@ -203,18 +202,27 @@ internal fun GitHubNotificationsScreen(
             }
             if (notification != null) {
                 alertOpenError = null
-                selectedNotification = notification
-                val destination = notificationDestination(notification)
-                originMode = when {
-                    destination is GitHubNotificationDestination.Release -> NotificationOriginMode.ORIGIN
-                    notification.subjectType == "Release" -> {
-                        if (notificationRepository(notification) != null) NotificationOriginMode.RELEASE_FALLBACK
-                        else NotificationOriginMode.NONE
+                if (appNavigator != null && session != null) {
+                    openedAlertId = null
+                    val targetRoute = resolveNotificationAlertRoute(
+                        notification = notification,
+                        isOffline = isOfflineCache || session.isOffline
+                    )
+                    appNavigator.push(targetRoute)
+                } else {
+                    selectedNotification = notification
+                    val destination = notificationDestination(notification)
+                    originMode = when {
+                        destination is GitHubNotificationDestination.Release -> NotificationOriginMode.ORIGIN
+                        notification.subjectType == "Release" -> {
+                            if (notificationRepository(notification) != null) NotificationOriginMode.RELEASE_FALLBACK
+                            else NotificationOriginMode.NONE
+                        }
+                        destination == GitHubNotificationDestination.Unavailable -> NotificationOriginMode.NONE
+                        else -> NotificationOriginMode.ORIGIN
                     }
-                    destination == GitHubNotificationDestination.Unavailable -> NotificationOriginMode.NONE
-                    else -> NotificationOriginMode.ORIGIN
+                    openedDirectlyFromCard = originMode != NotificationOriginMode.NONE
                 }
-                openedDirectlyFromCard = originMode != NotificationOriginMode.NONE
             } else {
                 selectedNotification = null
                 originMode = NotificationOriginMode.NONE
@@ -228,7 +236,9 @@ internal fun GitHubNotificationsScreen(
         if (alertIntent != null) onAlertConsumed()
     }
 
-    val selected = selectedNotification.takeIf { notificationSelectionLogin == login }
+    val selected = if (appNavigator == null) {
+        selectedNotification.takeIf { notificationSelectionLogin == login }
+    } else null
     val closeOrigin = {
         if (openedDirectlyFromCard) openedAlertId = null
         originMode = NotificationOriginMode.NONE
@@ -306,7 +316,8 @@ internal fun GitHubNotificationsScreen(
                         ),
                         onBack = closeOrigin,
                         onSessionExpired = onSessionExpired,
-                        onAppearance = onAppearance
+                        onAppearance = onAppearance,
+                        isOffline = isOfflineCache || session.isOffline
                     )
                     is GitHubNotificationDestination.Release -> {
                         val repo = notificationRepository(selected)
@@ -461,19 +472,19 @@ internal fun GitHubNotificationsScreen(
         if (loading && notifications.isEmpty()) item { CircularProgressIndicator() }
         errorMessage?.let { message ->
             item {
-                val retryDetail = retryAt?.let { deadline ->
-                    "Tente novamente após ${DateFormat.getTimeFormat(LocalContext.current).format(Date(deadline))}."
-                }
-                AccessibleErrorBanner(
+                GitHubErrorBanner(
                     message = message,
-                    detail = retryDetail,
+                    retryAtEpochMillis = retryAt,
                     retryEnabled = !loading,
-                    retryTestTag = "notifications-retry",
+                    retryButtonTag = "notifications-retry",
                     onRetry = { scope.launch { loadNextPage() } }
                 )
             }
         }
-        val filtered = notifications.filter { notification ->
+        val effectiveNotifications = notifications.map { item ->
+            if (item.id in externalReadNotificationIds && item.unread) item.copy(unread = false) else item
+        }
+        val filtered = effectiveNotifications.filter { notification ->
             val matchesRead = when (readFilter) {
                 NotificationReadFilter.ALL -> true
                 NotificationReadFilter.UNREAD -> notification.unread
@@ -501,19 +512,44 @@ internal fun GitHubNotificationsScreen(
             NotificationCard(
                 notification = notification,
                 onClick = {
-                    openedDirectlyFromCard = false
-                    originMode = NotificationOriginMode.NONE
-                    selectedNotification = notification
+                    if (appNavigator != null && session != null) {
+                        appNavigator.push(
+                            AppRoute.NotificationDetail(
+                                notification = notification,
+                                isOffline = isOfflineCache || session.isOffline
+                            )
+                        )
+                    } else {
+                        openedDirectlyFromCard = false
+                        originMode = NotificationOriginMode.NONE
+                        selectedNotification = notification
+                    }
                 },
                 onOpenRepository = {
-                    selectedNotification = notification
-                    openedDirectlyFromCard = true
-                    originMode = NotificationOriginMode.REPOSITORY
+                    val repo = notificationRepository(notification)
+                    if (appNavigator != null && session != null && repo != null) {
+                        appNavigator.push(
+                            AppRoute.RepositoryDetail(
+                                repository = repo,
+                                isOffline = isOfflineCache || session.isOffline,
+                                backContentDescription = "Voltar aos avisos"
+                            )
+                        )
+                    } else {
+                        selectedNotification = notification
+                        openedDirectlyFromCard = true
+                        originMode = NotificationOriginMode.REPOSITORY
+                    }
                 },
                 onOpenReleases = {
-                    selectedNotification = notification
-                    openedDirectlyFromCard = true
-                    originMode = NotificationOriginMode.RELEASES
+                    val repo = notificationRepository(notification)
+                    if (appNavigator != null && session != null && repo != null) {
+                        appNavigator.push(AppRoute.RepositoryReleases(repository = repo))
+                    } else {
+                        selectedNotification = notification
+                        openedDirectlyFromCard = true
+                        originMode = NotificationOriginMode.RELEASES
+                    }
                 }
             )
         }
@@ -615,11 +651,12 @@ internal fun NotificationDetail(
     onAppearance: () -> Unit,
     onMarkAsRead: (() -> Unit)? = null,
     markingRead: Boolean = false,
-    markReadError: String? = null
+    markReadError: String? = null,
+    isActive: Boolean = true
 ) {
     val destination = notificationDestination(notification)
     val hasValidRepository = notificationRepository(notification) != null
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = isActive, onBack = onBack)
     ResponsiveScreenColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -698,6 +735,167 @@ internal fun NotificationDetail(
             )
         }
     }
+}
+
+@Composable
+internal fun GitHubNotificationDetailRoute(
+    modifier: Modifier,
+    client: GitHubHttpClient,
+    session: GitHubSession,
+    notification: GitHubNotification,
+    isOffline: Boolean,
+    onBack: () -> Unit,
+    onAppearance: () -> Unit,
+    onSessionExpired: (GitHubSession) -> Unit,
+    onNotificationMarkedRead: (GitHubNotification) -> Unit,
+    isActive: Boolean
+) {
+    val appNavigator = LocalAppNavigator.current
+    val scope = rememberCoroutineScope()
+    var currentNotification by rememberSaveable(notification.id, stateSaver = GitHubNotificationSaver) {
+        mutableStateOf(notification)
+    }
+    var markingRead by remember(notification.id, session.accessToken) { mutableStateOf(false) }
+    var markReadError by remember(notification.id, session.accessToken) { mutableStateOf<String?>(null) }
+    var sessionExpiryReported by remember(session.accessToken) { mutableStateOf(false) }
+
+    val activeNotification = currentNotification ?: notification
+    val onMarkAsRead: (() -> Unit)? = if (activeNotification.unread) {
+        {
+            if (!markingRead) {
+                markingRead = true
+                markReadError = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        markNotificationAsRead(client, session.accessToken, activeNotification.id)
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        markingRead = false
+                        when (result) {
+                            is MarkNotificationReadResult.Success -> {
+                                val updated = activeNotification.copy(unread = false)
+                                currentNotification = updated
+                                onNotificationMarkedRead(updated)
+                            }
+                            is MarkNotificationReadResult.Failure -> {
+                                markReadError = result.error.userMessage
+                                if (result.error == GitHubHttpError.UNAUTHORIZED && !sessionExpiryReported) {
+                                    sessionExpiryReported = true
+                                    onSessionExpired(session)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else null
+
+    NotificationDetail(
+        modifier = modifier,
+        notification = activeNotification,
+        onBack = onBack,
+        onOpenOrigin = {
+            val target = resolveNotificationOriginRoute(activeNotification, isOffline)
+            if (target != null) {
+                appNavigator?.push(target)
+            }
+        },
+        onOpenRepository = {
+            notificationRepository(activeNotification)?.let { repo ->
+                appNavigator?.push(
+                    AppRoute.RepositoryDetail(
+                        repository = repo,
+                        isOffline = isOffline,
+                        backContentDescription = "Voltar à notificação"
+                    )
+                )
+            }
+        },
+        onOpenReleases = {
+            notificationRepository(activeNotification)?.let { repo ->
+                appNavigator?.push(AppRoute.RepositoryReleases(repository = repo))
+            }
+        },
+        onAppearance = onAppearance,
+        onMarkAsRead = onMarkAsRead,
+        markingRead = markingRead,
+        markReadError = markReadError,
+        isActive = isActive
+    )
+}
+
+internal fun resolveNotificationOriginRoute(
+    notification: GitHubNotification,
+    isOffline: Boolean
+): AppRoute? = when (val destination = notificationDestination(notification)) {
+    is GitHubNotificationDestination.Issue -> AppRoute.IssueDetail(
+        issue = GitHubIssue(
+            destination.number,
+            notification.title ?: "Título indisponível",
+            GitHubIssueState.OPEN,
+            destination.repository,
+            null,
+            emptyList(),
+            emptyList(),
+            notification.updatedAt
+        ),
+        isOffline = isOffline
+    )
+    is GitHubNotificationDestination.PullRequest -> AppRoute.PullRequestDetail(
+        pullRequest = GitHubPullRequest(
+            destination.number,
+            notification.title ?: "Título indisponível",
+            GitHubPullRequestState.OPEN,
+            destination.repository,
+            null,
+            emptyList(),
+            notification.updatedAt
+        ),
+        isOffline = isOffline
+    )
+    is GitHubNotificationDestination.Release -> notificationRepository(notification)?.let { repo ->
+        AppRoute.RepositoryReleases(
+            repository = repo,
+            initialReleaseId = destination.releaseId
+        )
+    }
+    is GitHubNotificationDestination.Repository -> notificationRepository(notification)?.let { repo ->
+        AppRoute.RepositoryDetail(
+            repository = repo,
+            isOffline = isOffline,
+            backContentDescription = "Voltar à notificação"
+        )
+    }
+    GitHubNotificationDestination.Unavailable -> null
+}
+
+internal fun resolveNotificationAlertRoute(
+    notification: GitHubNotification,
+    isOffline: Boolean
+): AppRoute {
+    val destination = notificationDestination(notification)
+    if (destination is GitHubNotificationDestination.Release) {
+        notificationRepository(notification)?.let { repo ->
+            return AppRoute.RepositoryReleases(
+                repository = repo,
+                initialReleaseId = destination.releaseId
+            )
+        }
+    }
+    if (notification.subjectType == "Release") {
+        notificationRepository(notification)?.let { repo ->
+            val fallbackMessage = releaseDestinationFallbackReason(notification)?.let { reason ->
+                "$reason Exibindo as releases de ${repo.fullName}."
+            }
+            return AppRoute.RepositoryReleases(
+                repository = repo,
+                initialReleaseFallbackMessage = fallbackMessage
+            )
+        }
+    }
+    return resolveNotificationOriginRoute(notification, isOffline)
+        ?: AppRoute.NotificationDetail(notification = notification, isOffline = isOffline)
 }
 
 @Composable

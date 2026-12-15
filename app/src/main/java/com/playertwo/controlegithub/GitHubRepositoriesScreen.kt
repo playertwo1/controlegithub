@@ -25,11 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -76,7 +74,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.Date
 
 @Composable
 internal fun GitHubRepositoriesScreen(
@@ -418,8 +415,24 @@ internal fun GitHubRepositoriesScreen(
         onDispose { globalPager?.cancel() }
     }
 
+    val appNavigator = LocalAppNavigator.current
+    val openRepositoryDetail: (GitHubRepository) -> Unit = { repository ->
+        if (appNavigator != null && session != null) {
+            appNavigator.push(
+                AppRoute.RepositoryDetail(
+                    repository = repository,
+                    isOffline = isOfflineCache || session.isOffline
+                )
+            )
+        } else {
+            selectedRepository = repository
+        }
+    }
+
     // O efeito acima só limpa depois da composição; isto impede um quadro com a seleção de outra conta.
-    val openRepository = selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    val openRepository = if (appNavigator == null) {
+        selectedRepository.takeIf { selectedRepositoryAccountLogin == accountLogin }
+    } else null
     if (openRepository != null && session != null) {
         GitHubRepositoryDetailScreen(
             modifier = modifier,
@@ -595,6 +608,13 @@ internal fun GitHubRepositoriesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
+                        if (session.isOffline) {
+                            AccessibleStatusBanner(
+                                text = "Modo offline: Conexão necessária para pesquisar repositórios no GitHub.",
+                                isError = true,
+                                modifier = Modifier.testTag("global_search_offline_banner")
+                            )
+                        }
                         Button(
                             onClick = ::submitGlobalSearch,
                             enabled = !globalLoading && !session.isOffline,
@@ -624,17 +644,12 @@ internal fun GitHubRepositoriesScreen(
 
                 globalErrorMessage?.let { message ->
                     item(span = fullSpan) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(message, color = MaterialTheme.colorScheme.error)
-                            globalRetryAt?.let { deadline ->
-                                val safeTime = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
-                                    .format(Date(deadline))
-                                Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                            }
-                            TextButton(onClick = { scope.launch { loadNextGlobalPage() } }, enabled = !globalLoading) {
-                                Text("Tentar novamente")
-                            }
-                        }
+                        GitHubErrorBanner(
+                            message = message,
+                            retryAtEpochMillis = globalRetryAt,
+                            retryEnabled = !globalLoading,
+                            onRetry = { scope.launch { loadNextGlobalPage() } }
+                        )
                     }
                 }
 
@@ -653,7 +668,7 @@ internal fun GitHubRepositoriesScreen(
                         isFavorite = repository.id in favoriteIds.orEmpty(),
                         favoriteEnabled = favoriteIds != null && !favoritesSaving,
                         onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                        onClick = { selectedRepository = repository },
+                        onClick = { openRepositoryDetail(repository) },
                         columns = gridColumns,
                         showOwnerInCompact = true
                     )
@@ -687,9 +702,10 @@ internal fun GitHubRepositoriesScreen(
                             if (accountLogin != null) confirmClearRecentHistory = true
                         },
                         onSelectEntry = { entry ->
-                            selectedRepository = repositories.firstOrNull {
+                            val target = repositories.firstOrNull {
                                 it.fullName.equals(entry.fullName, ignoreCase = true)
                             } ?: entry.toGitHubRepository()
+                            openRepositoryDetail(target)
                         },
                         modifier = Modifier.testTag("recent_repositories_section")
                     )
@@ -858,24 +874,19 @@ internal fun GitHubRepositoriesScreen(
 
             errorMessage?.let { message ->
                 item(span = fullSpan) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(message, color = MaterialTheme.colorScheme.error)
-                        retryAt?.let { deadline ->
-                            val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-                                .format(Date(deadline))
-                            Text("Tente novamente após $safeTime.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading) {
-                            Text("Tentar novamente")
-                        }
-                    }
+                    GitHubErrorBanner(
+                        message = message,
+                        retryAtEpochMillis = retryAt,
+                        retryEnabled = !loading,
+                        onRetry = { scope.launch { loadNextPage() } }
+                    )
                 }
             }
 
             if (loaded && repositories.isEmpty() && errorMessage == null) {
                 item(span = fullSpan) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                        Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                         Text("Nenhum repositório acessível", fontWeight = FontWeight.SemiBold)
                         Text("A lista da conta está vazia ou não há repositórios concedidos a este app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(
@@ -907,7 +918,7 @@ internal fun GitHubRepositoriesScreen(
                     isFavorite = repository.id in favoriteIds.orEmpty(),
                     favoriteEnabled = favoriteIds != null && !favoritesSaving,
                     onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                    onClick = { selectedRepository = repository },
+                    onClick = { openRepositoryDetail(repository) },
                     columns = gridColumns,
                     highlightPoorHealth = true
                 )
@@ -1034,7 +1045,7 @@ private fun GitHubRepositoryCard(
     } else {
         "Adicionar ${repository.fullName} aos favoritos"
     }
-    val favoriteIcon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder
+    val favoriteIcon = if (isFavorite) Icons.Filled.Star else AppIcons.StarBorder
     val cornerRadius = when (columns) {
         3 -> 14.dp
         2 -> 16.dp

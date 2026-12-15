@@ -282,48 +282,48 @@ internal class MarkdownDraftWriter(
         }
         previousDebounce?.cancel()
 
-        if (debounceMillis <= 0L) {
-            return startDrain(scope, state, store, key)
-        }
-
-        val targetScope = if (scope.isActive) scope else fallbackScope
-        val job = targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var shouldDrain = false
-            try {
-                delay(debounceMillis)
-                synchronized(state.stateLock) {
-                    if (state.debounceGeneration == generation && state.pending != null) {
-                        state.debounceJob = null
-                        state.readyToDrain = true
-                        shouldDrain = true
+        return if (debounceMillis <= 0L) {
+            startDrain(scope, state, store, key)
+        } else {
+            val targetScope = if (scope.isActive) scope else fallbackScope
+            val job = targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                var shouldDrain = false
+                try {
+                    delay(debounceMillis)
+                    synchronized(state.stateLock) {
+                        if (state.debounceGeneration == generation && state.pending != null) {
+                            state.debounceJob = null
+                            state.readyToDrain = true
+                            shouldDrain = true
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    synchronized(state.stateLock) {
+                        if (state.debounceGeneration == generation && state.pending != null) {
+                            state.debounceJob = null
+                            state.readyToDrain = true
+                            shouldDrain = true
+                        }
+                    }
+                    if (!shouldDrain) throw e
+                }
+                if (shouldDrain) {
+                    withContext(NonCancellable) {
+                        drain(state, store, key)
                     }
                 }
-            } catch (e: CancellationException) {
-                synchronized(state.stateLock) {
-                    if (state.debounceGeneration == generation && state.pending != null) {
-                        state.debounceJob = null
-                        state.readyToDrain = true
-                        shouldDrain = true
-                    }
-                }
-                if (!shouldDrain) throw e
             }
-            if (shouldDrain) {
-                withContext(NonCancellable) {
-                    drain(state, store, key)
+            val cancelObsolete = synchronized(state.stateLock) {
+                if (state.debounceGeneration == generation) {
+                    if (job.isActive) state.debounceJob = job
+                    false
+                } else {
+                    true
                 }
             }
+            if (cancelObsolete) job.cancel()
+            job
         }
-        val cancelObsolete = synchronized(state.stateLock) {
-            if (state.debounceGeneration == generation) {
-                if (job.isActive) state.debounceJob = job
-                false
-            } else {
-                true
-            }
-        }
-        if (cancelObsolete) job.cancel()
-        return job
     }
 
     fun delete(scope: CoroutineScope, store: MarkdownDraftStore, key: String): Job {
@@ -370,8 +370,7 @@ internal class MarkdownDraftWriter(
             }
         }
         previousDebounce?.cancel()
-        if (!hasPending) return CompletableDeferred(Unit)
-        return startDrain(scope, state, store, key)
+        return if (hasPending) startDrain(scope, state, store, key) else CompletableDeferred(Unit)
     }
 
     private fun stateFor(key: String): KeyState = states.computeIfAbsent(key) { KeyState() }

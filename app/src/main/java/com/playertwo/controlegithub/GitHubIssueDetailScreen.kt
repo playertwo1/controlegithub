@@ -45,6 +45,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,6 +76,13 @@ internal fun GitHubIssueDetailScreen(
     var hasMoreComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var loadingComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var commentsError by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
+    var commentsRetryAt by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val sessionExpiryReported = remember(issue.identity, session.accessToken) { AtomicBoolean(false) }
+    fun reportSessionExpiredOnce() {
+        if (sessionExpiryReported.compareAndSet(false, true)) {
+            onSessionExpired(session)
+        }
+    }
     val scope = rememberCoroutineScope()
 
     var newCommentText by rememberSaveable(issue.identity) { mutableStateOf("") }
@@ -109,7 +117,7 @@ internal fun GitHubIssueDetailScreen(
         repository = issue.repository,
         participants = mentionParticipants,
         enabled = !isOffline,
-        onUnauthorized = { onSessionExpired(session) }
+        onUnauthorized = ::reportSessionExpiredOnce
     )
 
     var stateChanging by remember { mutableStateOf(false) }
@@ -120,6 +128,7 @@ internal fun GitHubIssueDetailScreen(
         if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
         loadingComments = true
         commentsError = null
+        commentsRetryAt = null
         try {
             when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
                 is GitHubPageResult.Loaded -> {
@@ -129,6 +138,7 @@ internal fun GitHubIssueDetailScreen(
                 }
                 is GitHubPageResult.RateLimited -> {
                     comments = result.items
+                    commentsRetryAt = result.retryAtEpochMillis
                     commentsError = GitHubHttpError.RATE_LIMITED.userMessage
                 }
                 is GitHubPageResult.Failed -> {
@@ -165,7 +175,7 @@ internal fun GitHubIssueDetailScreen(
     LaunchedEffect(detail, commentsError) {
         val expired = (detail as? GitHubIssueDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED ||
             commentsError == GitHubHttpError.UNAUTHORIZED.userMessage
-        if (expired) onSessionExpired(session)
+        if (expired) reportSessionExpiredOnce()
     }
     DisposableEffect(pager) { onDispose { pager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
@@ -193,8 +203,9 @@ internal fun GitHubIssueDetailScreen(
                 isError = true
             )
             GitHubIssueDetailResult.Unavailable -> Text("Esta issue não está disponível para sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is GitHubIssueDetailResult.Failed -> AccessibleErrorBanner(
+            is GitHubIssueDetailResult.Failed -> GitHubErrorBanner(
                 message = current.error.userMessage,
+                retryAtEpochMillis = current.retryAtEpochMillis,
                 retryEnabled = !loadingDetail,
                 onRetry = { refreshVersion++; detail = null }
             )
@@ -302,6 +313,9 @@ internal fun GitHubIssueDetailScreen(
                                         }
                                         is EditIssueResult.Failure -> {
                                             editSubmitting = false
+                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                reportSessionExpiredOnce()
+                                            }
                                             if (result.statusCode == 403) {
                                                 editError = "Você não tem permissão para editar esta issue."
                                             } else {
@@ -431,6 +445,9 @@ internal fun GitHubIssueDetailScreen(
                                                             detail = GitHubIssueDetailResult.Loaded(result.detail)
                                                         }
                                                         is MutateIssueStateResult.Failure -> {
+                                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                                reportSessionExpiredOnce()
+                                                            }
                                                             stateChangeError = if (result.statusCode == 403) {
                                                                 "Você não tem permissão para alterar o estado desta issue."
                                                             } else {
@@ -490,10 +507,11 @@ internal fun GitHubIssueDetailScreen(
                 }
                 comments.forEach { comment -> IssueCommentCard(comment) }
                 commentsError?.let { message ->
-                    AccessibleErrorBanner(
+                    GitHubErrorBanner(
                         message = message,
+                        retryAtEpochMillis = commentsRetryAt,
                         retryEnabled = !loadingComments,
-                        retryTestTag = "issue-comments-retry",
+                        retryButtonTag = "issue-comments-retry",
                         onRetry = { scope.launch { loadComments() } }
                     )
                 }
@@ -580,6 +598,9 @@ internal fun GitHubIssueDetailScreen(
                                         }
                                         is CreateIssueCommentResult.Failure -> {
                                             commentSubmitting = false
+                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                reportSessionExpiredOnce()
+                                            }
                                             if (result.statusCode == 403) {
                                                 commentError = "Você não tem permissão para comentar nesta issue."
                                             } else {

@@ -26,7 +26,7 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
-      - run: ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug --continue --build-cache --console=plain
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug detekt --continue --build-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: controlegithub-debug
@@ -40,6 +40,7 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.*
+            app/build/reports/detekt/
           if-no-files-found: ignore
           retention-days: 14
   instrumented:
