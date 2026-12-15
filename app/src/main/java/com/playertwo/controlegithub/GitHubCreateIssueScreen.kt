@@ -2,16 +2,25 @@ package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +56,8 @@ internal fun GitHubCreateIssueScreen(
     isOffline: Boolean = false,
     onIssueCreated: (GitHubIssue) -> Unit,
     onCancel: () -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
+    isActive: Boolean = true
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
@@ -66,171 +77,218 @@ internal fun GitHubCreateIssueScreen(
         onUnauthorized = onSessionExpired
     )
 
-    BackHandler(enabled = !submitting, onBack = onCancel)
+    BackHandler(enabled = isActive) {
+        if (!submitting) onCancel()
+    }
 
-    ResponsiveScreenColumn(
+    Column(
         modifier = modifier
+            .fillMaxSize()
+            .imePadding()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onCancel, enabled = !submitting) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Cancelar criação de issue"
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Text(
-            text = "Nova issue",
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = repositoryFullName,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium
-        )
-
-        if (isOffline) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Modo offline: Conexão necessária para abrir issues. A submissão foi desabilitada.",
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = title,
-            onValueChange = {
-                title = it
-                if (titleError != null && it.isNotBlank()) {
-                    titleError = null
-                }
-            },
-            label = { Text("Título *") },
-            placeholder = { Text("Resumo objetivo do problema ou tarefa") },
-            isError = titleError != null,
-            supportingText = titleError?.let { error ->
-                { Text(text = error, color = MaterialTheme.colorScheme.error) }
-            },
-            singleLine = true,
-            enabled = !submitting && !isOffline,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("create_issue_title_input")
-        )
-
-        MarkdownEditor(
-            value = body,
-            onValueChange = { body = it },
-            label = "Descrição (opcional)",
-            placeholder = "Descreva contexto, passos para reproduzir ou detalhes adicionais",
-            fieldTag = "create_issue_body_input",
-            minLines = 5,
-            enabled = !submitting && !isOffline,
-            draftKey = draftKey,
-            mentionLogins = mentions.logins,
-            mentionsLoading = mentions.loading
-        )
-
-        if (errorMessage != null) {
-            AccessibleStatusBanner(
-                text = errorMessage.orEmpty(),
-                isError = true
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            TextButton(
-                onClick = onCancel,
-                enabled = !submitting,
-                modifier = Modifier.testTag("create_issue_cancel_button")
-            ) {
-                Text("Cancelar")
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onCancel, enabled = !submitting) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Cancelar criação de issue"
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.Book,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = repositoryFullName,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text(
+                text = "Nova issue",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.accessibleHeading()
+            )
+
+            if (isOffline) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Modo offline: Conexão necessária para abrir issues. A submissão foi desabilitada.",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
             }
 
-            Button(
-                onClick = {
-                    if (isOffline) {
-                        errorMessage = "Não é possível criar issues no modo offline."
-                        return@Button
-                    }
-                    val trimmedTitle = title.trim()
-                    if (trimmedTitle.isEmpty()) {
-                        titleError = "O título da issue não pode ficar em branco."
-                        return@Button
-                    }
-                    titleError = null
-                    errorMessage = null
-                    submitting = true
-
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            createGitHubIssue(
-                                client = client,
-                                accessToken = accessToken,
-                                repository = repositoryFullName,
-                                title = trimmedTitle,
-                                body = body.takeIf(String::isNotBlank),
-                                isOffline = isOffline
-                            )
-                        }
-
-                        when (result) {
-                            is CreateIssueResult.Success -> {
-                                draftKey?.let { drafts?.delete(it) }
-                                submitting = false
-                                onIssueCreated(result.issue)
-                            }
-                            CreateIssueResult.EmptyTitle -> {
-                                titleError = "O título da issue não pode ficar em branco."
-                                submitting = false
-                            }
-                            CreateIssueResult.Offline -> {
-                                errorMessage = "Não é possível criar issues no modo offline."
-                                submitting = false
-                            }
-                            is CreateIssueResult.Failure -> {
-                                submitting = false
-                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                    onSessionExpired()
-                                } else if (result.statusCode == 403) {
-                                    errorMessage = "Você não tem permissão para abrir issues neste repositório."
-                                } else if (result.statusCode == 404) {
-                                    errorMessage = "Repositório não encontrado no GitHub."
-                                } else {
-                                    errorMessage = result.error.userMessage
-                                }
-                            }
-                        }
+            OutlinedTextField(
+                value = title,
+                onValueChange = {
+                    title = it
+                    if (titleError != null && it.isNotBlank()) {
+                        titleError = null
                     }
                 },
+                label = { Text("Título *") },
+                placeholder = { Text("Resumo objetivo do problema ou tarefa") },
+                isError = titleError != null,
+                supportingText = titleError?.let { error ->
+                    { Text(text = error, color = MaterialTheme.colorScheme.error) }
+                },
+                singleLine = true,
                 enabled = !submitting && !isOffline,
-                modifier = Modifier.testTag("create_issue_submit_button")
-            ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .testTag("create_issue_progress"),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Criando...")
-                } else {
-                    Text("Criar issue")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("create_issue_title_input")
+            )
+
+            MarkdownEditor(
+                value = body,
+                onValueChange = { body = it },
+                label = "Descrição (opcional)",
+                placeholder = "Descreva contexto, passos para reproduzir ou detalhes adicionais",
+                fieldTag = "create_issue_body_input",
+                minLines = 8,
+                enabled = !submitting && !isOffline,
+                draftKey = draftKey,
+                mentionLogins = mentions.logins,
+                mentionsLoading = mentions.loading
+            )
+
+            if (errorMessage != null) {
+                AccessibleStatusBanner(
+                    text = errorMessage.orEmpty(),
+                    isError = true
+                )
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onCancel,
+                        enabled = !submitting,
+                        modifier = Modifier.testTag("create_issue_cancel_button")
+                    ) {
+                        Text("Cancelar")
+                    }
+
+                    Button(
+                        onClick = {
+                            if (isOffline) {
+                                errorMessage = "Não é possível criar issues no modo offline."
+                                return@Button
+                            }
+                            val trimmedTitle = title.trim()
+                            if (trimmedTitle.isEmpty()) {
+                                titleError = "O título da issue não pode ficar em branco."
+                                return@Button
+                            }
+                            titleError = null
+                            errorMessage = null
+                            submitting = true
+
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    createGitHubIssue(
+                                        client = client,
+                                        accessToken = accessToken,
+                                        repository = repositoryFullName,
+                                        title = trimmedTitle,
+                                        body = body.takeIf(String::isNotBlank),
+                                        isOffline = isOffline
+                                    )
+                                }
+
+                                when (result) {
+                                    is CreateIssueResult.Success -> {
+                                        draftKey?.let { drafts?.delete(it) }
+                                        submitting = false
+                                        onIssueCreated(result.issue)
+                                    }
+                                    CreateIssueResult.EmptyTitle -> {
+                                        titleError = "O título da issue não pode ficar em branco."
+                                        submitting = false
+                                    }
+                                    CreateIssueResult.Offline -> {
+                                        errorMessage = "Não é possível criar issues no modo offline."
+                                        submitting = false
+                                    }
+                                    is CreateIssueResult.Failure -> {
+                                        submitting = false
+                                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                            onSessionExpired()
+                                        } else if (result.statusCode == 403) {
+                                            errorMessage = "Você não tem permissão para abrir issues neste repositório."
+                                        } else if (result.statusCode == 404) {
+                                            errorMessage = "Repositório não encontrado no GitHub."
+                                        } else {
+                                            errorMessage = result.error.userMessage
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !submitting && !isOffline,
+                        modifier = Modifier.testTag("create_issue_submit_button")
+                    ) {
+                        if (submitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .testTag("create_issue_progress"),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Criando...")
+                        } else {
+                            Text("Criar issue")
+                        }
+                    }
                 }
             }
         }
