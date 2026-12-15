@@ -189,7 +189,7 @@ internal fun GitHubCreateIssueScreen(
 
                         when (result) {
                             is CreateIssueResult.Success -> {
-                                draftKey?.let { drafts?.delete(it) }
+                                deleteMarkdownDraft(drafts, draftKey)
                                 submitting = false
                                 onIssueCreated(result.issue)
                             }

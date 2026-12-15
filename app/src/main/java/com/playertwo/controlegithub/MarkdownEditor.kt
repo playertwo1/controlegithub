@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,12 +34,17 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +52,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 internal const val MENTION_CACHE_MILLIS = 120_000L
+internal const val DRAFT_DEBOUNCE_MILLIS = 300L
 
 internal enum class MarkdownShortcut { BOLD, ITALIC, CODE, LINK, LIST, QUOTE }
 
@@ -241,15 +248,161 @@ internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStor
         stringSetPreferencesKey("mdraft_index_${account.lowercase(Locale.ROOT)}")
 }
 
-internal class MarkdownDraftWriter {
-    private val locks = ConcurrentHashMap<String, Mutex>()
+internal class MarkdownDraftWriter(
+    private val debounceMillis: Long = DRAFT_DEBOUNCE_MILLIS
+) {
+    private sealed interface PendingOperation {
+        data class Save(val text: String) : PendingOperation
+        data object Delete : PendingOperation
+    }
+
+    private class KeyState {
+        val mutex = Mutex()
+        val stateLock = Any()
+        var pending: PendingOperation? = null
+        var readyToDrain = false
+        var debounceJob: Job? = null
+        var debounceGeneration = 0L
+    }
+
+    private val states = ConcurrentHashMap<String, KeyState>()
+    private val fallbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun persist(scope: CoroutineScope, store: MarkdownDraftStore, key: String, text: String): Job {
-        val mutex = locks.computeIfAbsent(key) { Mutex() }
-        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (text.isEmpty()) return delete(scope, store, key)
+        val state = stateFor(key)
+        val previousDebounce: Job?
+        val generation: Long
+        synchronized(state.stateLock) {
+            state.pending = PendingOperation.Save(text)
+            state.readyToDrain = debounceMillis <= 0L
+            previousDebounce = state.debounceJob
+            generation = ++state.debounceGeneration
+            state.debounceJob = null
+        }
+        previousDebounce?.cancel()
+
+        if (debounceMillis <= 0L) {
+            return startDrain(scope, state, store, key)
+        }
+
+        val targetScope = if (scope.isActive) scope else fallbackScope
+        val job = targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var shouldDrain = false
+            try {
+                delay(debounceMillis)
+                synchronized(state.stateLock) {
+                    if (state.debounceGeneration == generation && state.pending != null) {
+                        state.debounceJob = null
+                        state.readyToDrain = true
+                        shouldDrain = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                synchronized(state.stateLock) {
+                    if (state.debounceGeneration == generation && state.pending != null) {
+                        state.debounceJob = null
+                        state.readyToDrain = true
+                        shouldDrain = true
+                    }
+                }
+                if (!shouldDrain) throw e
+            }
+            if (shouldDrain) {
+                withContext(NonCancellable) {
+                    drain(state, store, key)
+                }
+            }
+        }
+        val cancelObsolete = synchronized(state.stateLock) {
+            if (state.debounceGeneration == generation) {
+                if (job.isActive) state.debounceJob = job
+                false
+            } else {
+                true
+            }
+        }
+        if (cancelObsolete) job.cancel()
+        return job
+    }
+
+    fun delete(scope: CoroutineScope, store: MarkdownDraftStore, key: String): Job {
+        val state = stateFor(key)
+        val previousDebounce: Job?
+        synchronized(state.stateLock) {
+            state.pending = PendingOperation.Delete
+            state.readyToDrain = true
+            previousDebounce = state.debounceJob
+            state.debounceGeneration++
+            state.debounceJob = null
+        }
+        previousDebounce?.cancel()
+        return startDrain(scope, state, store, key)
+    }
+
+    suspend fun delete(store: MarkdownDraftStore, key: String) {
+        val state = stateFor(key)
+        val previousDebounce: Job?
+        synchronized(state.stateLock) {
+            state.pending = PendingOperation.Delete
+            state.readyToDrain = true
+            previousDebounce = state.debounceJob
+            state.debounceGeneration++
+            state.debounceJob = null
+        }
+        previousDebounce?.cancel()
+        withContext(NonCancellable) {
+            drain(state, store, key)
+        }
+    }
+
+    fun flush(scope: CoroutineScope, store: MarkdownDraftStore, key: String): Job {
+        val state = states[key] ?: return CompletableDeferred(Unit)
+        val previousDebounce: Job?
+        val hasPending: Boolean
+        synchronized(state.stateLock) {
+            previousDebounce = state.debounceJob
+            state.debounceGeneration++
+            state.debounceJob = null
+            hasPending = state.pending != null
+            if (hasPending) {
+                state.readyToDrain = true
+            }
+        }
+        previousDebounce?.cancel()
+        if (!hasPending) return CompletableDeferred(Unit)
+        return startDrain(scope, state, store, key)
+    }
+
+    private fun stateFor(key: String): KeyState = states.computeIfAbsent(key) { KeyState() }
+
+    private fun startDrain(
+        scope: CoroutineScope,
+        state: KeyState,
+        store: MarkdownDraftStore,
+        key: String
+    ): Job {
+        val targetScope = if (scope.isActive) scope else fallbackScope
+        return targetScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                mutex.withLock {
-                    if (text.isEmpty()) store.delete(key) else store.save(key, text)
+                drain(state, store, key)
+            }
+        }
+    }
+
+    private suspend fun drain(state: KeyState, store: MarkdownDraftStore, key: String) {
+        state.mutex.withLock {
+            while (true) {
+                val operation = synchronized(state.stateLock) {
+                    if (!state.readyToDrain) return@withLock
+                    val next = state.pending ?: return@withLock
+                    state.pending = null
+                    state.readyToDrain = false
+                    next
+                }
+                when (operation) {
+                    is PendingOperation.Save -> store.save(key, operation.text)
+                    PendingOperation.Delete -> store.delete(key)
                 }
             }
         }
@@ -257,6 +410,22 @@ internal class MarkdownDraftWriter {
 }
 
 private val markdownDraftWriter = MarkdownDraftWriter()
+
+internal suspend fun deleteMarkdownDraft(store: MarkdownDraftStore?, key: String?) {
+    if (store == null || key == null) return
+    markdownDraftWriter.delete(store, key)
+}
+
+internal fun applyEditorFieldChange(
+    current: TextFieldValue,
+    next: TextFieldValue,
+    onTextChanged: (String) -> Unit
+): TextFieldValue {
+    if (next.text != current.text) {
+        onTextChanged(next.text)
+    }
+    return next
+}
 
 @Composable
 internal fun rememberMentionLogins(
@@ -320,6 +489,19 @@ internal fun MarkdownEditor(
         markdownDraftWriter.persist(scope, store, draftKey, text)
     }
 
+    fun deleteDraft() {
+        if (store == null || draftKey == null) return
+        markdownDraftWriter.delete(scope, store, draftKey)
+    }
+
+    DisposableEffect(store, draftKey) {
+        onDispose {
+            if (store != null && draftKey != null) {
+                markdownDraftWriter.flush(scope, store, draftKey)
+            }
+        }
+    }
+
     LaunchedEffect(draftKey) {
         if (restored || userEdited) {
             restored = true
@@ -338,14 +520,15 @@ internal fun MarkdownEditor(
         if (!restored || value == field.text) return@LaunchedEffect
         val clearing = value.isEmpty() && field.text.isNotEmpty()
         field = TextFieldValue(value, TextRange(value.length))
-        if (clearing) persist("")
+        if (clearing) deleteDraft()
     }
 
     fun edit(next: TextFieldValue) {
-        userEdited = true
-        field = next
-        onValueChange(next.text)
-        persist(next.text)
+        field = applyEditorFieldChange(field, next) { text ->
+            userEdited = true
+            onValueChange(text)
+            persist(text)
+        }
     }
 
     val query = mentionQuery(field.text, field.selection.end)
