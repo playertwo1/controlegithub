@@ -131,23 +131,38 @@ internal fun AccessibleStatusBanner(
                 )
             }
             if (hasAction) {
-                TextButton(
+                StatusBannerActionButton(
+                    label = actionLabel!!,
+                    testTag = actionTestTag,
+                    color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
                     onClick = onAction!!,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier =
-                        Modifier
-                            .minTouchTargetHeight()
-                            .then(actionTestTag?.let(Modifier::testTag) ?: Modifier),
-                ) {
-                    Text(
-                        text = actionLabel!!,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
-                    )
-                }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun StatusBannerActionButton(
+    label: String,
+    testTag: String?,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        modifier =
+            Modifier
+                .minTouchTargetHeight()
+                .then(testTag?.let(Modifier::testTag) ?: Modifier),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+        )
     }
 }
 

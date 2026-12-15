@@ -633,7 +633,7 @@ internal fun GitHubPullRequestDetailScreen(
                             detail = value,
                             uiState =
                                 PullRequestActionUiState(
-                                    isOffline = isOffline,
+                                    isOffline = effectiveOffline,
                                     mutationInFlight = prMutationInFlight,
                                     mergeSubmitting = mergeSubmitting,
                                     stateChanging = stateChanging,
@@ -666,7 +666,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 onDismiss = { showMergeDialog = false },
                                 onConfirm = {
                                     showMergeDialog = false
-                                    if (isOffline) {
+                                    if (effectiveOffline) {
                                         prActionError = "Não é possível mesclar no modo offline."
                                         return@PullRequestMergeDialog
                                     }
@@ -692,7 +692,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                             commitTitle = titleArg,
                                                             commitMessage = messageArg,
                                                         ),
-                                                    isOffline = isOffline,
+                                                    isOffline = effectiveOffline,
                                                 )
                                             }
                                         mergeSubmitting = false
@@ -733,7 +733,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 onDismiss = { pendingStateChange = null },
                                 onConfirm = {
                                     pendingStateChange = null
-                                    if (isOffline) {
+                                    if (effectiveOffline) {
                                         prActionError =
                                             "Não é possível alterar o estado do pull request no modo offline."
                                         return@PullRequestStateConfirmDialog
@@ -752,7 +752,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                             pullNumber = value.number,
                                                             newState = targetStateToConfirm,
                                                         ),
-                                                    isOffline = isOffline,
+                                                    isOffline = effectiveOffline,
                                                 )
                                             }
                                         stateChanging = false

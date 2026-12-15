@@ -212,36 +212,35 @@ internal fun GitHubRepositoryWorkScreen(
         return
     }
     val currentIssue = if (appNavigator == null) selectedIssue else null
-    if (currentIssue != null) {
-        GitHubIssueDetailScreen(
-            modifier = modifier,
-            client = client,
-            session = session,
-            issue = currentIssue,
-            onBack = { selectedIssue = null },
-            onSessionExpired = onSessionExpired,
-            onAppearance = onAppearance,
-            isOffline = isOffline || issuesOfflineCache,
-            isActive = isActive,
-            cacheStore = cacheStore,
-        )
-        return
-    }
-
     val currentPullRequest = if (appNavigator == null) selectedPullRequest else null
-    if (currentPullRequest != null) {
-        GitHubPullRequestDetailScreen(
-            modifier = modifier,
-            client = client,
-            session = session,
-            pullRequest = currentPullRequest,
-            onBack = { selectedPullRequest = null },
-            onSessionExpired = onSessionExpired,
-            onAppearance = onAppearance,
-            isOffline = isOffline || pullsOfflineCache,
-            isActive = isActive,
-            cacheStore = cacheStore,
-        )
+    if (currentIssue != null || currentPullRequest != null) {
+        if (currentIssue != null) {
+            GitHubIssueDetailScreen(
+                modifier = modifier,
+                client = client,
+                session = session,
+                issue = currentIssue,
+                onBack = { selectedIssue = null },
+                onSessionExpired = onSessionExpired,
+                onAppearance = onAppearance,
+                isOffline = isOffline || issuesOfflineCache,
+                isActive = isActive,
+                cacheStore = cacheStore,
+            )
+        } else if (currentPullRequest != null) {
+            GitHubPullRequestDetailScreen(
+                modifier = modifier,
+                client = client,
+                session = session,
+                pullRequest = currentPullRequest,
+                onBack = { selectedPullRequest = null },
+                onSessionExpired = onSessionExpired,
+                onAppearance = onAppearance,
+                isOffline = isOffline || pullsOfflineCache,
+                isActive = isActive,
+                cacheStore = cacheStore,
+            )
+        }
         return
     }
 
