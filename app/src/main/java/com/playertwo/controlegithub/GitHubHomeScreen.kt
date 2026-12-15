@@ -213,7 +213,7 @@ internal fun GitHubHomeScreen(
             }
             AccountMetric(loadedProfile.followers, "Seguidores", Modifier.fillMaxWidth())
             Text(
-                "As contagens vêm de GET /user. Repositórios compartilhados por colaboração ou organização podem não estar incluídos.",
+                "As contagens refletem o resumo da sua conta no GitHub. Repositórios compartilhados por colaboração ou organização podem não estar incluídos.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp

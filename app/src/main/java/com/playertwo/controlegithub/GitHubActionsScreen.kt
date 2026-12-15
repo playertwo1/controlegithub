@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,9 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,7 +141,7 @@ internal fun GitHubActionsScreen(
                 val run = selectedRun!!
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(run.workflowName ?: selectedWorkflow?.name ?: "Workflow indisponível", fontWeight = FontWeight.SemiBold)
-                    Text("Branch: ${run.branch ?: "Indisponível"} · Evento: ${run.event}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Branch: ${run.branch ?: "Indisponível"} · Evento: ${workflowEventLabel(run.event)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Status: ${workflowRunStatusLabel(run.status)}")
                     Text("Conclusão: ${workflowConclusionLabel(run.conclusion, run.status)}")
                     run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -217,7 +223,7 @@ private fun RunCard(run: GitHubWorkflowRun, fallbackWorkflowName: String, onClic
             Text("#${run.runNumber}")
             Text(workflowConclusionLabel(run.conclusion, run.status), color = MaterialTheme.colorScheme.primary)
         }
-        Text("${workflowRunStatusLabel(run.status)} · ${run.branch ?: "Branch indisponível"} · ${run.event}",
+        Text("${workflowRunStatusLabel(run.status)} · ${run.branch ?: "Branch indisponível"} · ${workflowEventLabel(run.event)}",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         run.createdAt?.let { Text(formatActionsDate(it), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
     }
@@ -394,7 +400,8 @@ private fun JobLogsContent(
         item {
             AccessibleStatusBanner(
                 text = "Os logs podem conter dados sensíveis. Evite compartilhá-los.",
-                isError = true
+                isError = false,
+                leadingIcon = Icons.Outlined.Info
             )
         }
         when (val current = result) {
@@ -418,7 +425,8 @@ private fun JobLogsContent(
                 if (current.truncated) item {
                     AccessibleStatusBanner(
                         text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
-                        isError = true
+                        isError = false,
+                        leadingIcon = Icons.Outlined.Description
                     )
                 }
                 item {
@@ -428,9 +436,21 @@ private fun JobLogsContent(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
-                        Column(Modifier.padding(12.dp)) {
-                            chunks.forEach { chunk ->
-                                Text(text = chunk, style = MaterialTheme.typography.bodySmall)
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(12.dp)
+                            ) {
+                                chunks.forEach { chunk ->
+                                    Text(
+                                        text = chunk,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
