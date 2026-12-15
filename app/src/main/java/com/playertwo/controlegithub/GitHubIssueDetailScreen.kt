@@ -287,7 +287,7 @@ internal fun GitHubIssueDetailScreen(
                                     }
                                     when (result) {
                                         is EditIssueResult.Success -> {
-                                            drafts?.delete(editDraftKey)
+                                            drafts?.let { markdownDraftWriter.delete(it, editDraftKey) }
                                             detail = GitHubIssueDetailResult.Loaded(result.detail)
                                             editingIssue = false
                                             editSubmitting = false
@@ -565,7 +565,7 @@ internal fun GitHubIssueDetailScreen(
                                     }
                                     when (result) {
                                         is CreateIssueCommentResult.Success -> {
-                                            drafts?.delete(commentDraftKey)
+                                            drafts?.let { markdownDraftWriter.delete(it, commentDraftKey) }
                                             comments = comments + result.comment
                                             newCommentText = ""
                                             commentSubmitting = false

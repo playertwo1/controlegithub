@@ -766,7 +766,7 @@ internal fun GitHubPullRequestDetailScreen(
                                         }
                                         when (result) {
                                             is CreatePullRequestCommentResult.Success -> {
-                                                drafts?.delete(commentDraftKey)
+                                                drafts?.let { markdownDraftWriter.delete(it, commentDraftKey) }
                                                 comments = comments + result.comment
                                                 newCommentText = ""
                                                 commentSubmitting = false

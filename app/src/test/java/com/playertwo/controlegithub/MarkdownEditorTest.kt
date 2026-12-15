@@ -5,11 +5,14 @@ import java.net.InetSocketAddress
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,10 +151,149 @@ class MarkdownEditorTest {
         deleteJob.join()
 
         assertEquals(
-            listOf("start:primeiro", "end:primeiro", "start:segundo", "end:segundo", "start:delete", "end:delete"),
+            listOf("start:primeiro", "end:primeiro", "start:delete", "end:delete"),
             operations
         )
         assertNull(backing.load(key))
+        assertEquals(0, writer.activeKeyCountForTest())
+    }
+
+    @Test fun draftWriterCoalescesFiftyRapidWritesDuringActiveSave() = runBlocking {
+        val firstSaveStarted = CompletableDeferred<Unit>()
+        val allowFirstSaveToFinish = CompletableDeferred<Unit>()
+        val savedTexts = mutableListOf<String>()
+        val backing = MemoryMarkdownDraftStore()
+        val store = object : MarkdownDraftStore {
+            override suspend fun load(key: String): String? = backing.load(key)
+            override suspend fun save(key: String, text: String) {
+                savedTexts.add(text)
+                if (savedTexts.size == 1) {
+                    firstSaveStarted.complete(Unit)
+                    allowFirstSaveToFinish.await()
+                }
+                backing.save(key, text)
+            }
+            override suspend fun delete(key: String) = backing.delete(key)
+            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+        }
+        val writer = MarkdownDraftWriter()
+        val key = markdownDraftKey("rafa", "acme/app", "issue-42-comment")
+        val scope = CoroutineScope(Job() + Dispatchers.Default)
+
+        val jobs = mutableListOf<Job>()
+        val builder = StringBuilder()
+        repeat(50) { index ->
+            builder.append(('a'.code + (index % 26)).toChar())
+            jobs.add(writer.persist(scope, store, key, builder.toString()))
+            if (index == 0) {
+                firstSaveStarted.await()
+            }
+        }
+
+        allowFirstSaveToFinish.complete(Unit)
+        jobs.forEach { it.join() }
+
+        assertTrue("Expected at most 2 saves, got ${savedTexts.size}: $savedTexts", savedTexts.size <= 2)
+        assertEquals(builder.toString(), backing.load(key))
+        assertEquals(0, writer.activeKeyCountForTest())
+        scope.cancel()
+    }
+
+    @Test fun coordinatedDeleteSupersedesQueuedSavesAndLeavesKeyAbsent() = runBlocking {
+        val firstSaveStarted = CompletableDeferred<Unit>()
+        val allowFirstSaveToFinish = CompletableDeferred<Unit>()
+        val savedTexts = mutableListOf<String>()
+        val backing = MemoryMarkdownDraftStore()
+        val store = object : MarkdownDraftStore {
+            override suspend fun load(key: String): String? = backing.load(key)
+            override suspend fun save(key: String, text: String) {
+                savedTexts.add(text)
+                if (text == "rascunho-1") {
+                    firstSaveStarted.complete(Unit)
+                    allowFirstSaveToFinish.await()
+                }
+                backing.save(key, text)
+            }
+            override suspend fun delete(key: String) = backing.delete(key)
+            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+        }
+        val writer = MarkdownDraftWriter()
+        val key = markdownDraftKey("rafa", "acme/app", "issue-9-edit")
+        val editorScope = CoroutineScope(Job() + Dispatchers.Default)
+        val submitScope = CoroutineScope(Job() + Dispatchers.Default)
+
+        val firstJob = writer.persist(editorScope, store, key, "rascunho-1")
+        firstSaveStarted.await()
+        val queuedJob = writer.persist(editorScope, store, key, "rascunho-2")
+        val deleteJob = submitScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            writer.delete(store, key)
+        }
+        editorScope.cancel()
+        allowFirstSaveToFinish.complete(Unit)
+
+        firstJob.join()
+        queuedJob.join()
+        deleteJob.join()
+
+        assertEquals(listOf("rascunho-1"), savedTexts)
+        assertNull(backing.load(key))
+        assertEquals(0, writer.activeKeyCountForTest())
+        submitScope.cancel()
+    }
+
+    @Test fun coordinatedClearAccountPreventsInFlightAndQueuedSavesFromResurrecting() = runBlocking {
+        val firstSaveStarted = CompletableDeferred<Unit>()
+        val allowFirstSaveToFinish = CompletableDeferred<Unit>()
+        val savedTexts = mutableListOf<String>()
+        val backing = MemoryMarkdownDraftStore()
+        val store = object : MarkdownDraftStore {
+            override suspend fun load(key: String): String? = backing.load(key)
+            override suspend fun save(key: String, text: String) {
+                savedTexts.add(text)
+                if (text == "em-voo") {
+                    firstSaveStarted.complete(Unit)
+                    allowFirstSaveToFinish.await()
+                }
+                backing.save(key, text)
+            }
+            override suspend fun delete(key: String) = backing.delete(key)
+            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+        }
+        val writer = MarkdownDraftWriter()
+        val key1 = markdownDraftKey("Rafa", "acme/app", "issue-1-comment")
+        val key2 = markdownDraftKey("Rafa", "acme/app", "pr-2-comment")
+        val otherAccountKey = markdownDraftKey("outra", "acme/app", "issue-1-comment")
+        backing.save(key2, "antigo")
+        backing.save(otherAccountKey, "mantido")
+        val editorScope = CoroutineScope(Job() + Dispatchers.Default)
+        val logoutScope = CoroutineScope(Job() + Dispatchers.Default)
+
+        val inFlightJob = writer.persist(editorScope, store, key1, "em-voo")
+        firstSaveStarted.await()
+        val queuedJob = writer.persist(editorScope, store, key1, "na-fila")
+        val clearJob = logoutScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            writer.clearAccount(store, "Rafa")
+        }
+        editorScope.cancel()
+        allowFirstSaveToFinish.complete(Unit)
+
+        inFlightJob.join()
+        queuedJob.join()
+        clearJob.join()
+
+        assertEquals(listOf("em-voo"), savedTexts)
+        assertNull(backing.load(key1))
+        assertNull(backing.load(key2))
+        assertEquals("mantido", backing.load(otherAccountKey))
+        assertEquals(0, writer.activeKeyCountForTest())
+        logoutScope.cancel()
+    }
+
+    @Test fun editorTextChangeGuardIgnoresCursorOnlyUpdates() {
+        assertFalse(hasEditorTextChanged("texto", "texto"))
+        assertFalse(hasEditorTextChanged("", ""))
+        assertTrue(hasEditorTextChanged("texto", "texto!"))
+        assertTrue(hasEditorTextChanged("texto", ""))
     }
 
     private fun mentionServer(status: Int, body: String) = object : AutoCloseable {

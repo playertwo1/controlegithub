@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
                                 val login = expired.user.login
                                 withContext(Dispatchers.IO) {
                                     try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
+                                    try { markdownDraftWriter.clearAccount(draftStore, login) } catch (_: Exception) {}
                                     try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
                                 }
                                 try {
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                             if (login != null) {
                                 withContext(Dispatchers.IO) {
                                     try { cacheStore.clear(login) } catch (_: Exception) {}
-                                    try { draftStore.clearAccount(login) } catch (_: Exception) {}
+                                    try { markdownDraftWriter.clearAccount(draftStore, login) } catch (_: Exception) {}
                                     try { recentRepositoriesStore.clear(login) } catch (_: Exception) {}
                                 }
                             }
