@@ -456,7 +456,7 @@ class DailySummaryTest {
 
     @Test
     fun loaderPropagatesUnauthorizedWithoutFallingBackToCache() = runBlocking {
-        val cacheStore = InMemoryTestCacheStore(nowMillis = now.toEpochMilli())
+        val cacheStore = InMemoryTestCacheStore(nowMillis = now.minusSeconds(600).toEpochMilli())
         cacheStore.put("octocat", GitHubNotificationPager.FIRST_PAGE_PATH, "[]")
         cacheStore.put("octocat", githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL), "[]")
 
@@ -513,12 +513,256 @@ class DailySummaryTest {
             assertEquals(0, summary.monitoredCiRepositories)
         }
     }
+
+    @Test
+    fun loaderServesFreshCacheWithoutNetworkOrCacheWritesAndPreservesMetrics() = runBlocking {
+        val recentUpdated = now.minusSeconds(1800).toString()
+        val runCreated = now.minusSeconds(900).toString()
+        val notificationsJson = """
+            [
+              {
+                "id": "10",
+                "unread": true,
+                "reason": "review_requested",
+                "updated_at": "$recentUpdated",
+                "subject": {"title": "Review PR #7", "type": "PullRequest"},
+                "repository": {"id": 10, "full_name": "octocat/repo-1"}
+              }
+            ]
+        """.trimIndent()
+        val issuesJson = """
+            [
+              {
+                "number": 42,
+                "title": "Fix cache",
+                "state": "open",
+                "html_url": "https://github.com/octocat/repo-1/issues/42",
+                "repository": {"full_name": "octocat/repo-1"},
+                "user": {"login": "octocat"},
+                "assignees": [],
+                "labels": [],
+                "updated_at": "$recentUpdated"
+              }
+            ]
+        """.trimIndent()
+        val runsJson = """
+            {"workflow_runs":[{"id":1001,"workflow_id":1,"name":"CI","run_number":1,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$runCreated"}]}
+        """.trimIndent()
+
+        var currentNow = now
+        val cacheStore = InMemoryTestCacheStore(nowMillisProvider = { currentNow.toEpochMilli() })
+        val recentStore = InMemoryRecentRepositoriesStore(
+            mapOf(
+                "octocat" to (1..5).map { idx ->
+                    RecentRepositoryEntry(idx.toLong(), "octocat", "repo-$idx", "octocat/repo-$idx")
+                }
+            )
+        )
+
+        StubDailySummaryServer(
+            responderWithHeaders = { path, _ ->
+                when (path) {
+                    GitHubNotificationPager.FIRST_PAGE_PATH -> StubResponse(200, notificationsJson, etag = "\"notif-v1\"")
+                    githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> StubResponse(200, issuesJson, etag = "\"issues-v1\"")
+                    "/repos/octocat/repo-1/actions/runs?per_page=20" -> StubResponse(200, runsJson, etag = "\"runs-1\"")
+                    else -> StubResponse(200, """{"workflow_runs":[]}""", etag = "\"runs-empty\"")
+                }
+            }
+        ).use { server ->
+            val loader = DailySummaryLoader(
+                client = GitHubHttpClient(server.baseUri),
+                cacheStore = cacheStore,
+                recentRepositoriesStore = recentStore,
+                nowProvider = { currentNow },
+                zoneIdProvider = { zoneSaoPaulo }
+            )
+            val session = GitHubSession(
+                GitHubUser("octocat", "https://github.com/octocat"),
+                SessionCredentials("token-123")
+            )
+
+            // Cold load: 7 HTTP requests, 1 batched cache write of 7 entries, 0 standalone puts
+            val coldResult = loader.load(session, forceRefresh = false)
+            val coldSummary = coldResult.summary!!
+            assertEquals(7, server.requestedPaths.size)
+            assertEquals(1, cacheStore.putBatchCalls)
+            assertEquals(7, cacheStore.lastBatchSize)
+            assertEquals(0, cacheStore.putCalls)
+
+            // Subsequent load within freshness TTL (30s later): 0 HTTP requests, 0 cache writes
+            currentNow = now.plusSeconds(30)
+            val requestsBefore = server.requestedPaths.size
+            val batchWritesBefore = cacheStore.putBatchCalls
+            val updatesBefore = cacheStore.updateTimestampCalls
+
+            val freshResult = loader.load(session, forceRefresh = false)
+            val freshSummary = freshResult.summary!!
+
+            assertEquals(requestsBefore, server.requestedPaths.size)
+            assertEquals(batchWritesBefore, cacheStore.putBatchCalls)
+            assertEquals(updatesBefore, cacheStore.updateTimestampCalls)
+            assertEquals(coldSummary.metrics.totalNotifications, freshSummary.metrics.totalNotifications)
+            assertEquals(coldSummary.metrics.unreadNotifications, freshSummary.metrics.unreadNotifications)
+            assertEquals(coldSummary.metrics.reviewRequests, freshSummary.metrics.reviewRequests)
+            assertEquals(coldSummary.metrics.successfulWorkflows, freshSummary.metrics.successfulWorkflows)
+            assertEquals(coldSummary.metrics.failedWorkflows, freshSummary.metrics.failedWorkflows)
+            assertEquals(coldSummary.metrics.activeIssues, freshSummary.metrics.activeIssues)
+            assertEquals(coldSummary.monitoredCiRepositories, freshSummary.monitoredCiRepositories)
+        }
+    }
+
+    @Test
+    fun loaderForceRefreshAndTtlExpirySendIfNoneMatchAndReturnLiveOn304() = runBlocking {
+        val recentUpdated = now.minusSeconds(1800).toString()
+        val notificationsJson = """
+            [
+              {
+                "id": "10",
+                "unread": true,
+                "reason": "mention",
+                "updated_at": "$recentUpdated",
+                "subject": {"title": "Ping", "type": "Issue"},
+                "repository": {"id": 10, "full_name": "octocat/repo-1"}
+              }
+            ]
+        """.trimIndent()
+        val issuesJson = "[]"
+        val runsJson = """
+            {"workflow_runs":[{"id":1001,"workflow_id":1,"name":"CI","run_number":1,"event":"push","status":"completed","conclusion":"success","head_branch":"main","created_at":"$recentUpdated"}]}
+        """.trimIndent()
+
+        var currentNow = now
+        val cacheStore = InMemoryTestCacheStore(nowMillisProvider = { currentNow.toEpochMilli() })
+        val recentStore = InMemoryRecentRepositoriesStore(
+            mapOf("octocat" to listOf(RecentRepositoryEntry(1L, "octocat", "repo-1", "octocat/repo-1")))
+        )
+
+        StubDailySummaryServer(
+            responderWithHeaders = { path, headers ->
+                val expectedEtag = when (path) {
+                    GitHubNotificationPager.FIRST_PAGE_PATH -> "\"etag-notif\""
+                    githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> "\"etag-issues\""
+                    "/repos/octocat/repo-1/actions/runs?per_page=20" -> "\"etag-runs\""
+                    else -> null
+                }
+                if (expectedEtag != null && headers["if-none-match"] == expectedEtag) {
+                    StubResponse(304, "", etag = expectedEtag)
+                } else {
+                    when (path) {
+                        GitHubNotificationPager.FIRST_PAGE_PATH -> StubResponse(200, notificationsJson, etag = expectedEtag)
+                        githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> StubResponse(200, issuesJson, etag = expectedEtag)
+                        "/repos/octocat/repo-1/actions/runs?per_page=20" -> StubResponse(200, runsJson, etag = expectedEtag)
+                        else -> StubResponse(404, "{}")
+                    }
+                }
+            }
+        ).use { server ->
+            val loader = DailySummaryLoader(
+                client = GitHubHttpClient(server.baseUri),
+                cacheStore = cacheStore,
+                recentRepositoriesStore = recentStore,
+                nowProvider = { currentNow },
+                zoneIdProvider = { zoneSaoPaulo },
+                freshnessTtlMillis = 60_000L
+            )
+            val session = GitHubSession(
+                GitHubUser("octocat", "https://github.com/octocat"),
+                SessionCredentials("token-123")
+            )
+
+            // Initial load (200 OK)
+            val first = loader.load(session, forceRefresh = false).summary!!
+            assertEquals(DailySummaryDataSource.ONLINE, first.dataSource)
+            assertEquals(3, server.requestedPaths.size)
+
+            // Manual forceRefresh within TTL sends If-None-Match and receives 304 -> LIVE + timestamp updated
+            currentNow = now.plusSeconds(10)
+            val forced = loader.load(session, forceRefresh = true).summary!!
+            assertEquals(DailySummaryDataSource.ONLINE, forced.dataSource)
+            assertEquals(DailySummarySourceStatus.LIVE, forced.notificationsStatus)
+            assertEquals(DailySummarySourceStatus.LIVE, forced.workflowsStatus)
+            assertEquals(DailySummarySourceStatus.LIVE, forced.issuesStatus)
+            assertEquals(1, forced.metrics.totalNotifications)
+            assertEquals(1, forced.metrics.successfulWorkflows)
+            assertEquals(3, cacheStore.updateTimestampCalls)
+            assertEquals(
+                currentNow.toEpochMilli(),
+                cacheStore.get("octocat", GitHubNotificationPager.FIRST_PAGE_PATH)?.createdAtMillis
+            )
+
+            // After TTL expiry (65s later), non-forced load also revalidates with If-None-Match -> 304 LIVE
+            currentNow = currentNow.plusSeconds(65)
+            val expired = loader.load(session, forceRefresh = false).summary!!
+            assertEquals(DailySummaryDataSource.ONLINE, expired.dataSource)
+            assertEquals(6, cacheStore.updateTimestampCalls)
+            assertEquals(6, server.receivedIfNoneMatchHeaders.size)
+        }
+    }
+
+    @Test
+    fun loaderForceRefreshAfterPartialFailureRevalidatesAndClearsPartial() = runBlocking {
+        val recentUpdated = now.minusSeconds(1200).toString()
+        var failIssues = true
+        var currentNow = now
+        val cacheStore = InMemoryTestCacheStore(nowMillisProvider = { currentNow.toEpochMilli() })
+
+        StubDailySummaryServer(
+            responderWithHeaders = { path, headers ->
+                when (path) {
+                    GitHubNotificationPager.FIRST_PAGE_PATH -> {
+                        if (headers["if-none-match"] == "\"n-1\"") StubResponse(304, "", etag = "\"n-1\"")
+                        else StubResponse(200, "[]", etag = "\"n-1\"")
+                    }
+                    githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL) -> {
+                        if (failIssues) StubResponse(503, "{}")
+                        else StubResponse(
+                            200,
+                            """[{"number":7,"title":"Recovered","state":"open","html_url":"https://github.com/octocat/r/issues/7","repository":{"full_name":"octocat/r"},"user":{"login":"octocat"},"assignees":[],"labels":[],"updated_at":"$recentUpdated"}]""",
+                            etag = "\"i-1\""
+                        )
+                    }
+                    else -> StubResponse(404, "{}")
+                }
+            }
+        ).use { server ->
+            val loader = DailySummaryLoader(
+                client = GitHubHttpClient(server.baseUri),
+                cacheStore = cacheStore,
+                recentRepositoriesStore = InMemoryRecentRepositoriesStore(),
+                nowProvider = { currentNow },
+                zoneIdProvider = { zoneSaoPaulo }
+            )
+            val session = GitHubSession(
+                GitHubUser("octocat", "https://github.com/octocat"),
+                SessionCredentials("token-123")
+            )
+
+            val partial = loader.load(session, forceRefresh = false).summary!!
+            assertEquals(DailySummaryDataSource.PARTIAL, partial.dataSource)
+            assertEquals(DailySummarySourceStatus.UNAVAILABLE, partial.issuesStatus)
+
+            // Recover and force refresh immediately (within TTL)
+            failIssues = false
+            currentNow = now.plusSeconds(5)
+            val recovered = loader.load(session, forceRefresh = true).summary!!
+            assertEquals(DailySummaryDataSource.ONLINE, recovered.dataSource)
+            assertEquals(DailySummarySourceStatus.LIVE, recovered.notificationsStatus)
+            assertEquals(DailySummarySourceStatus.LIVE, recovered.issuesStatus)
+            assertEquals(1, recovered.metrics.activeIssues)
+        }
+    }
 }
 
 private class InMemoryTestCacheStore(
-    private val nowMillis: Long
+    private val nowMillisProvider: () -> Long
 ) : GitHubCacheStore {
+    constructor(nowMillis: Long) : this({ nowMillis })
+
     private val entries = ConcurrentHashMap<String, CachedResponse>()
+    var putCalls = 0
+    var putBatchCalls = 0
+    var lastBatchSize = 0
+    var updateTimestampCalls = 0
 
     private fun key(accountLogin: String, resourceKey: String): String =
         "${accountLogin.trim().lowercase(Locale.ROOT)}|${resourceKey.trim()}"
@@ -534,6 +778,8 @@ private class InMemoryTestCacheStore(
         ttlMillis: Long,
         etag: String?
     ): Boolean {
+        putCalls++
+        val nowMillis = nowMillisProvider()
         entries[key(accountLogin, resourceKey)] = CachedResponse(
             accountLogin = accountLogin.trim().lowercase(Locale.ROOT),
             resourceKey = resourceKey.trim(),
@@ -546,13 +792,44 @@ private class InMemoryTestCacheStore(
         return true
     }
 
+    override fun putBatch(entries: List<CachePutEntry>): Int {
+        putBatchCalls++
+        lastBatchSize = entries.size
+        val nowMillis = nowMillisProvider()
+        var written = 0
+        for (entry in entries) {
+            if (!isCacheableResource(entry.resourceKey, entry.payload)) continue
+            this.entries[key(entry.accountLogin, entry.resourceKey)] = CachedResponse(
+                accountLogin = entry.accountLogin.trim().lowercase(Locale.ROOT),
+                resourceKey = entry.resourceKey.trim(),
+                payload = entry.payload,
+                statusCode = entry.statusCode,
+                createdAtMillis = nowMillis,
+                expiresAtMillis = nowMillis + entry.ttlMillis,
+                etag = entry.etag
+            )
+            written++
+        }
+        return written
+    }
+
     override fun updateTimestamp(
         accountLogin: String,
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long,
         etag: String?
-    ): Boolean = false
+    ): Boolean {
+        val k = key(accountLogin, resourceKey)
+        val existing = entries[k] ?: return false
+        updateTimestampCalls++
+        entries[k] = existing.copy(
+            createdAtMillis = revalidatedAtMillis,
+            expiresAtMillis = revalidatedAtMillis + ttlMillis,
+            etag = etag ?: existing.etag
+        )
+        return true
+    }
 
     override fun clear(accountLogin: String): Boolean {
         val prefix = "${accountLogin.trim().lowercase(Locale.ROOT)}|"
@@ -566,12 +843,24 @@ private class InMemoryTestCacheStore(
     }
 }
 
+private data class StubResponse(
+    val statusCode: Int,
+    val body: String,
+    val etag: String? = null
+)
+
 private class StubDailySummaryServer(
-    private val responder: (String) -> Pair<Int, String>
+    private val responderWithHeaders: (String, Map<String, String>) -> StubResponse
 ) : AutoCloseable {
+    constructor(responder: (String) -> Pair<Int, String>) : this({ path, _ ->
+        val (status, body) = responder(path)
+        StubResponse(status, body)
+    })
+
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")
     val requestedPaths = CopyOnWriteArrayList<String>()
+    val receivedIfNoneMatchHeaders = CopyOnWriteArrayList<String>()
 
     private val worker = Thread {
         while (!server.isClosed) {
@@ -579,26 +868,41 @@ private class StubDailySummaryServer(
                 server.accept().use { socket ->
                     val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
                     val requestLine = reader.readLine() ?: return@use
-                    while (reader.readLine()?.isNotEmpty() == true) Unit
+                    val headers = mutableMapOf<String, String>()
+                    while (true) {
+                        val headerLine = reader.readLine() ?: break
+                        if (headerLine.isEmpty()) break
+                        val colon = headerLine.indexOf(':')
+                        if (colon > 0) {
+                            headers[headerLine.substring(0, colon).trim().lowercase(Locale.ROOT)] =
+                                headerLine.substring(colon + 1).trim()
+                        }
+                    }
+                    headers["if-none-match"]?.let { receivedIfNoneMatchHeaders += it }
                     val path = requestLine.split(' ').getOrNull(1) ?: "/"
                     requestedPaths += path
-                    val (status, body) = responder(path)
-                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                    val reason = when (status) {
+                    val response = responderWithHeaders(path, headers)
+                    val bytes = response.body.toByteArray(StandardCharsets.UTF_8)
+                    val reason = when (response.statusCode) {
                         200 -> "OK"
+                        304 -> "Not Modified"
                         401 -> "Unauthorized"
                         403 -> "Forbidden"
                         404 -> "Not Found"
                         else -> "Server Error"
                     }
+                    val etagHeader = response.etag?.let { "ETag: $it\r\n" } ?: ""
                     socket.getOutputStream().apply {
                         write(
-                            ("HTTP/1.1 $status $reason\r\n" +
+                            ("HTTP/1.1 ${response.statusCode} $reason\r\n" +
                                 "Content-Type: application/json\r\n" +
+                                etagHeader +
                                 "Content-Length: ${bytes.size}\r\n" +
                                 "Connection: close\r\n\r\n").toByteArray(StandardCharsets.US_ASCII)
                         )
-                        write(bytes)
+                        if (response.statusCode != 304) {
+                            write(bytes)
+                        }
                         flush()
                     }
                 }
