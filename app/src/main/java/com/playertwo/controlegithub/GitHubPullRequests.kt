@@ -153,6 +153,8 @@ internal sealed interface GitHubPullRequestPageResult {
 internal sealed interface GitHubPullRequestDetailResult {
     data class Loaded(
         val detail: GitHubPullRequestDetail,
+        val isOfflineCache: Boolean = false,
+        val cachedAtMillis: Long? = null,
     ) : GitHubPullRequestDetailResult
 
     data object Unavailable : GitHubPullRequestDetailResult
@@ -162,6 +164,22 @@ internal sealed interface GitHubPullRequestDetailResult {
         val retryAtEpochMillis: Long? = null,
     ) : GitHubPullRequestDetailResult
 }
+
+internal fun GitHubPullRequest.toFallbackDetail(): GitHubPullRequestDetail =
+    GitHubPullRequestDetail(
+        number = number,
+        title = title,
+        state = state,
+        repository = repository,
+        author = author,
+        body = null,
+        labels = labels,
+        headBranch = "Indisponível",
+        headSha = "",
+        headRepository = null,
+        baseBranch = "Indisponível",
+        baseRepository = repository,
+    )
 
 internal fun githubPullRequestsPath(filter: GitHubPullRequestFilter): String {
     val encodedQuery = URLEncoder.encode(filter.query, StandardCharsets.UTF_8.name())
@@ -486,6 +504,9 @@ internal class GitHubRepositoryPullRequestPager(
 internal class GitHubPullRequestLoader(
     private val client: GitHubHttpClient,
     private val accessToken: String,
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
     private var activeCall: GitHubHttpCall? = null
@@ -500,28 +521,20 @@ internal class GitHubPullRequestLoader(
 
     fun load(pullRequest: GitHubPullRequest): GitHubPullRequestDetailResult {
         val path = detailPath(pullRequest)
+        val cached = cacheStore?.let { store -> accountLogin?.let { login -> store.get(login, path) } }
         val call =
             synchronized(lock) {
                 if (cancelled) return GitHubPullRequestDetailResult.Failed(GitHubHttpError.CANCELLED)
-                client.get(path, accessToken).also { activeCall = it }
+                client.get(path, accessToken, ifNoneMatch = cached?.etag).also { activeCall = it }
             }
         return try {
             when (val result = call.execute()) {
                 is GitHubHttpResult.Failure -> {
-                    when (result.statusCode) {
-                        404, 410 -> GitHubPullRequestDetailResult.Unavailable
-                        else -> GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
-                    }
+                    handleFailure(pullRequest, cached, result)
                 }
 
                 is GitHubHttpResult.Success -> {
-                    try {
-                        GitHubPullRequestDetailResult.Loaded(
-                            parseGitHubPullRequestDetail(result.body, pullRequest.repository, pullRequest.number),
-                        )
-                    } catch (_: Exception) {
-                        GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
-                    }
+                    handleSuccess(path, pullRequest, cached, result, allowUnconditionalRetry = true)
                 }
             }
         } finally {
@@ -529,7 +542,119 @@ internal class GitHubPullRequestLoader(
         }
     }
 
+    private fun handleFailure(
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        result: GitHubHttpResult.Failure,
+    ): GitHubPullRequestDetailResult =
+        when {
+            result.statusCode == HTTP_NOT_FOUND || result.statusCode == HTTP_GONE -> {
+                GitHubPullRequestDetailResult.Unavailable
+            }
+
+            result.error == GitHubHttpError.NETWORK && cached != null -> {
+                val parsed =
+                    runCatching {
+                        parseGitHubPullRequestDetail(
+                            cached.payload,
+                            pullRequest.repository,
+                            pullRequest.number,
+                        )
+                    }.getOrNull()
+                if (parsed != null) {
+                    GitHubPullRequestDetailResult.Loaded(
+                        detail = parsed,
+                        isOfflineCache = true,
+                        cachedAtMillis = cached.createdAtMillis,
+                    )
+                } else {
+                    GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
+                }
+            }
+
+            else -> {
+                GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
+            }
+        }
+
+    private fun handleSuccess(
+        path: String,
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubPullRequestDetailResult =
+        if (response.statusCode == HTTP_NOT_MODIFIED) {
+            handleNotModified(path, pullRequest, cached, response, allowUnconditionalRetry)
+        } else {
+            val parsed =
+                runCatching {
+                    parseGitHubPullRequestDetail(response.body, pullRequest.repository, pullRequest.number)
+                }.getOrNull()
+            if (parsed == null) {
+                GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            } else {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)
+                }
+                GitHubPullRequestDetailResult.Loaded(parsed)
+            }
+        }
+
+    private fun handleNotModified(
+        path: String,
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubPullRequestDetailResult {
+        val cachedDetail =
+            cached?.let { entry ->
+                runCatching {
+                    parseGitHubPullRequestDetail(entry.payload, pullRequest.repository, pullRequest.number)
+                }.getOrNull()
+            }
+        return when {
+            cached != null && cachedDetail != null -> {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.updateTimestamp(
+                        accountLogin,
+                        path,
+                        nowMillis(),
+                        etag = response.headers.etag ?: cached.etag,
+                    )
+                }
+                GitHubPullRequestDetailResult.Loaded(cachedDetail)
+            }
+
+            allowUnconditionalRetry -> {
+                val freshCall =
+                    synchronized(lock) {
+                        if (cancelled) return GitHubPullRequestDetailResult.Failed(GitHubHttpError.CANCELLED)
+                        client.get(path, accessToken, ifNoneMatch = null).also { activeCall = it }
+                    }
+                when (val fresh = freshCall.execute()) {
+                    is GitHubHttpResult.Success -> {
+                        handleSuccess(path, pullRequest, cached, fresh, allowUnconditionalRetry = false)
+                    }
+
+                    is GitHubHttpResult.Failure -> {
+                        GitHubPullRequestDetailResult.Failed(fresh.error, fresh.retryAtEpochMillis)
+                    }
+                }
+            }
+
+            else -> {
+                GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            }
+        }
+    }
+
     companion object {
+        private const val HTTP_NOT_MODIFIED = 304
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_GONE = 410
+
         fun detailPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"
 
         fun commentsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
@@ -542,6 +667,8 @@ internal class GitHubPullRequestCommentPager(
     client: GitHubHttpClient,
     accessToken: String,
     pullRequest: GitHubPullRequest,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
 ) {
     private val pager =
         GitHubPaginator(
@@ -550,6 +677,8 @@ internal class GitHubPullRequestCommentPager(
             accessToken = accessToken,
             decode = ::parseGitHubPullRequestComments,
             itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
         )
 
     fun loadNext() = pager.loadNext()
@@ -561,6 +690,8 @@ internal class GitHubPullRequestReviewPager(
     client: GitHubHttpClient,
     accessToken: String,
     pullRequest: GitHubPullRequest,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
 ) {
     private val pager =
         GitHubPaginator(
@@ -569,6 +700,8 @@ internal class GitHubPullRequestReviewPager(
             accessToken = accessToken,
             decode = ::parseGitHubPullRequestReviews,
             itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
         )
 
     fun loadNext() = pager.loadNext()

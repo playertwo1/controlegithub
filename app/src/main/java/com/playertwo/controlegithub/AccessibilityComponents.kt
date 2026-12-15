@@ -70,53 +70,60 @@ internal fun Modifier.expandableButton(
 
 internal fun Modifier.accessibleModeToggle(selected: Boolean): Modifier = minTouchTargetHeight().semantics { this.selected = selected }
 
+@Suppress("LongParameterList")
 @Composable
 internal fun AccessibleStatusBanner(
     text: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     leadingIcon: ImageVector? = null,
+    actionLabel: String? = null,
+    actionTestTag: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val containerColor =
-        if (isError) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        }
+        if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
     val contentColor =
-        if (isError) {
-            MaterialTheme.colorScheme.onErrorContainer
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        }
+        if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    val hasAction = !actionLabel.isNullOrBlank() && onAction != null
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .politeLiveRegion(),
+        modifier = modifier.fillMaxWidth().then(if (hasAction) Modifier else Modifier.politeLiveRegion()),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp),
-                )
+            leadingIcon?.let { icon ->
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
             }
             Text(
                 text = text,
                 color = contentColor,
                 fontSize = 13.sp,
                 fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium,
+                modifier = Modifier.weight(1f).then(if (hasAction) Modifier.politeLiveRegion() else Modifier),
             )
+            if (hasAction) {
+                TextButton(
+                    onClick = onAction!!,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier =
+                        Modifier
+                            .minTouchTargetHeight()
+                            .then(actionTestTag?.let(Modifier::testTag) ?: Modifier),
+                ) {
+                    Text(
+                        text = actionLabel!!,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }

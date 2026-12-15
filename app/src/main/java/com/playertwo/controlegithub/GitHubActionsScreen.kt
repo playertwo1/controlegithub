@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubActionsScreen(
     modifier: Modifier,
@@ -63,8 +65,10 @@ internal fun GitHubActionsScreen(
     repository: GitHubRepository,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    isOffline: Boolean = false,
     isActive: Boolean = true,
 ) {
+    val offlineReconnect = LocalOfflineReconnect.current
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
         mutableStateOf<GitHubWorkflow?>(null)
@@ -121,9 +125,36 @@ internal fun GitHubActionsScreen(
             titleFontSize = 21.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
+            IconButton(
+                onClick = {
+                    if (isOffline) {
+                        offlineReconnect?.invoke()
+                    } else {
+                        refreshVersion++
+                    }
+                },
+                enabled = !activeLoading && (!isOffline || offlineReconnect != null),
+            ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
+        }
+
+        if (isOffline) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AccessibleStatusBanner(
+                    text = "Modo offline: Conexão necessária para consultar execuções e logs do GitHub Actions.",
+                    isError = false,
+                    leadingIcon = Icons.Outlined.Info,
+                    actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                    actionTestTag = "actions_offline_reconnect_button",
+                    onAction = offlineReconnect,
+                    modifier = Modifier.testTag("actions_offline_banner"),
+                )
+            }
+            return
         }
 
         when {

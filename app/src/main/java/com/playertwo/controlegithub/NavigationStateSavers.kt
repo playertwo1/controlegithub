@@ -21,6 +21,7 @@ internal sealed interface AppRoute {
 
     data class RepositoryActions(
         val repository: GitHubRepository,
+        val isOffline: Boolean = false,
     ) : AppRoute
 
     data class RepositoryCreateIssue(
@@ -376,6 +377,7 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                         is AppRoute.RepositoryActions -> {
                             add(ROUTE_REPO_ACTIONS)
                             encodeRepository(route.repository)
+                            add(route.isOffline)
                         }
 
                         is AppRoute.RepositoryCreateIssue -> {
@@ -443,10 +445,11 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                         }
 
                         ROUTE_REPO_ACTIONS -> {
-                            if (index + 13 > saved.size) return@listSaver emptyList()
+                            if (index + 14 > saved.size) return@listSaver emptyList()
                             val repo = decodeRepository(saved, index) ?: return@listSaver emptyList()
-                            add(AppRoute.RepositoryActions(repo))
-                            index += 13
+                            val isOffline = saved[index + 13] as? Boolean ?: return@listSaver emptyList()
+                            add(AppRoute.RepositoryActions(repo, isOffline = isOffline))
+                            index += 14
                         }
 
                         ROUTE_REPO_CREATE_ISSUE -> {

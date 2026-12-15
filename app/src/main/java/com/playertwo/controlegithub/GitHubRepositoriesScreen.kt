@@ -651,10 +651,14 @@ internal fun GitHubRepositoriesScreen(
                                 fontSize = 12.sp,
                             )
                             if (session.isOffline) {
+                                val onReconnect = LocalOfflineReconnect.current
                                 AccessibleStatusBanner(
                                     text = "Modo offline: Conexão necessária para pesquisar repositórios no GitHub.",
                                     isError = true,
                                     modifier = Modifier.testTag("global_search_offline_banner"),
+                                    actionLabel = if (onReconnect != null) "Reconectar" else null,
+                                    actionTestTag = "offline_reconnect_button",
+                                    onAction = onReconnect,
                                 )
                             }
                             Button(
