@@ -301,7 +301,7 @@ internal fun GitHubPullRequestsScreen(
                             appNavigator.push(
                                 AppRoute.PullRequestDetail(
                                     pullRequest = pullRequest,
-                                    isOffline = session.isOffline,
+                                    isOffline = isOfflineCache || session.isOffline,
                                 ),
                             )
                         } else {

@@ -528,18 +528,14 @@ internal fun ControleApp(
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.fillMaxSize().then(
-                            if (routeStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier,
+                            if (routeStack.isNotEmpty() || appearanceOpen) {
+                                Modifier.clearAndSetSemantics { }
+                            } else {
+                                Modifier
+                            },
                         ),
                     ) {
-                        if (appearanceOpen && routeStack.isEmpty()) {
-                            AppearanceScreen(
-                                Modifier.padding(padding),
-                                themeMode,
-                                preferenceError,
-                                onBack = { appearanceOpen = false },
-                                onThemeModeChange = onThemeModeChange,
-                            )
-                        } else if (!started) {
+                        if (!started) {
                             Welcome(
                                 Modifier.padding(padding),
                                 sessionRestoring,
@@ -809,7 +805,7 @@ internal fun ControleApp(
                                                     isOffline = route.isOffline || activeSession.isOffline,
                                                     onBack = popRoute,
                                                     onCreateIssue = {
-                                                        appNavigator.replaceTop(
+                                                        appNavigator.push(
                                                             AppRoute.RepositoryCreateIssue(
                                                                 repositoryFullName = route.repository.fullName,
                                                                 isOffline = route.isOffline || activeSession.isOffline,
@@ -819,6 +815,7 @@ internal fun ControleApp(
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
                                                     isActive = isActive,
+                                                    externalRefreshVersion = repositoryRefreshVersion,
                                                 )
                                             }
 
@@ -902,19 +899,24 @@ internal fun ControleApp(
                                     }
                                 }
                             }
-                            if (appearanceOpen) {
-                                Surface(
-                                    modifier = Modifier.fillMaxSize().zIndex((routeStack.size + MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1).toFloat()),
-                                    color = MaterialTheme.colorScheme.background,
-                                ) {
-                                    AppearanceScreen(
-                                        Modifier,
-                                        themeMode,
-                                        preferenceError,
-                                        onBack = { appearanceOpen = false },
-                                        onThemeModeChange = onThemeModeChange,
-                                    )
-                                }
+                        }
+                    }
+                    if (appearanceOpen) {
+                        Surface(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .zIndex((routeStack.size + MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1).toFloat()),
+                            color = MaterialTheme.colorScheme.background,
+                        ) {
+                            Box(Modifier.padding(padding).fillMaxSize()) {
+                                AppearanceScreen(
+                                    Modifier,
+                                    themeMode,
+                                    preferenceError,
+                                    onBack = { appearanceOpen = false },
+                                    onThemeModeChange = onThemeModeChange,
+                                )
                             }
                         }
                     }
