@@ -281,11 +281,12 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Voltar aos repositórios").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
             compose.onNode(tabMatcher("Início")).assertDoesNotExist()
@@ -293,14 +294,14 @@ class AuthenticatedNavigationTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Nova issue").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Nova issue").performClick()
+            compose.onNodeWithText("Nova issue").performScrollTo().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("create_issue_title_input").assertIsDisplayed()
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
-            compose.onNodeWithText("fixture-user/controlegithub").assertIsDisplayed()
+            compose.onNodeWithText("fixture-user/controlegithub").performScrollTo().assertIsDisplayed()
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -356,11 +357,12 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Voltar aos repositórios").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 

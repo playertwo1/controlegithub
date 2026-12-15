@@ -188,7 +188,7 @@ class MarkdownEditorUiTest {
         }
 
         compose.onNodeWithTag("editor_body").performTextInput("abcdef")
-        runBlocking { saveStarted.await() }
+        compose.waitUntil(10_000) { saveStarted.isCompleted }
         compose.onNodeWithTag("editor_body").performTextInputSelection(TextRange(3))
         compose.onNodeWithTag("editor_body_preview").performClick()
         compose.waitUntil(10_000) {
