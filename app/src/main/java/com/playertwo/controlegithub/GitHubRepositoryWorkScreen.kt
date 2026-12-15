@@ -74,6 +74,7 @@ internal fun GitHubRepositoryWorkScreen(
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
     isActive: Boolean = true,
+    externalRefreshVersion: Int = 0,
 ) {
     var selectedTab by rememberSaveable(repository.id, session.accessToken) {
         mutableStateOf(RepositoryWorkTab.ISSUES)
@@ -92,6 +93,7 @@ internal fun GitHubRepositoryWorkScreen(
             repository.fullName,
             selectedState,
             refreshVersion,
+            externalRefreshVersion,
             cacheStore,
         ) {
             GitHubRepositoryIssuePager(
@@ -112,6 +114,7 @@ internal fun GitHubRepositoryWorkScreen(
             repository.fullName,
             pullState,
             refreshVersion,
+            externalRefreshVersion,
             cacheStore,
         ) {
             GitHubRepositoryPullRequestPager(
