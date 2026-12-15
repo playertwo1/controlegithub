@@ -158,18 +158,38 @@ internal class GitHubActionsRepository(
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 }
 
+internal fun workflowEventLabel(event: String): String = when (event.lowercase()) {
+    "push" -> "Push"
+    "pull_request" -> "Pull request"
+    "pull_request_target" -> "Pull request (destino)"
+    "workflow_dispatch" -> "Execução manual"
+    "workflow_call" -> "Chamada de workflow"
+    "workflow_run" -> "Após outro workflow"
+    "schedule" -> "Agendado"
+    "release" -> "Release"
+    "issues" -> "Issue"
+    "issue_comment" -> "Comentário em issue"
+    "pull_request_review" -> "Revisão de pull request"
+    "merge_group" -> "Fila de merge"
+    "repository_dispatch" -> "Disparo externo"
+    "create" -> "Criação de branch ou tag"
+    "delete" -> "Remoção de branch ou tag"
+    "deployment", "deployment_status" -> "Implantação"
+    else -> "Outro evento"
+}
+
 internal fun workflowStateLabel(state: String): String = when (state.lowercase()) {
     "active" -> "Ativo"
     "disabled_manually" -> "Desativado manualmente"
     "disabled_inactivity" -> "Desativado por inatividade"
-    else -> "Estado desconhecido: $state"
+    else -> "Estado desconhecido"
 }
 
 internal fun workflowRunStatusLabel(status: String): String = when (status.lowercase()) {
     "queued", "requested", "waiting", "pending" -> "Na fila"
     "in_progress" -> "Em andamento"
     "completed" -> "Concluída"
-    else -> "Estado desconhecido: $status"
+    else -> "Estado desconhecido"
 }
 
 internal fun workflowConclusionLabel(conclusion: String?, status: String? = null): String = when (conclusion?.lowercase()) {
@@ -183,12 +203,12 @@ internal fun workflowConclusionLabel(conclusion: String?, status: String? = null
     "action_required" -> "Ação necessária"
     "stale" -> "Desatualizada"
     "startup_failure" -> "Falha ao iniciar"
-    else -> "Conclusão desconhecida: $conclusion"
+    else -> "Conclusão desconhecida"
 }
 
 internal fun actionJobStatusLabel(status: String): String = when (status.lowercase()) {
     "queued", "waiting", "pending" -> "Na fila"
     "in_progress" -> "Em andamento"
     "completed" -> "Concluído"
-    else -> "Estado desconhecido: $status"
+    else -> "Estado desconhecido"
 }

@@ -1,9 +1,5 @@
 package com.playertwo.controlegithub
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,8 +64,10 @@ internal fun GitHubRepositoryDetailScreen(
     isActive: Boolean = true,
     initialReleasesOpen: Boolean = false,
     initialReleaseId: Long? = null,
-    initialReleaseFallbackMessage: String? = null
+    initialReleaseFallbackMessage: String? = null,
+    externalRefreshVersion: Int = 0
 ) {
+    val appNavigator = LocalAppNavigator.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val recentStore = LocalRecentRepositoriesStore.current ?: remember(context) {
         DataStoreRecentRepositoriesStore(context)
@@ -209,7 +206,7 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = onBack)
-    LaunchedEffect(loader, socialClient, repository.id, refreshVersion) {
+    LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion) {
         loading = true
         socialError = null
         val (loadedResult, loadedSocial) = withContext(Dispatchers.IO) {
@@ -288,8 +285,20 @@ internal fun GitHubRepositoryDetailScreen(
             Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = {
-                    codeBranch = (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.defaultBranch
-                    codeOpen = true
+                    val branch = (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.defaultBranch
+                    if (appNavigator != null) {
+                        appNavigator.push(
+                            AppRoute.RepositoryCodeBrowser(
+                                owner = repository.owner,
+                                name = repository.name,
+                                defaultBranch = branch,
+                                isOffline = isOffline
+                            )
+                        )
+                    } else {
+                        codeBranch = branch
+                        codeOpen = true
+                    }
                 },
                 enabled = result is GitHubRepositoryDetailResult.Loaded,
                 modifier = Modifier.testTag("code_browser_button")
@@ -313,17 +322,7 @@ internal fun GitHubRepositoryDetailScreen(
             (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.fullName ?: repository.fullName
         githubRepositoryBrowserUrl(webRepositoryName)?.let { url ->
             TextButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                        // Resolve browsers, rather than an app claiming github.com deep links.
-                        selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
-                    }
-                    try {
-                        context.startActivity(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "Nenhum navegador disponível", Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onClick = { openExternalUriSafely(context, url) },
                 modifier = Modifier.testTag("repository_browser_button")
             ) {
                 Text("Abrir no navegador")
@@ -441,7 +440,7 @@ internal fun GitHubRepositoryDetailScreen(
                                     enabled = !isOffline && !socialBusy && socialState != null,
                                     label = {
                                         Text(
-                                            if (socialState?.watching == true) "Acompanhando (Watch)" else "Acompanhar (Watch)",
+                                            if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
                                             fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -478,13 +477,30 @@ internal fun GitHubRepositoryDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { actionsOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(AppRoute.RepositoryActions(repository))
+                                } else {
+                                    actionsOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("GitHub Actions")
                         }
                         Button(
-                            onClick = { createIssueOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryCreateIssue(
+                                            repositoryFullName = repository.fullName,
+                                            isOffline = isOffline
+                                        )
+                                    )
+                                } else {
+                                    createIssueOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Nova issue")
@@ -495,13 +511,30 @@ internal fun GitHubRepositoryDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { workOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryWork(
+                                            repository = repository,
+                                            isOffline = isOffline
+                                        )
+                                    )
+                                } else {
+                                    workOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f).testTag("repository_work_button")
                         ) {
                             Text("Issues e PRs")
                         }
                         Button(
-                            onClick = { releasesOpen = true },
+                            onClick = {
+                                if (appNavigator != null) {
+                                    appNavigator.push(AppRoute.RepositoryReleases(repository))
+                                } else {
+                                    releasesOpen = true
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Releases e APKs")
@@ -552,14 +585,9 @@ private fun DetailError(
     enabled: Boolean,
     onRetry: () -> Unit
 ) {
-    val retryDetail = retryAtEpochMillis?.let { deadline ->
-        val safeTime = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
-            .format(Date(deadline))
-        "Tente novamente após $safeTime."
-    }
-    AccessibleErrorBanner(
+    GitHubErrorBanner(
         message = error.userMessage,
-        detail = retryDetail,
+        retryAtEpochMillis = retryAtEpochMillis,
         retryEnabled = enabled,
         onRetry = onRetry
     )

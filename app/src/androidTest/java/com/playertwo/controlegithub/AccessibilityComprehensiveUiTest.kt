@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.FilterChip
@@ -83,7 +82,7 @@ class AccessibilityComprehensiveUiTest {
                 val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
                 val icons = listOf(
                     Icons.Outlined.Home,
-                    Icons.Outlined.Folder,
+                    AppIcons.Folder,
                     Icons.Outlined.CheckCircle,
                     Icons.Outlined.Notifications
                 )
@@ -853,8 +852,8 @@ class AccessibilityComprehensiveUiTest {
             compose.onNodeWithText("Destino").assertIsDisplayed().assert(isHeading())
             compose.onNodeWithText("Descrição").assertIsDisplayed().assert(isHeading())
 
-            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Checks do commit"))
-            compose.onNodeWithText("Checks do commit").assertIsDisplayed().assert(isHeading())
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Verificações do commit"))
+            compose.onNodeWithText("Verificações do commit").assertIsDisplayed().assert(isHeading())
 
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
             compose.onNodeWithTag("pr_comment_offline_banner")

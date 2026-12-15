@@ -77,7 +77,8 @@ internal fun GitHubReleasesScreen(
     initialReleaseId: Long? = null,
     initialReleaseFallbackMessage: String? = null,
     onBack: () -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
+    isActive: Boolean = true
 ) {
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     val pager = remember(client, accessToken, repository.id, cacheStore, accountLogin, refreshVersion) {
@@ -112,7 +113,7 @@ internal fun GitHubReleasesScreen(
             onBack()
         }
     }
-    BackHandler(onBack = closeSelectedOrBack)
+    BackHandler(enabled = isActive, onBack = closeSelectedOrBack)
     LaunchedEffect(pager, loadMoreVersion, initialReleaseId) {
         loading = true
         var page = withContext(Dispatchers.IO) { pager.loadNext() }
@@ -551,13 +552,9 @@ private fun ReleaseDetail(release: GitHubRelease, repository: GitHubRepository, 
         }
         item { AccessibleSectionHeading("Notas") }
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento.",
-                    modifier = Modifier.padding(18.dp),
-                    lineHeight = 22.sp
-                )
-            }
+            GitHubMarkdownContent(
+                markdown = release.body?.takeIf(String::isNotBlank) ?: "Sem notas de lançamento."
+            )
         }
     }
 
