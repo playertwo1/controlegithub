@@ -52,6 +52,9 @@ class MainActivity : ComponentActivity() {
             val favoriteOperations = remember { Mutex() }
             val apiClient = remember(context) { GitHubHttpClient() }
             val cacheStore = remember(context) { SQLiteGitHubCacheStore(context) }
+            DisposableEffect(cacheStore) {
+                onDispose { cacheStore.close() }
+            }
             val draftStore = remember(context) { DataStoreMarkdownDraftStore(context) }
             val sessions =
                 remember(context) {
