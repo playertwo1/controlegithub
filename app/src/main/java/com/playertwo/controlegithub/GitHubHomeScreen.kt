@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -244,7 +243,7 @@ internal fun GitHubHomeScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text("Seus repositórios", fontWeight = FontWeight.SemiBold)
                     Text("Abrir a lista real da conta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -284,6 +283,7 @@ internal fun DailySummaryCard(
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null
 ) {
+    @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     val dateFormatter = remember(summary.zoneId) {

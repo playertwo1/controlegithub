@@ -25,11 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -875,7 +873,7 @@ internal fun GitHubRepositoriesScreen(
             if (loaded && repositories.isEmpty() && errorMessage == null) {
                 item(span = fullSpan) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                        Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                         Text("Nenhum repositório acessível", fontWeight = FontWeight.SemiBold)
                         Text("A lista da conta está vazia ou não há repositórios concedidos a este app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(
@@ -1034,7 +1032,7 @@ private fun GitHubRepositoryCard(
     } else {
         "Adicionar ${repository.fullName} aos favoritos"
     }
-    val favoriteIcon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder
+    val favoriteIcon = if (isFavorite) Icons.Filled.Star else AppIcons.StarBorder
     val cornerRadius = when (columns) {
         3 -> 14.dp
         2 -> 16.dp
