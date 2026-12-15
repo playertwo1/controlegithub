@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
             val sessions = remember(context) {
                 GitHubSessionManager(
                     SecureSessionStore(context),
-                    GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient)
+                    GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient),
+                    cacheStore = cacheStore
                 )
             }
             val themeMode by preferences.themeMode.collectAsState(initial = AppThemeMode.SYSTEM)
@@ -312,6 +313,13 @@ internal fun ControleApp(
     var repositorySessionExpired by remember { mutableStateOf(false) }
     var routeSessionLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
     var routeSessionToken by remember { mutableStateOf(session?.accessToken) }
+    val homeState = remember(session?.user?.login, session?.accessToken) {
+        GitHubHomeState(
+            initialLogin = session?.user?.login,
+            initialAccessToken = session?.accessToken,
+            initialProfile = session?.initialProfile
+        )
+    }
     LaunchedEffect(initialShortcutPage, alertIntent, session, sessionRestoring) {
         val requestedPage = if (alertIntent != null) 3 else initialShortcutPage
         if (requestedPage != null && session != null && !sessionRestoring) {
@@ -488,7 +496,8 @@ internal fun ControleApp(
             onSessionExpired = onSessionExpired,
             onLogout = { logoutConfirm = true },
             onAppearance = { appearanceOpen = true },
-            cacheStore = cacheStore
+            cacheStore = cacheStore,
+            homeState = homeState
         )
         else if (page == 2 && selected == null && workAreaPullRequests) GitHubPullRequestsScreen(
             modifier = Modifier.padding(padding),

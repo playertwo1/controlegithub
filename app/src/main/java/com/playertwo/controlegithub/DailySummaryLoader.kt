@@ -24,12 +24,14 @@ internal class DailySummaryLoader(
     private val recentRepositoriesStore: RecentRepositoriesStore? = null,
     private val nowProvider: () -> Instant = Instant::now,
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
-    private val maxCiRepositories: Int = MAX_CI_REPOSITORIES
+    private val maxCiRepositories: Int = MAX_CI_REPOSITORIES,
+    private val freshnessTtlMillis: Long = DEFAULT_FRESHNESS_TTL_MILLIS
 ) {
     private data class DomainFetchResult<T>(
         val items: List<T>,
         val status: DailySummarySourceStatus,
-        val cachedAtMillis: Long? = null
+        val cachedAtMillis: Long? = null,
+        val pendingCachePut: CachePutEntry? = null
     )
 
     private data class RepoIdentifier(
@@ -42,8 +44,12 @@ internal class DailySummaryLoader(
             "/repos/${encodeDailySummarySegment(owner)}/${encodeDailySummarySegment(name)}/actions/runs?per_page=$WORKFLOW_RUNS_PER_PAGE"
     }
 
-    suspend fun load(session: GitHubSession): DailySummaryLoadResult = withContext(Dispatchers.IO) {
+    suspend fun load(
+        session: GitHubSession,
+        forceRefresh: Boolean = false
+    ): DailySummaryLoadResult = withContext(Dispatchers.IO) {
         val now = nowProvider()
+        val nowMillis = now.toEpochMilli()
         val windowStart = now.minusSeconds(SUMMARY_WINDOW_SECONDS)
         val windowEnd = now
         val zone = zoneIdProvider()
@@ -59,6 +65,8 @@ internal class DailySummaryLoader(
                     accessToken = session.accessToken,
                     path = notificationsPath,
                     fallbackCacheKeys = listOf("/notifications"),
+                    nowMillis = nowMillis,
+                    forceRefresh = forceRefresh,
                     unauthorizedDetected = unauthorizedDetected,
                     parse = ::parseGitHubNotifications
                 )
@@ -69,6 +77,8 @@ internal class DailySummaryLoader(
                     accessToken = session.accessToken,
                     path = issuesPath,
                     fallbackCacheKeys = emptyList(),
+                    nowMillis = nowMillis,
+                    forceRefresh = forceRefresh,
                     unauthorizedDetected = unauthorizedDetected,
                     parse = { parseGitHubIssues(it) }
                 )
@@ -108,6 +118,8 @@ internal class DailySummaryLoader(
                             accessToken = session.accessToken,
                             path = repo.workflowRunsPath(),
                             fallbackCacheKeys = emptyList(),
+                            nowMillis = nowMillis,
+                            forceRefresh = forceRefresh,
                             unauthorizedDetected = unauthorizedDetected,
                             parse = ::parseGitHubWorkflowRuns
                         )
@@ -119,6 +131,15 @@ internal class DailySummaryLoader(
 
             if (unauthorizedDetected.get()) {
                 return@coroutineScope DailySummaryLoadResult(summary = null, unauthorized = true)
+            }
+
+            val pendingCachePuts = buildList {
+                notificationsResult.pendingCachePut?.let(::add)
+                issuesResult.pendingCachePut?.let(::add)
+                workflowResults.mapNotNull { it.pendingCachePut }.forEach(::add)
+            }
+            if (pendingCachePuts.isNotEmpty()) {
+                cacheStore?.putBatch(pendingCachePuts)
             }
 
             val allWorkflowRuns = workflowResults.flatMap { it.items }
@@ -166,39 +187,119 @@ internal class DailySummaryLoader(
         accessToken: String,
         path: String,
         fallbackCacheKeys: List<String>,
+        nowMillis: Long,
+        forceRefresh: Boolean,
         unauthorizedDetected: AtomicBoolean,
         parse: (String) -> List<T>
     ): DomainFetchResult<T> {
         if (unauthorizedDetected.get()) {
             return DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
         }
+        val cacheKeys = listOf(path) + fallbackCacheKeys
+        val primaryCached = cacheStore?.get(accountLogin, path)
+        if (!forceRefresh && primaryCached != null && isFresh(primaryCached, nowMillis)) {
+            val parsed = runCatching { parse(primaryCached.payload) }.getOrNull()
+            if (parsed != null) {
+                return DomainFetchResult(
+                    items = parsed,
+                    status = DailySummarySourceStatus.CACHED,
+                    cachedAtMillis = primaryCached.createdAtMillis
+                )
+            }
+        }
         return try {
-            when (val response = client.get(path, accessToken).await()) {
-                is GitHubHttpResult.Success -> {
-                    val parsed = parse(response.body)
-                    cacheStore?.put(
+            val response = client.get(path, accessToken, ifNoneMatch = primaryCached?.etag).await()
+            handleNetworkResponse(
+                accountLogin = accountLogin,
+                accessToken = accessToken,
+                path = path,
+                cacheKeys = cacheKeys,
+                primaryCached = primaryCached,
+                nowMillis = nowMillis,
+                response = response,
+                unauthorizedDetected = unauthorizedDetected,
+                parse = parse,
+                allowUnconditionalRetry = true
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            readFromCache(accountLogin, cacheKeys, parse)
+        }
+    }
+
+    private suspend fun <T> handleNetworkResponse(
+        accountLogin: String,
+        accessToken: String,
+        path: String,
+        cacheKeys: List<String>,
+        primaryCached: CachedResponse?,
+        nowMillis: Long,
+        response: GitHubHttpResult,
+        unauthorizedDetected: AtomicBoolean,
+        parse: (String) -> List<T>,
+        allowUnconditionalRetry: Boolean
+    ): DomainFetchResult<T> = when (response) {
+        is GitHubHttpResult.Success -> {
+            if (response.statusCode == 304) {
+                val parsedCached = primaryCached?.let { cached ->
+                    runCatching { parse(cached.payload) }.getOrNull()
+                }
+                if (primaryCached != null && parsedCached != null) {
+                    val updatedEtag = response.headers.etag ?: primaryCached.etag
+                    cacheStore?.updateTimestamp(
+                        accountLogin = accountLogin,
+                        resourceKey = path,
+                        revalidatedAtMillis = nowMillis,
+                        etag = updatedEtag
+                    )
+                    DomainFetchResult(parsedCached, DailySummarySourceStatus.LIVE)
+                } else if (allowUnconditionalRetry) {
+                    val freshResponse = client.get(path, accessToken, ifNoneMatch = null).await()
+                    handleNetworkResponse(
+                        accountLogin = accountLogin,
+                        accessToken = accessToken,
+                        path = path,
+                        cacheKeys = cacheKeys,
+                        primaryCached = primaryCached,
+                        nowMillis = nowMillis,
+                        response = freshResponse,
+                        unauthorizedDetected = unauthorizedDetected,
+                        parse = parse,
+                        allowUnconditionalRetry = false
+                    )
+                } else {
+                    readFromCache(accountLogin, cacheKeys, parse)
+                }
+            } else {
+                val parsed = parse(response.body)
+                DomainFetchResult(
+                    items = parsed,
+                    status = DailySummarySourceStatus.LIVE,
+                    pendingCachePut = CachePutEntry(
                         accountLogin = accountLogin,
                         resourceKey = path,
                         payload = response.body,
                         statusCode = response.statusCode,
                         etag = response.headers.etag
                     )
-                    DomainFetchResult(parsed, DailySummarySourceStatus.LIVE)
-                }
-                is GitHubHttpResult.Failure -> {
-                    if (response.error == GitHubHttpError.UNAUTHORIZED) {
-                        unauthorizedDetected.set(true)
-                        DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
-                    } else {
-                        readFromCache(accountLogin, listOf(path) + fallbackCacheKeys, parse)
-                    }
-                }
+                )
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            readFromCache(accountLogin, listOf(path) + fallbackCacheKeys, parse)
         }
+        is GitHubHttpResult.Failure -> {
+            if (response.error == GitHubHttpError.UNAUTHORIZED) {
+                unauthorizedDetected.set(true)
+                DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
+            } else {
+                readFromCache(accountLogin, cacheKeys, parse)
+            }
+        }
+    }
+
+    private fun isFresh(cached: CachedResponse, nowMillis: Long): Boolean {
+        if (freshnessTtlMillis <= 0L) return false
+        val ageMillis = nowMillis - cached.createdAtMillis
+        return ageMillis in 0 until freshnessTtlMillis
     }
 
     private fun <T> readFromCache(
@@ -267,6 +368,7 @@ internal class DailySummaryLoader(
     internal companion object {
         const val MAX_CI_REPOSITORIES = 5
         const val WORKFLOW_RUNS_PER_PAGE = 20
+        const val DEFAULT_FRESHNESS_TTL_MILLIS = 2 * 60 * 1000L
         private const val SUMMARY_WINDOW_SECONDS = 86_400L
     }
 }
