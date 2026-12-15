@@ -80,7 +80,8 @@ internal fun AccessibleStatusBanner(
     text: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val containerColor = if (isError) {
         MaterialTheme.colorScheme.errorContainer
@@ -98,10 +99,13 @@ internal fun AccessibleStatusBanner(
         color = containerColor,
         modifier = modifier
             .fillMaxWidth()
-            .politeLiveRegion()
+            .then(if (actions == null) Modifier.politeLiveRegion() else Modifier)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(
+                horizontal = 14.dp,
+                vertical = if (actions == null) 12.dp else 6.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -117,8 +121,22 @@ internal fun AccessibleStatusBanner(
                 text = text,
                 color = contentColor,
                 fontSize = 13.sp,
-                fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium
+                fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium,
+                modifier = if (actions != null) {
+                    Modifier
+                        .weight(1f)
+                        .politeLiveRegion()
+                } else {
+                    Modifier
+                }
             )
+            if (actions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    content = actions
+                )
+            }
         }
     }
 }

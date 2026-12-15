@@ -154,6 +154,42 @@ class MarkdownEditorTest {
         assertNull(backing.load(key))
     }
 
+    @Test fun resolveDraftLoadAutoRestoresEmptyFieldAndOffersRecoveryForNonEmptyConflict() {
+        assertEquals(DraftLoadOutcome.NONE, resolveDraftLoad("", null))
+        assertEquals(DraftLoadOutcome.NONE, resolveDraftLoad("", ""))
+        assertEquals(DraftLoadOutcome.AUTO_RESTORE, resolveDraftLoad("", "rascunho salvo"))
+        assertEquals(DraftLoadOutcome.NONE, resolveDraftLoad("texto atual", "texto atual"))
+        assertEquals(DraftLoadOutcome.OFFER_RECOVERY, resolveDraftLoad("texto atual", "rascunho diferente"))
+    }
+
+    @Test fun draftWriterDeleteWaitsForInFlightSaveBeforeDeleting() = runBlocking {
+        val saveStarted = CompletableDeferred<Unit>()
+        val allowSaveToFinish = CompletableDeferred<Unit>()
+        val backing = MemoryMarkdownDraftStore()
+        val store = object : MarkdownDraftStore {
+            override suspend fun load(key: String): String? = backing.load(key)
+            override suspend fun save(key: String, text: String) {
+                saveStarted.complete(Unit)
+                allowSaveToFinish.await()
+                backing.save(key, text)
+            }
+            override suspend fun delete(key: String) = backing.delete(key)
+            override suspend fun clearAccount(account: String) = backing.clearAccount(account)
+        }
+        val writer = MarkdownDraftWriter()
+        val key = markdownDraftKey("rafa", "acme/app", "issue-7-edit")
+        val scope = CoroutineScope(Job() + Dispatchers.Default)
+
+        val saveJob = writer.persist(scope, store, key, "em andamento")
+        saveStarted.await()
+        allowSaveToFinish.complete(Unit)
+        writer.delete(store, key)
+        saveJob.join()
+        scope.cancel()
+
+        assertNull(backing.load(key))
+    }
+
     private fun mentionServer(status: Int, body: String) = object : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var path = ""

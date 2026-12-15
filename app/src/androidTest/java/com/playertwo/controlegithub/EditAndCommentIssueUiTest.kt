@@ -1,10 +1,13 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -310,6 +313,78 @@ class EditAndCommentIssueUiTest {
             compose.onAllNodesWithTag("issue_comment_input").assertCountEquals(0)
             compose.onAllNodesWithTag("issue_comment_submit_button").assertCountEquals(0)
             assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") || it.firstLine.startsWith("PATCH") })
+        }
+    }
+
+    @Test
+    fun editIssueCancelPromptsWhenDirtyDeletesDraftAndCleanExitSkipsDialog() {
+        EditCommentMockServer().use { server ->
+            val client = server.client()
+            val store = MemoryMarkdownDraftStore()
+            val editDraftKey = markdownDraftKey("fixture-user", "fixture-owner/fixture-repo", "issue-18-edit")
+
+            compose.setContent {
+                CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        issue = fixtureInitialIssue(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Clean exit closes immediately without confirmation dialog
+            compose.onNodeWithTag("issue_edit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_cancel_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithTag("issue_edit_discard_confirm_button").assertCountEquals(0)
+
+            // Dirty edit opens confirmation dialog
+            compose.onNodeWithTag("issue_edit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_body_input").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_body_input").performTextClearance()
+            compose.onNodeWithTag("issue_edit_body_input").performTextInput("Texto alterado sem salvar")
+            compose.waitUntil(10_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
+
+            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_discard_confirm_button").assertIsDisplayed()
+
+            // Keep editing preserves edits
+            compose.onNodeWithTag("issue_edit_discard_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_body_input").assertTextContains("Texto alterado sem salvar")
+
+            // Confirming discard exits edit mode and deletes stored draft
+            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_discard_confirm_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty() &&
+                    runBlocking { store.load(editDraftKey) } == null
+            }
+            assertNull(runBlocking { store.load(editDraftKey) })
+
+            // Reopening edit loads live GitHub body without stale draft
+            compose.onNodeWithTag("issue_edit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_body_input").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_body_input").assertTextContains("Descricao inicial da issue")
+            compose.onAllNodesWithTag("issue_edit_body_input_draft_recovery_banner").assertCountEquals(0)
         }
     }
 

@@ -66,7 +66,8 @@ internal fun GitHubRepositoryWorkScreen(
     cacheStore: GitHubCacheStore? = null,
     isOffline: Boolean = session.isOffline,
     onBack: () -> Unit,
-    onCreateIssue: () -> Unit,
+    onCreateIssue: (() -> Unit)? = null,
+    onIssueCreated: (GitHubIssue) -> Unit = {},
     onSessionExpired: (GitHubSession) -> Unit,
     onAppearance: () -> Unit,
     isActive: Boolean = true
@@ -144,6 +145,12 @@ internal fun GitHubRepositoryWorkScreen(
     }
     var selectedPullRequest by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubPullRequestSaver) {
         mutableStateOf<GitHubPullRequest?>(null)
+    }
+    var createIssueOpen by rememberSaveable(repository.id, session.accessToken) {
+        mutableStateOf(false)
+    }
+    var createdIssueBanner by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
+        mutableStateOf<GitHubIssue?>(null)
     }
 
     suspend fun loadNextIssuesPage() {
@@ -238,6 +245,26 @@ internal fun GitHubRepositoryWorkScreen(
         onDispose { pullsPager.cancel() }
     }
 
+    if (createIssueOpen) {
+        GitHubCreateIssueScreen(
+            modifier = modifier,
+            client = client,
+            accessToken = session.accessToken,
+            repositoryFullName = repository.fullName,
+            accountLogin = session.user.login,
+            isOffline = isOffline,
+            onIssueCreated = { created ->
+                createIssueOpen = false
+                createdIssueBanner = created
+                refreshVersion++
+                onIssueCreated(created)
+            },
+            onCancel = { createIssueOpen = false },
+            onSessionExpired = { onSessionExpired(session) }
+        )
+        return
+    }
+
     val currentIssue = selectedIssue
     if (currentIssue != null) {
         GitHubIssueDetailScreen(
@@ -309,7 +336,13 @@ internal fun GitHubRepositoryWorkScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(
-                    onClick = onCreateIssue,
+                    onClick = {
+                        if (onCreateIssue != null) {
+                            onCreateIssue()
+                        } else {
+                            createIssueOpen = true
+                        }
+                    },
                     modifier = Modifier.testTag("repo_work_new_issue_button")
                 ) {
                     Text("Nova issue")
@@ -366,6 +399,30 @@ internal fun GitHubRepositoryWorkScreen(
                         )
                     }
                 }
+            }
+        }
+
+        val createdIssue = createdIssueBanner
+        if (createdIssue != null) {
+            item(key = "repo-work-created-issue") {
+                AccessibleStatusBanner(
+                    text = "Issue #${createdIssue.number} criada",
+                    modifier = Modifier.testTag("repo_work_created_issue_banner"),
+                    actions = {
+                        TextButton(
+                            onClick = {
+                                createdIssueBanner = null
+                                selectedIssue = createdIssue
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .minTouchTargetHeight()
+                                .testTag("repo_work_created_issue_open_button")
+                        ) {
+                            Text("Abrir issue")
+                        }
+                    }
+                )
             }
         }
 

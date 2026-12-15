@@ -5,6 +5,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +89,14 @@ class CreateIssueTest {
         assertEquals("""Hello \"World\"""", escapeJson("""Hello "World""""))
         assertEquals("""Path\\to\\file""", escapeJson("""Path\to\file"""))
         assertEquals("""Line 1\nLine 2\r\nLine 3\tTab""", escapeJson("Line 1\nLine 2\r\nLine 3\tTab"))
+    }
+
+    @Test
+    fun hasUnsavedCreateIssueDraftChecksTitleAndBody() {
+        assertFalse(hasUnsavedCreateIssueDraft("", ""))
+        assertTrue(hasUnsavedCreateIssueDraft("Título", ""))
+        assertTrue(hasUnsavedCreateIssueDraft("", "Descrição"))
+        assertTrue(hasUnsavedCreateIssueDraft("Título", "Descrição"))
     }
 
     private fun fixture(status: Int, body: String): Fixture = Fixture(status, body)

@@ -1,8 +1,11 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
 import java.io.BufferedReader
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -206,6 +209,82 @@ class CreateIssueUiTest {
             compose.onNodeWithTag("create_issue_title_input").assertIsNotEnabled()
             compose.onNodeWithTag("create_issue_body_input").assertIsNotEnabled()
             assertEquals(0, server.requests.size)
+        }
+    }
+
+    @Test
+    fun createIssuePersistsTitleAndBodyPromptsOnCancelAndClearsDraftsOnDiscard() {
+        CreateIssueMockServer(responseStatus = 201, responseBody = "{}").use { server ->
+            val client = server.client()
+            val store = MemoryMarkdownDraftStore()
+            val titleKey = markdownDraftKey("testuser", "acme/app", "issue-new-title")
+            val bodyKey = markdownDraftKey("testuser", "acme/app", "issue-new")
+            runBlocking {
+                store.save(titleKey, "Título salvo")
+                store.save(bodyKey, "Corpo salvo")
+            }
+            var canceled = false
+
+            compose.setContent {
+                CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                    GitHubCreateIssueScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "test-token",
+                        repositoryFullName = "acme/app",
+                        accountLogin = "testuser",
+                        isOffline = false,
+                        onIssueCreated = {},
+                        onCancel = { canceled = true },
+                        onSessionExpired = {}
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("create_issue_draft_restored_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_title_input").assertTextContains("Título salvo")
+            compose.onNodeWithTag("create_issue_body_input").assertTextContains("Corpo salvo")
+
+            compose.onNodeWithTag("create_issue_cancel_button").performClick()
+            compose.onNodeWithTag("create_issue_discard_confirm_button").assertIsDisplayed()
+            compose.onNodeWithTag("create_issue_discard_confirm_button").performClick()
+
+            compose.waitUntil(10_000) {
+                canceled &&
+                    runBlocking { store.load(titleKey) } == null &&
+                    runBlocking { store.load(bodyKey) } == null
+            }
+            assertTrue(canceled)
+            assertNull(runBlocking { store.load(titleKey) })
+            assertNull(runBlocking { store.load(bodyKey) })
+        }
+    }
+
+    @Test
+    fun createIssueCleanCancelExitsWithoutConfirmationDialog() {
+        CreateIssueMockServer(responseStatus = 201, responseBody = "{}").use { server ->
+            val client = server.client()
+            var canceled = false
+
+            compose.setContent {
+                GitHubCreateIssueScreen(
+                    modifier = Modifier,
+                    client = client,
+                    accessToken = "test-token",
+                    repositoryFullName = "acme/app",
+                    accountLogin = "testuser",
+                    isOffline = false,
+                    onIssueCreated = {},
+                    onCancel = { canceled = true },
+                    onSessionExpired = {}
+                )
+            }
+
+            compose.onNodeWithTag("create_issue_cancel_button").performClick()
+            compose.waitUntil(10_000) { canceled }
+            compose.onAllNodesWithTag("create_issue_discard_confirm_button").assertCountEquals(0)
         }
     }
 
