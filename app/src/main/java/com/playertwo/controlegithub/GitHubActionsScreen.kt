@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
@@ -477,7 +476,7 @@ private fun JobLogsContent(
                         AccessibleStatusBanner(
                             text = "Prévia limitada a 1 MiB; o restante dos logs não é exibido.",
                             isError = false,
-                            leadingIcon = Icons.Outlined.Description,
+                            leadingIcon = AppIcons.Description,
                         )
                     }
                 }

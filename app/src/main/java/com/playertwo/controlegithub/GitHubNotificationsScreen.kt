@@ -219,7 +219,7 @@ internal fun GitHubNotificationsScreen(
             }
             if (notification != null) {
                 alertOpenError = null
-                if (appNavigator != null && session != null) {
+                if (appNavigator != null) {
                     openedAlertId = null
                     val targetRoute =
                         resolveNotificationAlertRoute(

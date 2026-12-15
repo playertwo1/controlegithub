@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -701,7 +700,7 @@ private fun GitHubIssuesKanbanView(
                                 .testTag("kanban_filters_button"),
                     ) {
                         Icon(
-                            Icons.Outlined.FilterList,
+                            AppIcons.FilterList,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )

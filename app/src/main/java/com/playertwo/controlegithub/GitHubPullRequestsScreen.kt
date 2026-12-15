@@ -297,7 +297,7 @@ internal fun GitHubPullRequestsScreen(
                 }
                 items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
                     PullRequestCard(pullRequest) {
-                        if (appNavigator != null && session != null) {
+                        if (appNavigator != null) {
                             appNavigator.push(
                                 AppRoute.PullRequestDetail(
                                     pullRequest = pullRequest,
