@@ -50,6 +50,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun hasUnsavedIssueEditChanges(
+    detail: GitHubIssueDetail,
+    editTitle: String,
+    editBody: String,
+    editLabels: String,
+    editAssignees: String
+): Boolean =
+    editTitle != detail.issue.title ||
+        editBody != detail.body.orEmpty() ||
+        editLabels != detail.issue.labels.joinToString(", ") ||
+        editAssignees != detail.issue.assignees.joinToString(", ")
+
 @Composable
 internal fun GitHubIssueDetailScreen(
     modifier: Modifier,
@@ -98,6 +110,7 @@ internal fun GitHubIssueDetailScreen(
     var editSubmitting by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var editTitleError by remember { mutableStateOf<String?>(null) }
+    var showDiscardEditDialog by rememberSaveable(issue.identity) { mutableStateOf(false) }
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-comment")
     val editDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-edit")
@@ -151,12 +164,38 @@ internal fun GitHubIssueDetailScreen(
         }
     }
 
+    fun exitEditMode() {
+        showDiscardEditDialog = false
+        scope.launch {
+            deleteMarkdownDraft(drafts, editDraftKey)
+            editingIssue = false
+            editError = null
+            editTitleError = null
+        }
+    }
+
+    fun requestExitEditMode() {
+        val loadedDetail = (detail as? GitHubIssueDetailResult.Loaded)?.detail
+        if (
+            loadedDetail != null &&
+            hasUnsavedIssueEditChanges(
+                detail = loadedDetail,
+                editTitle = editTitle,
+                editBody = editBody,
+                editLabels = editLabels,
+                editAssignees = editAssignees
+            )
+        ) {
+            showDiscardEditDialog = true
+        } else {
+            exitEditMode()
+        }
+    }
+
     val handleBack: () -> Unit = {
         if (!commentSubmitting && !editSubmitting && !stateChanging) {
             if (editingIssue) {
-                editingIssue = false
-                editError = null
-                editTitleError = null
+                requestExitEditMode()
             } else {
                 onBack()
             }
@@ -265,7 +304,7 @@ internal fun GitHubIssueDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(
-                            onClick = { editingIssue = false; editError = null; editTitleError = null },
+                            onClick = ::requestExitEditMode,
                             enabled = !editSubmitting,
                             modifier = Modifier.testTag("issue_edit_cancel_button")
                         ) {
@@ -298,7 +337,7 @@ internal fun GitHubIssueDetailScreen(
                                     }
                                     when (result) {
                                         is EditIssueResult.Success -> {
-                                            drafts?.let { markdownDraftWriter.delete(it, editDraftKey) }
+                                            deleteMarkdownDraft(drafts, editDraftKey)
                                             detail = GitHubIssueDetailResult.Loaded(result.detail)
                                             editingIssue = false
                                             editSubmitting = false
@@ -340,6 +379,29 @@ internal fun GitHubIssueDetailScreen(
                                 Text("Salvar alterações")
                             }
                         }
+                    }
+                    if (showDiscardEditDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showDiscardEditDialog = false },
+                            title = { Text("Descartar alterações?") },
+                            text = { Text("As alterações não salvas desta issue serão descartadas.") },
+                            confirmButton = {
+                                Button(
+                                    onClick = ::exitEditMode,
+                                    modifier = Modifier.testTag("issue_edit_discard_confirm_button")
+                                ) {
+                                    Text("Descartar")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showDiscardEditDialog = false },
+                                    modifier = Modifier.testTag("issue_edit_discard_cancel_button")
+                                ) {
+                                    Text("Continuar editando")
+                                }
+                            }
+                        )
                     }
                 } else {
                     Row(
@@ -583,7 +645,7 @@ internal fun GitHubIssueDetailScreen(
                                     }
                                     when (result) {
                                         is CreateIssueCommentResult.Success -> {
-                                            drafts?.let { markdownDraftWriter.delete(it, commentDraftKey) }
+                                            deleteMarkdownDraft(drafts, commentDraftKey)
                                             comments = comments + result.comment
                                             newCommentText = ""
                                             commentSubmitting = false

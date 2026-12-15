@@ -107,6 +107,18 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     var createIssueOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
+    var createdIssueBanner by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+        stateSaver = GitHubIssueSaver
+    ) { mutableStateOf<GitHubIssue?>(null) }
+    var selectedCreatedIssue by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+        stateSaver = GitHubIssueSaver
+    ) { mutableStateOf<GitHubIssue?>(null) }
     if (createIssueOpen) {
         GitHubCreateIssueScreen(
             modifier = modifier,
@@ -115,12 +127,28 @@ internal fun GitHubRepositoryDetailScreen(
             repositoryFullName = repository.fullName,
             accountLogin = session.user.login,
             isOffline = isOffline,
-            onIssueCreated = {
+            onIssueCreated = { created ->
                 createIssueOpen = false
+                createdIssueBanner = created
                 refreshVersion++
             },
             onCancel = { createIssueOpen = false },
             onSessionExpired = { onSessionExpired(session) }
+        )
+        return
+    }
+    val openCreatedIssue = selectedCreatedIssue
+    if (openCreatedIssue != null) {
+        GitHubIssueDetailScreen(
+            modifier = modifier,
+            client = client,
+            session = session,
+            issue = openCreatedIssue,
+            onBack = { selectedCreatedIssue = null },
+            onSessionExpired = onSessionExpired,
+            onAppearance = onAppearance,
+            isOffline = isOffline,
+            isActive = isActive
         )
         return
     }
@@ -161,10 +189,7 @@ internal fun GitHubRepositoryDetailScreen(
             cacheStore = cacheStore,
             isOffline = isOffline,
             onBack = { workOpen = false },
-            onCreateIssue = {
-                workOpen = false
-                createIssueOpen = true
-            },
+            onIssueCreated = { refreshVersion++ },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isActive = isActive
@@ -327,6 +352,28 @@ internal fun GitHubRepositoryDetailScreen(
             ) {
                 Text("Abrir no navegador")
             }
+        }
+
+        val createdIssue = createdIssueBanner
+        if (createdIssue != null) {
+            AccessibleStatusBanner(
+                text = "Issue #${createdIssue.number} criada",
+                modifier = Modifier.testTag("repo_detail_created_issue_banner"),
+                actions = {
+                    TextButton(
+                        onClick = {
+                            createdIssueBanner = null
+                            selectedCreatedIssue = createdIssue
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("repo_detail_created_issue_open_button")
+                    ) {
+                        Text("Abrir issue")
+                    }
+                }
+            )
         }
 
         when (val current = result) {

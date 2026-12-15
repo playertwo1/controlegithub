@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -237,6 +238,13 @@ internal class DataStoreMarkdownDraftStore(context: Context) : MarkdownDraftStor
 
     private fun indexKey(account: String) =
         stringSetPreferencesKey("mdraft_index_${account.lowercase(Locale.ROOT)}")
+}
+
+internal enum class DraftLoadOutcome { NONE, AUTO_RESTORE, OFFER_RECOVERY }
+
+internal fun resolveDraftLoad(currentValue: String, savedDraft: String?): DraftLoadOutcome {
+    if (savedDraft.isNullOrEmpty() || savedDraft == currentValue) return DraftLoadOutcome.NONE
+    return if (currentValue.isEmpty()) DraftLoadOutcome.AUTO_RESTORE else DraftLoadOutcome.OFFER_RECOVERY
 }
 
 internal class MarkdownDraftWriter {
@@ -519,6 +527,16 @@ internal val markdownDraftWriter = MarkdownDraftWriter()
 internal fun hasEditorTextChanged(currentText: String, nextText: String): Boolean =
     nextText != currentText
 
+internal fun persistMarkdownDraft(scope: CoroutineScope, store: MarkdownDraftStore?, key: String?, text: String) {
+    if (store == null || key == null) return
+    markdownDraftWriter.persist(scope, store, key, text)
+}
+
+internal suspend fun deleteMarkdownDraft(store: MarkdownDraftStore?, key: String?) {
+    if (store == null || key == null) return
+    markdownDraftWriter.delete(store, key)
+}
+
 @Composable
 internal fun rememberMentionLogins(
     client: GitHubHttpClient,
@@ -567,7 +585,10 @@ internal fun MarkdownEditor(
     placeholder: String? = null,
     draftKey: String? = null,
     mentionLogins: List<String> = emptyList(),
-    mentionsLoading: Boolean = false
+    mentionsLoading: Boolean = false,
+    draftRecoveryMessage: String = "Rascunho salvo encontrado para a descrição",
+    showRestoredNotice: Boolean = true,
+    onDraftRestored: () -> Unit = {}
 ) {
     val store = LocalMarkdownDraftStore.current
     val scope = rememberCoroutineScope()
@@ -575,6 +596,8 @@ internal fun MarkdownEditor(
     var field by rememberSaveable(draftKey, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value)) }
     var restored by rememberSaveable(draftKey) { mutableStateOf(store == null || draftKey == null) }
     var userEdited by rememberSaveable(draftKey) { mutableStateOf(false) }
+    var pendingRecoveryDraft by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
+    var draftRestoredNotice by rememberSaveable(draftKey) { mutableStateOf(false) }
 
     fun persist(text: String) {
         if (store == null || draftKey == null) return
@@ -588,9 +611,19 @@ internal fun MarkdownEditor(
         }
         if (store != null && draftKey != null) {
             val saved = store.load(draftKey)
-            if (!userEdited && !saved.isNullOrEmpty()) {
-                field = TextFieldValue(saved, TextRange(saved.length))
-                if (saved != value) onValueChange(saved)
+            if (!userEdited && saved != null) {
+                when (resolveDraftLoad(value, saved)) {
+                    DraftLoadOutcome.AUTO_RESTORE -> {
+                        field = TextFieldValue(saved, TextRange(saved.length))
+                        if (saved != value) onValueChange(saved)
+                        draftRestoredNotice = true
+                        onDraftRestored()
+                    }
+                    DraftLoadOutcome.OFFER_RECOVERY -> {
+                        pendingRecoveryDraft = saved
+                    }
+                    DraftLoadOutcome.NONE -> Unit
+                }
             }
         }
         restored = true
@@ -599,7 +632,11 @@ internal fun MarkdownEditor(
         if (!restored || value == field.text) return@LaunchedEffect
         val clearing = value.isEmpty() && field.text.isNotEmpty()
         field = TextFieldValue(value, TextRange(value.length))
-        if (clearing) persist("")
+        if (clearing) {
+            draftRestoredNotice = false
+            pendingRecoveryDraft = null
+            persist("")
+        }
     }
 
     fun edit(next: TextFieldValue) {
@@ -607,6 +644,8 @@ internal fun MarkdownEditor(
         field = next
         if (!textChanged) return
         userEdited = true
+        pendingRecoveryDraft = null
+        draftRestoredNotice = false
         onValueChange(next.text)
         persist(next.text)
     }
@@ -615,6 +654,67 @@ internal fun MarkdownEditor(
     val suggestions = if (query == null) emptyList() else filterMentionLogins(mentionLogins, query)
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val recoveryDraft = pendingRecoveryDraft
+        if (recoveryDraft != null) {
+            AccessibleStatusBanner(
+                text = draftRecoveryMessage,
+                modifier = Modifier.testTag("${fieldTag}_draft_recovery_banner"),
+                actions = {
+                    TextButton(
+                        onClick = {
+                            userEdited = true
+                            pendingRecoveryDraft = null
+                            draftRestoredNotice = false
+                            field = TextFieldValue(recoveryDraft, TextRange(recoveryDraft.length))
+                            onValueChange(recoveryDraft)
+                        },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("${fieldTag}_draft_restore_button")
+                    ) {
+                        Text("Restaurar")
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingRecoveryDraft = null
+                            persist("")
+                        },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("${fieldTag}_draft_discard_button")
+                    ) {
+                        Text("Descartar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        } else if (showRestoredNotice && draftRestoredNotice) {
+            AccessibleStatusBanner(
+                text = "Rascunho restaurado",
+                modifier = Modifier.testTag("${fieldTag}_draft_restored_banner"),
+                actions = {
+                    TextButton(
+                        onClick = {
+                            userEdited = true
+                            draftRestoredNotice = false
+                            field = TextFieldValue("")
+                            onValueChange("")
+                            persist("")
+                        },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .minTouchTargetHeight()
+                            .testTag("${fieldTag}_draft_restored_discard_button")
+                    ) {
+                        Text("Descartar")
+                    }
+                }
+            )
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(
                 onClick = { writing = true },
