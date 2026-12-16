@@ -136,6 +136,8 @@ class NavigationTest {
         compose.onNodeWithText(firstDemoRepo.name).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("← Voltar").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Configurações de aparência").performClick()
         compose.waitForIdle()

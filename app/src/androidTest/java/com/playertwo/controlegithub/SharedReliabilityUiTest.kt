@@ -201,6 +201,7 @@ class SharedReliabilityUiTest {
                 compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Token expirado")
+            compose.waitForIdle()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) { expiredCount.get() == 1 }

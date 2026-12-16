@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -744,7 +745,14 @@ internal fun ControleApp(
                                 externalReadNotificationIds = readNotificationIds,
                             )
                         } else {
-                            LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            val demoListState = rememberLazyListState()
+                            LaunchedEffect(page, selectedName) { demoListState.scrollToItem(0) }
+                            LazyColumn(
+                                modifier = Modifier.padding(padding).fillMaxSize(),
+                                state = demoListState,
+                                contentPadding = PaddingValues(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
                                 item {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))

@@ -65,9 +65,10 @@ class EditAndCommentIssueUiTest {
                     compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_comment_input").performTextInput("Comentario teste 123")
-            compose.onNodeWithTag("issue_comment_submit_button").assertIsEnabled()
-            compose.onNodeWithTag("issue_comment_submit_button").performClick()
+            compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Comentario teste 123")
+            compose.waitForIdle()
+            compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().assertIsEnabled()
+            compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
@@ -108,8 +109,9 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_comment_input").performTextInput("Comentario lento")
-            compose.onNodeWithTag("issue_comment_submit_button").performClick()
+            compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Comentario lento")
+            compose.waitForIdle()
+            compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("issue_comment_progress").fetchSemanticsNodes().isNotEmpty() ||
@@ -151,8 +153,12 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_comment_input").performTextInput("Rascunho importante que nao pode perder")
-            compose.onNodeWithTag("issue_comment_submit_button").performClick()
+            compose
+                .onNodeWithTag("issue_comment_input")
+                .performScrollTo()
+                .performTextInput("Rascunho importante que nao pode perder")
+            compose.waitForIdle()
+            compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Você não tem permissão para comentar nesta issue.").fetchSemanticsNodes().isNotEmpty()
