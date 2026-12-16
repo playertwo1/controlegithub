@@ -183,6 +183,15 @@ internal fun GitHubRepositoryWorkScreen(
     var createdIssueBanner by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
         mutableStateOf<GitHubIssue?>(null)
     }
+    val createdIssueNoticeBus = LocalCreatedIssueNoticeBus.current
+    val pendingCreatedIssue = createdIssueNoticeBus?.pendingIssue
+    LaunchedEffect(isActive, pendingCreatedIssue, repository.fullName) {
+        if (isActive) {
+            createdIssueNoticeBus?.consumeFor(repository.fullName)?.let { created ->
+                createdIssueBanner = created
+            }
+        }
+    }
 
     LaunchedEffect(selectedTab, issuesPager, pullsPager) {
         when (selectedTab) {

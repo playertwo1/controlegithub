@@ -468,6 +468,7 @@ internal fun ControleApp(
     }
     var markdownRouteDepthExceeded by remember { mutableStateOf(false) }
     var repositoryRefreshVersion by remember { mutableIntStateOf(0) }
+    val createdIssueNoticeBus = remember(session?.user?.login) { CreatedIssueNoticeBus() }
     var readNotificationIds by remember(session?.user?.login) { mutableStateOf(emptySet<String>()) }
     var logoutConfirm by rememberSaveable { mutableStateOf(false) }
     var repositorySessionExpired by remember { mutableStateOf(false) }
@@ -622,6 +623,7 @@ internal fun ControleApp(
         CompositionLocalProvider(
             LocalRecentRepositoriesStore provides activeRecentRepositoriesStore,
             LocalAppNavigator provides appNavigator,
+            LocalCreatedIssueNoticeBus provides createdIssueNoticeBus,
             LocalGitHubMarkdownNavigator provides { destination ->
                 val currentSession = session
                 if (currentSession != null) {
@@ -889,7 +891,8 @@ internal fun ControleApp(
                                                     repositoryFullName = route.repositoryFullName,
                                                     accountLogin = activeSession.user.login,
                                                     isOffline = route.isOffline || activeSession.isOffline,
-                                                    onIssueCreated = {
+                                                    onIssueCreated = { created ->
+                                                        createdIssueNoticeBus.notifyCreated(created)
                                                         repositoryRefreshVersion++
                                                         appNavigator.pop()
                                                     },

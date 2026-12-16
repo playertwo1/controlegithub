@@ -5,8 +5,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -72,6 +75,28 @@ internal interface AppNavigator {
 }
 
 internal val LocalAppNavigator = staticCompositionLocalOf<AppNavigator?> { null }
+
+internal class CreatedIssueNoticeBus(
+    initialIssue: GitHubIssue? = null,
+) {
+    var pendingIssue by mutableStateOf(initialIssue)
+        private set
+
+    fun notifyCreated(issue: GitHubIssue) {
+        pendingIssue = issue
+    }
+
+    fun consumeFor(repositoryFullName: String): GitHubIssue? {
+        val matched =
+            pendingIssue?.takeIf { it.repository.equals(repositoryFullName, ignoreCase = true) }
+        if (matched != null) {
+            pendingIssue = null
+        }
+        return matched
+    }
+}
+
+internal val LocalCreatedIssueNoticeBus = staticCompositionLocalOf<CreatedIssueNoticeBus?> { null }
 
 internal fun pushAppRoute(
     stack: List<AppRoute>,

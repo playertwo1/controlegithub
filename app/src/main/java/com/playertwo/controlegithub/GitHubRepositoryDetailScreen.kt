@@ -125,6 +125,15 @@ internal fun GitHubRepositoryDetailScreen(
         session.user.login,
         stateSaver = GitHubIssueSaver,
     ) { mutableStateOf<GitHubIssue?>(null) }
+    val createdIssueNoticeBus = LocalCreatedIssueNoticeBus.current
+    val pendingCreatedIssue = createdIssueNoticeBus?.pendingIssue
+    LaunchedEffect(isActive, pendingCreatedIssue, repository.fullName) {
+        if (isActive) {
+            createdIssueNoticeBus?.consumeFor(repository.fullName)?.let { created ->
+                createdIssueBanner = created
+            }
+        }
+    }
     var selectedCreatedIssue by rememberSaveable(
         repository.id,
         repository.fullName,
@@ -391,7 +400,16 @@ internal fun GitHubRepositoryDetailScreen(
                     TextButton(
                         onClick = {
                             createdIssueBanner = null
-                            selectedCreatedIssue = createdIssue
+                            if (appNavigator != null) {
+                                appNavigator.push(
+                                    AppRoute.IssueDetail(
+                                        issue = createdIssue,
+                                        isOffline = isOffline,
+                                    ),
+                                )
+                            } else {
+                                selectedCreatedIssue = createdIssue
+                            }
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier =

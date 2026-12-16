@@ -3,6 +3,7 @@ package com.playertwo.controlegithub
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
@@ -104,6 +105,28 @@ class CreateIssueTest {
         assertTrue(hasUnsavedCreateIssueDraft("Título", ""))
         assertTrue(hasUnsavedCreateIssueDraft("", "Descrição"))
         assertTrue(hasUnsavedCreateIssueDraft("Título", "Descrição"))
+    }
+
+    @Test
+    fun createdIssueNoticeBusMatchesRepositoryCaseInsensitivelyAndConsumesOnce() {
+        val bus = CreatedIssueNoticeBus()
+        val created =
+            GitHubIssue(
+                number = 77,
+                title = "Nova issue",
+                state = GitHubIssueState.OPEN,
+                repository = "Acme/Mobile",
+                author = "fixture-user",
+                assignees = emptyList(),
+                labels = emptyList(),
+                updatedAt = null,
+            )
+
+        assertNull(bus.consumeFor("acme/mobile"))
+        bus.notifyCreated(created)
+        assertNull(bus.consumeFor("acme/other"))
+        assertEquals(created, bus.consumeFor("acme/mobile"))
+        assertNull(bus.consumeFor("acme/mobile"))
     }
 
     private fun fixture(

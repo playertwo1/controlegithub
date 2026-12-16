@@ -536,10 +536,18 @@ class AuthenticatedNavigationTest {
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Nova issue criada").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Nova issue criada").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("repo_work_created_issue_banner").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("repo_work_new_issue_button").assertIsDisplayed()
             compose.onNodeWithText("Nova issue criada").assertIsDisplayed()
+            compose.onNodeWithText("Issue #2 criada").assertIsDisplayed()
+
+            compose.onNodeWithTag("repo_work_created_issue_open_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Detalhe da issue 2 criada.").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Detalhe da issue 2 criada.").assertIsDisplayed()
         }
     }
 
@@ -770,6 +778,19 @@ private class NavigationFixtureApi(
                                 includeSampleRepository && line.startsWith("GET /repos/fixture-user/controlegithub/readme") -> {
                                     statusLine = "HTTP/1.1 200 OK"
                                     """{"content":"IyBDb250cm9sZUdpdEh1Yg==","encoding":"base64"}"""
+                                }
+
+                                includeRepositoryWorkIssues && line.startsWith("GET /repos/fixture-user/controlegithub/issues/2/comments") -> {
+                                    statusLine = "HTTP/1.1 200 OK"
+                                    "[]"
+                                }
+
+                                includeRepositoryWorkIssues && line.startsWith("GET /repos/fixture-user/controlegithub/issues/2 ") -> {
+                                    statusLine = "HTTP/1.1 200 OK"
+                                    """{"number":2,"title":"Nova issue criada","state":"open",""" +
+                                        """"html_url":"https://github.com/fixture-user/controlegithub/issues/2",""" +
+                                        """"user":{"login":"fixture-user"},"assignees":[],"labels":[],""" +
+                                        """"body":"Detalhe da issue 2 criada."}"""
                                 }
 
                                 includeRepositoryWorkIssues && line.startsWith("GET /repos/fixture-user/controlegithub/issues") -> {
