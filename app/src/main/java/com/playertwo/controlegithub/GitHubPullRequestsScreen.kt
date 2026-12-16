@@ -366,6 +366,16 @@ internal fun GitHubPullRequestDetailScreen(
                 accountLogin = session.user.login,
             )
         }
+    val reviewCommentsPager =
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestReviewCommentPager(
+                client = client,
+                accessToken = session.accessToken,
+                pullRequest = pullRequest,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
+        }
     var detail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<GitHubPullRequestDetailResult?>(null) }
     val detailOffline = (detail as? GitHubPullRequestDetailResult.Loaded)?.isOfflineCache == true
     val effectiveOffline = isOffline || session.isOffline || detailOffline
@@ -400,10 +410,35 @@ internal fun GitHubPullRequestDetailScreen(
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")
     val reviewDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-review")
+    val reviewCommentsState =
+        rememberPagedListState(
+            pager = reviewCommentsPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestReviewCommentPager::cancel,
+            config = PagedListConfig(hooks = PagedListHooks(onUnauthorized = ::reportSessionExpiredOnce)),
+        )
+    val reviewComments = reviewCommentsState.items
+    val hasMoreReviewComments = reviewCommentsState.hasNext
+    val loadingReviewComments = reviewCommentsState.loading
+    val reviewCommentsError = reviewCommentsState.errorMessage
+    val reviewCommentsRetryAt = reviewCommentsState.retryAt
+    val fileThreadsByPath = remember(reviewComments) { groupPullRequestReviewCommentThreads(reviewComments) }
+    var inlineComposerTarget by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<InlineReviewCommentTarget?>(null)
+    }
+    var inlineBodyText by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf("") }
+    var inlineSubmitting by remember { mutableStateOf(false) }
+    var inlineFieldError by remember { mutableStateOf<String?>(null) }
+    var inlineSubmitError by remember { mutableStateOf<String?>(null) }
+    var inlineOfflineNotice by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<String?>(null)
+    }
     val mentionParticipants =
         buildList {
             pullRequest.author?.let(::add)
             addAll(comments.mapNotNull(GitHubPullRequestComment::author))
+            addAll(reviewComments.mapNotNull(GitHubPullRequestReviewComment::author))
         }
     val mentions =
         rememberMentionLogins(
@@ -449,7 +484,8 @@ internal fun GitHubPullRequestDetailScreen(
     var prActionError by remember(pullRequest.identity, session.accessToken, refreshVersion) {
         mutableStateOf<String?>(null)
     }
-    val prMutationInFlight = commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging
+    val prMutationInFlight =
+        commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging || inlineSubmitting
     val scope = rememberCoroutineScope()
     val filesPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
@@ -548,10 +584,11 @@ internal fun GitHubPullRequestDetailScreen(
             loadingDetail = false
         }
     }
-    LaunchedEffect(detail, commentsPager, reviewsPager) {
+    LaunchedEffect(detail, commentsPager, reviewsPager, reviewCommentsPager) {
         if (detail is GitHubPullRequestDetailResult.Loaded) {
             launch { commentsState.loadNext() }
             launch { reviewsState.loadNext() }
+            launch { reviewCommentsState.loadNext() }
             launch { filesState.loadNext() }
             launch { checksState.loadNext() }
             launch { statusesState.loadNext() }
@@ -799,14 +836,71 @@ internal fun GitHubPullRequestDetailScreen(
                 item(key = "pr_files_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AccessibleSectionHeading("Arquivos alterados · ${files.size}")
+                        if (inlineOfflineNotice != null) {
+                            AccessibleStatusBanner(
+                                text = inlineOfflineNotice.orEmpty(),
+                                isError = true,
+                                modifier = Modifier.testTag("pr_inline_offline_notice"),
+                                actionLabel = if (onReconnect != null) "Reconectar" else null,
+                                actionTestTag = "offline_reconnect_button",
+                                onAction = onReconnect,
+                            )
+                        }
                         if (!filesLoaded && loadingFiles) LoadingPullRequests("Carregando arquivos…")
                         if (filesLoaded && files.isEmpty() && filesError == null) Text("Este pull request não informa arquivos alterados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 itemsIndexed(files, key = { index, file -> "pr_file_${file.filename}_$index" }) { _, file ->
-                    PullRequestFileCard(file, expandedFiles.contains(file.filename)) {
-                        expandedFiles = if (expandedFiles.contains(file.filename)) expandedFiles - file.filename else expandedFiles + file.filename
-                    }
+                    val selectedAnchor =
+                        (inlineComposerTarget as? InlineReviewCommentTarget.NewLineComment)
+                            ?.takeIf { it.path == file.filename }
+                            ?.let { DiffLineAnchor(it.line, it.side) }
+                    PullRequestFileCard(
+                        file = file,
+                        expanded = expandedFiles.contains(file.filename),
+                        onToggle = {
+                            expandedFiles =
+                                if (expandedFiles.contains(file.filename)) {
+                                    expandedFiles - file.filename
+                                } else {
+                                    expandedFiles + file.filename
+                                }
+                        },
+                        inlineState =
+                            PullRequestFileInlineState(
+                                fileThreads = fileThreadsByPath[file.filename],
+                                selectedAnchor = selectedAnchor,
+                                onLineClick = { anchor ->
+                                    if (effectiveOffline) {
+                                        inlineOfflineNotice =
+                                            "Modo offline: conexão necessária para comentar no diff."
+                                    } else {
+                                        inlineOfflineNotice = null
+                                        inlineBodyText = ""
+                                        inlineFieldError = null
+                                        inlineSubmitError = null
+                                        inlineComposerTarget =
+                                            InlineReviewCommentTarget.NewLineComment(
+                                                path = file.filename,
+                                                line = anchor.line,
+                                                side = anchor.side,
+                                            )
+                                    }
+                                },
+                                onReplyClick = { thread ->
+                                    if (effectiveOffline) {
+                                        inlineOfflineNotice =
+                                            "Modo offline: conexão necessária para responder comentários no diff."
+                                    } else {
+                                        inlineOfflineNotice = null
+                                        inlineBodyText = ""
+                                        inlineFieldError = null
+                                        inlineSubmitError = null
+                                        inlineComposerTarget = InlineReviewCommentTarget.ThreadReply(thread)
+                                    }
+                                },
+                            ),
+                    )
                 }
                 if (filesLimited) {
                     item(key = "pr_files_limited") {
@@ -824,6 +918,28 @@ internal fun GitHubPullRequestDetailScreen(
                     item(key = "pr_files_more") {
                         TextButton(onClick = { scope.launch { filesState.loadNext() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
                             if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")
+                        }
+                    }
+                }
+                reviewCommentsError?.let { error ->
+                    item(key = "pr_review_comments_error") {
+                        PullRequestLoadError(error, loadingReviewComments, reviewCommentsRetryAt) {
+                            scope.launch { reviewCommentsState.loadNext() }
+                        }
+                    }
+                }
+                if (hasMoreReviewComments && reviewCommentsError == null) {
+                    item(key = "pr_review_comments_more") {
+                        TextButton(
+                            onClick = { scope.launch { reviewCommentsState.loadNext() } },
+                            enabled = !loadingReviewComments,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (loadingReviewComments) {
+                                CircularProgressIndicator(strokeWidth = 2.dp)
+                            } else {
+                                Text("Carregar mais comentários no diff")
+                            }
                         }
                     }
                 }
@@ -1235,6 +1351,126 @@ internal fun GitHubPullRequestDetailScreen(
             }
         }
     }
+
+    val activeInlineTarget = inlineComposerTarget
+    val loadedDetail = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail
+    if (activeInlineTarget != null && loadedDetail != null) {
+        val inlineDraftKey =
+            markdownDraftKey(
+                account = session.user.login,
+                repository = loadedDetail.repository,
+                item = "pr-${loadedDetail.number}-${activeInlineTarget.draftKeySuffix}",
+            )
+        InlineReviewCommentSheet(
+            state =
+                InlineReviewCommentComposerState(
+                    target = activeInlineTarget,
+                    bodyText = inlineBodyText,
+                    submitting = inlineSubmitting,
+                    fieldError = inlineFieldError,
+                    submitError = inlineSubmitError,
+                    draftKey = inlineDraftKey,
+                    mentionLogins = mentions.logins,
+                    mentionsLoading = mentions.loading,
+                ),
+            onBodyChange = {
+                inlineBodyText = it
+                if (inlineFieldError != null && it.isNotBlank()) inlineFieldError = null
+            },
+            onDismiss = {
+                inlineComposerTarget = null
+                inlineFieldError = null
+                inlineSubmitError = null
+            },
+            onSubmit = {
+                if (inlineSubmitting) return@InlineReviewCommentSheet
+                val trimmed = inlineBodyText.trim()
+                if (trimmed.isEmpty()) {
+                    inlineFieldError = "O comentário não pode ficar em branco."
+                    return@InlineReviewCommentSheet
+                }
+                if (effectiveOffline) {
+                    inlineSubmitError = "Não é possível comentar no modo offline."
+                    return@InlineReviewCommentSheet
+                }
+                inlineFieldError = null
+                inlineSubmitError = null
+                inlineSubmitting = true
+                scope.launch {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            when (activeInlineTarget) {
+                                is InlineReviewCommentTarget.NewLineComment -> {
+                                    createPullRequestReviewComment(
+                                        client = client,
+                                        accessToken = session.accessToken,
+                                        request =
+                                            CreatePullRequestReviewCommentRequest(
+                                                repository = loadedDetail.repository,
+                                                pullNumber = loadedDetail.number,
+                                                body = trimmed,
+                                                commitId = loadedDetail.headSha,
+                                                path = activeInlineTarget.path,
+                                                line = activeInlineTarget.line,
+                                                side = activeInlineTarget.side,
+                                            ),
+                                        isOffline = effectiveOffline,
+                                    )
+                                }
+
+                                is InlineReviewCommentTarget.ThreadReply -> {
+                                    replyToPullRequestReviewComment(
+                                        client = client,
+                                        accessToken = session.accessToken,
+                                        request =
+                                            ReplyToPullRequestReviewCommentRequest(
+                                                repository = loadedDetail.repository,
+                                                pullNumber = loadedDetail.number,
+                                                commentId = activeInlineTarget.thread.rootCommentId,
+                                                body = trimmed,
+                                            ),
+                                        isOffline = effectiveOffline,
+                                    )
+                                }
+                            }
+                        }
+                    withContext(Dispatchers.Main.immediate) {
+                        inlineSubmitting = false
+                        when (result) {
+                            is PullRequestReviewCommentMutationResult.Success -> {
+                                deleteMarkdownDraft(drafts, inlineDraftKey)
+                                reviewCommentsState.updateItems { current ->
+                                    if (current.any { it.id == result.comment.id }) {
+                                        current
+                                    } else {
+                                        current + result.comment
+                                    }
+                                }
+                                inlineBodyText = ""
+                                inlineComposerTarget = null
+                            }
+
+                            PullRequestReviewCommentMutationResult.EmptyBody -> {
+                                inlineFieldError = "O comentário não pode ficar em branco."
+                            }
+
+                            PullRequestReviewCommentMutationResult.Offline -> {
+                                inlineSubmitError = "Não é possível comentar no modo offline."
+                            }
+
+                            is PullRequestReviewCommentMutationResult.Failure -> {
+                                inlineSubmitError =
+                                    pullRequestReviewCommentErrorMessage(result.error, result.statusCode)
+                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                    reportSessionExpiredOnce()
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1273,38 +1509,211 @@ private fun PullRequestReviewCard(review: GitHubPullRequestReview) {
     }
 }
 
+internal data class PullRequestFileInlineState(
+    val fileThreads: PullRequestFileThreads? = null,
+    val selectedAnchor: DiffLineAnchor? = null,
+    val onLineClick: ((DiffLineAnchor) -> Unit)? = null,
+    val onReplyClick: ((PullRequestInlineThread) -> Unit)? = null,
+)
+
 @Composable
 internal fun PullRequestFileCard(
     file: GitHubPullRequestFile,
     expanded: Boolean,
     onToggle: () -> Unit,
+    inlineState: PullRequestFileInlineState = PullRequestFileInlineState(),
 ) {
+    val visiblePatch = file.patch?.take(MAX_VISIBLE_PATCH_LENGTH).orEmpty()
+    val visibleLines = remember(visiblePatch) { UnifiedDiffParser.parse(visiblePatch) }
+    val partitionedThreads =
+        remember(inlineState.fileThreads, visibleLines) {
+            partitionFileThreadsForDiff(inlineState.fileThreads, visibleLines)
+        }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(
-                modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!expanded) {
-                    Text(
-                        "Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.",
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            PullRequestFileCardHeader(
+                file = file,
+                expanded = expanded,
+                threadCount = inlineState.fileThreads?.totalThreadCount ?: 0,
+                onToggle = onToggle,
+            )
             if (expanded) {
-                if (file.patch.isNullOrEmpty()) {
-                    Text("Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    val truncated = file.patch.length > MAX_VISIBLE_PATCH_LENGTH
-                    UnifiedDiffBlock(patch = file.patch.take(MAX_VISIBLE_PATCH_LENGTH))
-                    if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PullRequestFileDiffBody(
+                    file = file,
+                    visiblePatch = visiblePatch,
+                    partitionedThreads = partitionedThreads,
+                    inlineState = inlineState,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PullRequestFileCardHeader(
+    file: GitHubPullRequestFile,
+    expanded: Boolean,
+    threadCount: Int,
+    onToggle: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (threadCount > 0) {
+                PullRequestFileThreadCountBadge(
+                    threadCount = threadCount,
+                    modifier = Modifier.testTag("pr_file_thread_count_${file.filename}"),
+                )
+            }
+        }
+        if (!expanded) {
+            Text(
+                "Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.",
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PullRequestFileDiffBody(
+    file: GitHubPullRequestFile,
+    visiblePatch: String,
+    partitionedThreads: PartitionedFileThreads,
+    inlineState: PullRequestFileInlineState,
+) {
+    var outdatedExpanded by remember(file.filename) { mutableStateOf(false) }
+    if (file.patch.isNullOrEmpty()) {
+        Text(
+            "Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        val truncated = file.patch.length > MAX_VISIBLE_PATCH_LENGTH
+        UnifiedDiffBlock(
+            patch = visiblePatch,
+            inlineState =
+                UnifiedDiffInlineState(
+                    threadsByAnchor = partitionedThreads.visibleByAnchor,
+                    selectedAnchor = inlineState.selectedAnchor,
+                    onLineClick = inlineState.onLineClick,
+                    onReplyClick = inlineState.onReplyClick,
+                ),
+        )
+        if (truncated) {
+            Text(
+                text = "Trecho cortado localmente após 20.000 caracteres.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (partitionedThreads.outdatedOrUnmapped.isNotEmpty()) {
+        OutdatedInlineThreadsSection(
+            threads = partitionedThreads.outdatedOrUnmapped,
+            expanded = outdatedExpanded,
+            onToggle = { outdatedExpanded = !outdatedExpanded },
+            onReplyClick = inlineState.onReplyClick,
+        )
+    }
+}
+
+@Composable
+private fun PullRequestFileThreadCountBadge(
+    threadCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (threadCount == 1) "1 comentário" else "$threadCount comentários"
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+private fun outdatedThreadContextLabel(thread: PullRequestInlineThread): String =
+    when {
+        thread.isOutdated && thread.originalLine != null -> "Linha original ${thread.originalLine} · Desatualizado"
+        thread.isOutdated -> "Comentário desatualizado"
+        thread.line != null -> "Linha ${thread.line} · Fora do trecho exibido"
+        else -> "Fora do trecho exibido"
+    }
+
+@Composable
+private fun OutdatedInlineThreadsSection(
+    threads: List<PullRequestInlineThread>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onReplyClick: ((PullRequestInlineThread) -> Unit)?,
+) {
+    val diffColors = LocalDiffColors.current
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .expandableButton(expanded = expanded, onClick = onToggle)
+                    .minTouchTargetHeight()
+                    .testTag("pr_file_outdated_toggle"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Comentários desatualizados (${threads.size})",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (expanded) "Ocultar" else "Mostrar",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (expanded) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth().testTag("pr_file_outdated_list"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    threads.forEach { thread ->
+                        InlineReviewThreadCard(
+                            thread = thread,
+                            diffColors = diffColors,
+                            onReplyClick = onReplyClick,
+                            contextLabel = outdatedThreadContextLabel(thread),
+                        )
+                    }
                 }
             }
         }

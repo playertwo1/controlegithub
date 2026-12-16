@@ -86,6 +86,95 @@ internal data class GitHubPullRequestReview(
     val submittedAt: Instant?,
 )
 
+internal enum class PullRequestDiffSide(
+    val apiValue: String,
+    val label: String,
+) {
+    LEFT("LEFT", "Esquerda"),
+    RIGHT("RIGHT", "Direita"),
+    ;
+
+    companion object {
+        fun fromApiValue(value: String?): PullRequestDiffSide {
+            val isLeft = value.equals("LEFT", ignoreCase = true)
+            return if (isLeft) LEFT else RIGHT
+        }
+    }
+}
+
+internal data class GitHubPullRequestReviewComment(
+    val id: Long,
+    val path: String,
+    val line: Int?,
+    val originalLine: Int?,
+    val side: PullRequestDiffSide,
+    val body: String?,
+    val author: String?,
+    val createdAt: Instant?,
+    val inReplyToId: Long? = null,
+    val commitId: String? = null,
+) {
+    val isOutdated: Boolean get() = line == null
+    val anchorLine: Int? get() = line ?: originalLine
+}
+
+internal data class DiffLineAnchor(
+    val line: Int,
+    val side: PullRequestDiffSide,
+)
+
+internal data class PullRequestInlineThread(
+    val rootCommentId: Long,
+    val path: String,
+    val line: Int?,
+    val originalLine: Int?,
+    val side: PullRequestDiffSide,
+    val isOutdated: Boolean,
+    val comments: List<GitHubPullRequestReviewComment>,
+) {
+    val anchor: DiffLineAnchor?
+        get() = line?.let { DiffLineAnchor(line = it, side = side) }
+}
+
+internal data class PullRequestFileThreads(
+    val activeByAnchor: Map<DiffLineAnchor, List<PullRequestInlineThread>>,
+    val outdated: List<PullRequestInlineThread>,
+    val totalThreadCount: Int,
+    val totalCommentCount: Int,
+)
+
+internal data class CreatePullRequestReviewCommentRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val body: String,
+    val commitId: String,
+    val path: String,
+    val line: Int,
+    val side: PullRequestDiffSide,
+)
+
+internal data class ReplyToPullRequestReviewCommentRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val commentId: Long,
+    val body: String,
+)
+
+internal sealed interface PullRequestReviewCommentMutationResult {
+    data class Success(
+        val comment: GitHubPullRequestReviewComment,
+    ) : PullRequestReviewCommentMutationResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : PullRequestReviewCommentMutationResult
+
+    data object EmptyBody : PullRequestReviewCommentMutationResult
+
+    data object Offline : PullRequestReviewCommentMutationResult
+}
+
 internal enum class PullRequestReviewEvent(
     val apiValue: String,
     val label: String,
@@ -458,6 +547,117 @@ internal fun parseGitHubPullRequestReviews(json: String): List<GitHubPullRequest
     }.sortedWith(compareBy<GitHubPullRequestReview> { it.submittedAt }.thenBy { it.id })
 }
 
+internal fun parseGitHubPullRequestReviewComments(json: String): List<GitHubPullRequestReviewComment> {
+    val array = JSONArray(json)
+    return buildList {
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            runCatching { item.toPullRequestReviewComment() }.getOrNull()?.let(::add)
+        }
+    }.sortedWith(compareBy<GitHubPullRequestReviewComment> { it.createdAt }.thenBy { it.id })
+}
+
+internal fun parseCreatedPullRequestReviewComment(json: String): GitHubPullRequestReviewComment {
+    val payload = JSONObject(json)
+    return payload.toPullRequestReviewComment()
+}
+
+private fun JSONObject.toPullRequestReviewComment(): GitHubPullRequestReviewComment {
+    val id = requiredPositiveLong("id")
+    val path = requiredNonBlankString("path")
+    val line = optionalPositiveInt("line")
+    val originalLine = optionalPositiveInt("original_line")
+    val side = PullRequestDiffSide.fromApiValue(runCatching { optionalString("side") }.getOrNull())
+    val body = runCatching { optionalString("body") }.getOrNull()
+    val author =
+        runCatching {
+            optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank)
+        }.getOrNull()
+    val createdAt = runCatching { optionalString("created_at")?.let(Instant::parse) }.getOrNull()
+    val inReplyToId = optionalPositiveLong("in_reply_to_id")
+    val commitId = runCatching { optionalString("commit_id")?.takeIf(String::isNotBlank) }.getOrNull()
+    return GitHubPullRequestReviewComment(
+        id = id,
+        path = path,
+        line = line,
+        originalLine = originalLine,
+        side = side,
+        body = body,
+        author = author,
+        createdAt = createdAt,
+        inReplyToId = inReplyToId,
+        commitId = commitId,
+    )
+}
+
+internal fun groupPullRequestReviewCommentThreads(
+    comments: List<GitHubPullRequestReviewComment>,
+): Map<String, PullRequestFileThreads> {
+    if (comments.isEmpty()) return emptyMap()
+    val ordered = comments.sortedWith(compareBy<GitHubPullRequestReviewComment> { it.createdAt }.thenBy { it.id })
+    val byId = ordered.associateBy(GitHubPullRequestReviewComment::id)
+    val grouped = LinkedHashMap<Long, MutableList<GitHubPullRequestReviewComment>>()
+    for (comment in ordered) {
+        val rootId = resolveThreadRootId(comment, byId)
+        grouped.getOrPut(rootId) { mutableListOf() }.add(comment)
+    }
+    val threads =
+        grouped.entries.map { (rootId, items) ->
+            val root = items.firstOrNull { it.id == rootId } ?: items.first()
+            PullRequestInlineThread(
+                rootCommentId = rootId,
+                path = root.path,
+                line = root.line,
+                originalLine = root.originalLine,
+                side = root.side,
+                isOutdated = root.isOutdated,
+                comments = items.toList(),
+            )
+        }
+    return threads.groupBy(PullRequestInlineThread::path).mapValues { (_, fileThreads) ->
+        buildPullRequestFileThreads(fileThreads)
+    }
+}
+
+private fun resolveThreadRootId(
+    comment: GitHubPullRequestReviewComment,
+    byId: Map<Long, GitHubPullRequestReviewComment>,
+): Long {
+    var current = comment
+    val visited = HashSet<Long>()
+    while (current.inReplyToId != null && visited.add(current.id)) {
+        val parentId = current.inReplyToId ?: break
+        val parent = byId[parentId] ?: return parentId
+        current = parent
+    }
+    return current.id
+}
+
+private fun buildPullRequestFileThreads(threads: List<PullRequestInlineThread>): PullRequestFileThreads {
+    val active = LinkedHashMap<DiffLineAnchor, MutableList<PullRequestInlineThread>>()
+    val outdated = mutableListOf<PullRequestInlineThread>()
+    for (thread in threads) {
+        val anchor = thread.anchor
+        if (thread.isOutdated || anchor == null) {
+            outdated.add(thread)
+        } else {
+            active.getOrPut(anchor) { mutableListOf() }.add(thread)
+        }
+    }
+    val sortedOutdated =
+        outdated.sortedWith(
+            compareBy<PullRequestInlineThread> { it.originalLine ?: Int.MAX_VALUE }
+                .thenBy { it.comments.firstOrNull()?.createdAt }
+                .thenBy { it.rootCommentId },
+        )
+    return PullRequestFileThreads(
+        activeByAnchor = active.mapValues { (_, list) -> list.toList() },
+        outdated = sortedOutdated,
+        totalThreadCount = threads.size,
+        totalCommentCount = threads.sumOf { it.comments.size },
+    )
+}
+
 internal class GitHubPullRequestPager(
     client: GitHubHttpClient,
     accessToken: String,
@@ -713,6 +913,12 @@ internal class GitHubPullRequestLoader(
         fun commentsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
 
         fun reviewsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"
+
+        fun reviewCommentsPath(pullRequest: GitHubPullRequest): String {
+            val owner = encodePullRequestSegment(pullRequest.repositoryPart(0))
+            val repo = encodePullRequestSegment(pullRequest.repositoryPart(1))
+            return "/repos/$owner/$repo/pulls/${pullRequest.number}/comments?per_page=100"
+        }
     }
 }
 
@@ -752,6 +958,29 @@ internal class GitHubPullRequestReviewPager(
             firstPath = GitHubPullRequestLoader.reviewsPath(pullRequest),
             accessToken = accessToken,
             decode = ::parseGitHubPullRequestReviews,
+            itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
+
+    fun loadNext() = pager.loadNext()
+
+    fun cancel() = pager.cancel()
+}
+
+internal class GitHubPullRequestReviewCommentPager(
+    client: GitHubHttpClient,
+    accessToken: String,
+    pullRequest: GitHubPullRequest,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
+) {
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestLoader.reviewCommentsPath(pullRequest),
+            accessToken = accessToken,
+            decode = ::parseGitHubPullRequestReviewComments,
             itemKey = { it.id.toString() },
             cacheStore = cacheStore,
             accountLogin = accountLogin,
@@ -849,6 +1078,14 @@ private fun JSONObject.optionalNonNegativeInt(key: String): Int? {
     val long = raw.toLong()
     if (raw.toDouble() != long.toDouble() || long !in 0..Int.MAX_VALUE) return null
     return long.toInt()
+}
+
+private fun JSONObject.optionalPositiveInt(key: String): Int? = optionalNonNegativeInt(key)?.takeIf { it > 0 }
+
+private fun JSONObject.optionalPositiveLong(key: String): Long? {
+    val raw = opt(key) as? Number ?: return null
+    val long = raw.toLong()
+    return if (raw.toDouble() == long.toDouble() && long > 0L) long else null
 }
 
 private fun JSONObject.requiredNonBlankString(key: String): String = optionalString(key)?.takeIf(String::isNotBlank) ?: throw IOException("Pull request inválido")
@@ -1189,6 +1426,120 @@ internal fun updatePullRequestStateErrorMessage(
         HTTP_FORBIDDEN -> "Você não tem permissão para alterar o estado deste pull request."
         HTTP_UNPROCESSABLE_ENTITY -> "Não foi possível alterar o estado deste pull request no momento."
         else -> error.userMessage
+    }
+
+internal fun createPullRequestReviewComment(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: CreatePullRequestReviewCommentRequest,
+    isOffline: Boolean = false,
+): PullRequestReviewCommentMutationResult {
+    val trimmedBody = request.body.trim()
+    val segments = validRepositorySegments(request.repository)
+    return when {
+        isOffline -> {
+            PullRequestReviewCommentMutationResult.Offline
+        }
+
+        trimmedBody.isEmpty() -> {
+            PullRequestReviewCommentMutationResult.EmptyBody
+        }
+
+        segments == null ||
+            request.pullNumber <= 0 ||
+            request.commitId.isBlank() ||
+            request.path.isBlank() ||
+            request.line <= 0 -> {
+            PullRequestReviewCommentMutationResult.Failure(GitHubHttpError.UNEXPECTED)
+        }
+
+        else -> {
+            val (owner, repo) = segments
+            val payload =
+                buildString {
+                    append("{\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+                    append(",\"commit_id\":\"").append(escapeJson(request.commitId.trim())).append("\"")
+                    append(",\"path\":\"").append(escapeJson(request.path.trim())).append("\"")
+                    append(",\"line\":").append(request.line)
+                    append(",\"side\":\"").append(request.side.apiValue).append("\"}")
+                }
+            val path =
+                "/repos/${encodePullRequestSegment(owner)}/${encodePullRequestSegment(repo)}" +
+                    "/pulls/${request.pullNumber}/comments"
+            executeReviewCommentPost(client, accessToken, path, payload)
+        }
+    }
+}
+
+internal fun replyToPullRequestReviewComment(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: ReplyToPullRequestReviewCommentRequest,
+    isOffline: Boolean = false,
+): PullRequestReviewCommentMutationResult {
+    val trimmedBody = request.body.trim()
+    val segments = validRepositorySegments(request.repository)
+    return when {
+        isOffline -> {
+            PullRequestReviewCommentMutationResult.Offline
+        }
+
+        trimmedBody.isEmpty() -> {
+            PullRequestReviewCommentMutationResult.EmptyBody
+        }
+
+        segments == null || request.pullNumber <= 0 || request.commentId <= 0L -> {
+            PullRequestReviewCommentMutationResult.Failure(GitHubHttpError.UNEXPECTED)
+        }
+
+        else -> {
+            val (owner, repo) = segments
+            val payload = "{\"body\":\"${escapeJson(trimmedBody)}\"}"
+            val path =
+                "/repos/${encodePullRequestSegment(owner)}/${encodePullRequestSegment(repo)}" +
+                    "/pulls/${request.pullNumber}/comments/${request.commentId}/replies"
+            executeReviewCommentPost(client, accessToken, path, payload)
+        }
+    }
+}
+
+private fun executeReviewCommentPost(
+    client: GitHubHttpClient,
+    accessToken: String,
+    path: String,
+    payload: String,
+): PullRequestReviewCommentMutationResult =
+    when (val result = client.post(path, accessToken = accessToken, jsonBody = payload).execute()) {
+        is GitHubHttpResult.Success -> {
+            try {
+                PullRequestReviewCommentMutationResult.Success(parseCreatedPullRequestReviewComment(result.body))
+            } catch (_: Exception) {
+                PullRequestReviewCommentMutationResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            PullRequestReviewCommentMutationResult.Failure(result.error, result.statusCode)
+        }
+    }
+
+internal fun pullRequestReviewCommentErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String =
+    when (statusCode) {
+        HTTP_FORBIDDEN -> {
+            "Você não tem permissão para comentar neste pull request."
+        }
+
+        HTTP_UNPROCESSABLE_ENTITY -> {
+            "Não foi possível publicar o comentário nesta linha. " +
+                "O commit ou a linha podem estar desatualizados; atualize o pull request e tente novamente."
+        }
+
+        else -> {
+            error.userMessage
+        }
     }
 
 private const val HTTP_FORBIDDEN = 403
