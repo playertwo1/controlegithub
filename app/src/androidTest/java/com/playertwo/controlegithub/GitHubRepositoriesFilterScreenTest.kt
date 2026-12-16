@@ -406,8 +406,10 @@ class GitHubRepositoriesFilterScreenTest {
             closeSoftKeyboard() // o teclado do emulador do CI esconde os resultados
             compose.onNodeWithTag("global_search_submit_button").performClick()
             compose.waitUntil(30_000) {
-                compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_grid_columns_1").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_99"))
+            compose.onNodeWithText("other/ExploreStale").assertIsDisplayed()
             compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
         }
     }

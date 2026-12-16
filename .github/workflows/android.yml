@@ -32,6 +32,8 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
+      - name: Verify formatting (Spotless)
+        run: ./gradlew spotlessCheck --build-cache --console=plain
       - run: ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug detekt --continue --build-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:

@@ -192,6 +192,78 @@ class HomeStateAndCachingTest {
                 assertNotNull(cache.get("octocat", "/user"))
             }
         }
+
+    @Test
+    fun profileLoaderFallsBackToCachedUserOnNetworkFailure() =
+        runBlocking {
+            val body =
+                """
+                {"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat",
+                "public_repos":7,"owned_private_repos":2,"followers":15}
+                """.trimIndent().replace("\n", "")
+            val cache = ProfileTestCacheStore { 50_000L }
+            cache.put("octocat", "/user", body, etag = "\"user-v1\"")
+            val session =
+                GitHubSession(
+                    GitHubUser("octocat", "https://github.com/octocat"),
+                    SessionCredentials("token-1"),
+                    isOffline = true,
+                )
+
+            val closedPort = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            val loader =
+                GitHubProfileLoader(
+                    client = GitHubHttpClient(URI("http://127.0.0.1:$closedPort/")),
+                    cacheStore = cache,
+                    nowMillis = { 60_000L },
+                )
+
+            val result = loader.load(session)
+            assertTrue(result is GitHubProfileLoadResult.Loaded)
+            val loaded = result as GitHubProfileLoadResult.Loaded
+            assertEquals("The Octocat", loaded.profile.displayName)
+            assertEquals(7L, loaded.profile.publicRepositories)
+            assertTrue(loaded.isOfflineCache)
+            assertEquals(50_000L, loaded.cachedAtMillis)
+        }
+
+    @Test
+    fun homeStateSyncSessionPromotesOfflineToOnlineAndReloads() {
+        val offlineSession =
+            GitHubSession(
+                user = GitHubUser("octocat", "https://github.com/octocat"),
+                credentials = SessionCredentials("token-a"),
+                isOffline = true,
+            )
+        val state =
+            GitHubHomeState(
+                initialLogin = offlineSession.user.login,
+                initialAccessToken = offlineSession.accessToken,
+                initialProfile = null,
+                initialIsOffline = true,
+            )
+        state.profileOfflineCache = true
+        state.profileCachedAtMillis = 10_000L
+        state.summaryLoaded = true
+        state.recentRepositoriesLoaded = true
+
+        val freshProfile = GitHubAccountProfile("octocat", "https://github.com/octocat", "The Octocat", 10, 2, 50)
+        val onlineSession =
+            GitHubSession(
+                user = GitHubUser("octocat", "https://github.com/octocat"),
+                credentials = SessionCredentials("token-a"),
+                isOffline = false,
+                initialProfile = freshProfile,
+            )
+
+        state.syncSession(onlineSession)
+
+        assertEquals(freshProfile, state.profile)
+        assertFalse(state.profileOfflineCache)
+        assertNull(state.profileCachedAtMillis)
+        assertTrue(state.shouldLoadSummary())
+        assertTrue(state.shouldLoadRecentRepositories())
+    }
 }
 
 private data class ProfileStubResponse(

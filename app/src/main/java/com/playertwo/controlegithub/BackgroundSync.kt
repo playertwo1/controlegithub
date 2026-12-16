@@ -9,8 +9,10 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -135,94 +137,161 @@ internal object SyncScheduler {
 }
 
 class BackgroundSyncJobService : JobService() {
+    @Volatile
     private var jobScope: CoroutineScope? = null
+
+    @Volatile
     private var activeCall: GitHubHttpCall? = null
 
+    @Volatile
+    private var isStopped: Boolean = false
+
+    @Volatile
+    internal var activeJob: Job? = null
+
+    internal var sessionStoreFactory: (Context) -> SessionCredentialStore = { SecureSessionStore(it) }
+    internal var cacheStoreFactory: (Context) -> SQLiteGitHubCacheStore = { SQLiteGitHubCacheStore(it) }
+    internal var httpClientFactory: () -> GitHubHttpClient = { GitHubHttpClient() }
+    internal var finishJobCallback: ((JobParameters?, Boolean) -> Unit)? = null
+
+    internal fun attachContextForTest(context: Context) {
+        attachBaseContext(context)
+    }
+
     override fun onStartJob(params: JobParameters?): Boolean {
+        isStopped = false
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         jobScope = scope
-        scope.launch {
-            try {
-                val sessionStore = SecureSessionStore(applicationContext)
-                val credentials = sessionStore.load()
-                val userLogin = credentials?.userLogin
-                if (credentials == null || userLogin == null) {
-                    jobFinished(params, false)
-                    return@launch
-                }
-                if (credentials.accessExpiresAtMillis != null && System.currentTimeMillis() >= credentials.accessExpiresAtMillis) {
-                    jobFinished(params, false)
-                    return@launch
-                }
-                val cacheStore = SQLiteGitHubCacheStore(applicationContext)
-                val client = GitHubHttpClient()
-                val cached = cacheStore.get(userLogin, "/notifications")
-                val call =
-                    client.get(
-                        path = "/notifications",
-                        accessToken = credentials.accessToken,
-                        ifNoneMatch = cached?.etag,
-                    )
-                activeCall = call
-                val response = call.execute()
-
-                when (response) {
-                    is GitHubHttpResult.Success -> {
-                        if (response.statusCode == 304) {
-                            cacheStore.updateTimestamp(
-                                accountLogin = userLogin,
-                                resourceKey = "/notifications",
-                                revalidatedAtMillis = System.currentTimeMillis(),
-                                etag = response.headers.etag ?: cached?.etag,
-                            )
-                        } else {
-                            cacheStore.put(
-                                accountLogin = userLogin,
-                                resourceKey = "/notifications",
-                                payload = response.body,
-                                statusCode = response.statusCode,
-                                etag = response.headers.etag,
-                            )
-                            if (response.body.isNotBlank()) {
-                                try {
-                                    val notifications = parseGitHubNotifications(response.body)
-                                    val alertPrefs = AlertPreferences(applicationContext)
-                                    val alertsEnabled = alertPrefs.alertsEnabled.first()
-                                    if (alertsEnabled) {
-                                        val notifiedIds = alertPrefs.notifiedThreadIds.first()
-                                        val mentionsOnly = alertPrefs.alertMentionsOnly.first()
-                                        val candidates = filterAlertCandidates(notifications, notifiedIds, mentionsOnly)
-                                        if (candidates.isNotEmpty()) {
-                                            LocalNotificationManager.notifyNewEvents(applicationContext, candidates)
-                                            alertPrefs.markNotified(candidates.map { it.id }.toSet())
-                                        }
-                                    }
-                                } catch (_: Exception) {
-                                    // Non-fatal if alert dispatch fails
-                                }
-                            }
-                        }
+        activeJob =
+            scope.launch {
+                var cacheStore: SQLiteGitHubCacheStore? = null
+                try {
+                    val sessionStore = sessionStoreFactory(applicationContext)
+                    val credentials = sessionStore.load()
+                    val userLogin = credentials?.userLogin
+                    if (credentials == null || userLogin == null) {
+                        return@launch
                     }
-
-                    else -> {
-                        Unit
+                    val expiresAt = credentials.accessExpiresAtMillis
+                    if (expiresAt != null && System.currentTimeMillis() >= expiresAt) {
+                        return@launch
+                    }
+                    if (isStopped) {
+                        return@launch
+                    }
+                    val store = cacheStoreFactory(applicationContext)
+                    cacheStore = store
+                    executeSync(store, credentials, userLogin)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Silently handle exceptions in background to prevent process crash
+                } finally {
+                    activeCall = null
+                    cacheStore?.close()
+                    if (!isStopped) {
+                        notifyJobFinished(params, false)
                     }
                 }
-            } catch (_: Exception) {
-                // Silently handle exceptions in background to prevent process crash
-            } finally {
-                activeCall = null
-                jobFinished(params, false)
             }
-        }
         return true
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
+        isStopped = true
         activeCall?.cancel()
         activeCall = null
         jobScope?.cancel()
         jobScope = null
         return false // Don't force reschedule if cancelled by OS
+    }
+
+    private suspend fun executeSync(
+        cacheStore: SQLiteGitHubCacheStore,
+        credentials: SessionCredentials,
+        userLogin: String,
+    ) {
+        val client = httpClientFactory()
+        val cached = cacheStore.get(userLogin, "/notifications")
+        val call =
+            client.get(
+                path = "/notifications",
+                accessToken = credentials.accessToken,
+                ifNoneMatch = cached?.etag,
+            )
+        activeCall = call
+        if (isStopped) {
+            call.cancel()
+            return
+        }
+        val response = call.execute()
+        if (isStopped) {
+            return
+        }
+
+        when (response) {
+            is GitHubHttpResult.Success -> {
+                if (response.statusCode == HTTP_NOT_MODIFIED) {
+                    cacheStore.updateTimestamp(
+                        accountLogin = userLogin,
+                        resourceKey = "/notifications",
+                        revalidatedAtMillis = System.currentTimeMillis(),
+                        etag = response.headers.etag ?: cached?.etag,
+                    )
+                } else {
+                    cacheStore.put(
+                        accountLogin = userLogin,
+                        resourceKey = "/notifications",
+                        payload = response.body,
+                        statusCode = response.statusCode,
+                        etag = response.headers.etag,
+                    )
+                    if (response.body.isNotBlank()) {
+                        dispatchAlerts(response.body)
+                    }
+                }
+            }
+
+            else -> {
+                Unit
+            }
+        }
+    }
+
+    private suspend fun dispatchAlerts(responseBody: String) {
+        try {
+            val notifications = parseGitHubNotifications(responseBody)
+            val alertPrefs = AlertPreferences(applicationContext)
+            val alertsEnabled = alertPrefs.alertsEnabled.first()
+            if (alertsEnabled) {
+                val notifiedIds = alertPrefs.notifiedThreadIds.first()
+                val mentionsOnly = alertPrefs.alertMentionsOnly.first()
+                val candidates = filterAlertCandidates(notifications, notifiedIds, mentionsOnly)
+                if (candidates.isNotEmpty()) {
+                    LocalNotificationManager.notifyNewEvents(applicationContext, candidates)
+                    alertPrefs.markNotified(candidates.map { it.id }.toSet())
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal if alert dispatch fails
+        }
+    }
+
+    private fun notifyJobFinished(
+        params: JobParameters?,
+        wantsReschedule: Boolean,
+    ) {
+        val callback = finishJobCallback
+        if (callback != null) {
+            callback(params, wantsReschedule)
+        } else {
+            jobFinished(params, wantsReschedule)
+        }
+    }
+
+    private companion object {
+        const val HTTP_NOT_MODIFIED = 304
     }
 }

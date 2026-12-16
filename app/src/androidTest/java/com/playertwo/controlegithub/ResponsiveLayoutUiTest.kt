@@ -641,6 +641,7 @@ class ResponsiveLayoutUiTest {
             compose.onNodeWithText("Corrigir layout do quadro em paisagem").assertIsDisplayed()
             compose
                 .onNodeWithTag("kanban_move_card_42")
+                .performScrollTo()
                 .assertIsDisplayed()
                 .assertHasClickAction()
                 .performClick()

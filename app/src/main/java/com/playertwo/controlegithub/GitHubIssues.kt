@@ -3,7 +3,6 @@ package com.playertwo.controlegithub
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -155,17 +154,7 @@ private fun validateIssueUrl(
     repository: String,
     number: Int,
 ) {
-    val uri =
-        try {
-            URI(value)
-        } catch (_: Exception) {
-            throw IOException("Issue inválida")
-        }
-    val expectedPath = "/$repository/issues/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null ||
-        !uri.path.equals(expectedPath, ignoreCase = true)
-    ) {
+    if (parseTrustedGitHubHttpsUri(value, "github.com", "/$repository/issues/$number") == null) {
         throw IOException("Issue inválida")
     }
 }

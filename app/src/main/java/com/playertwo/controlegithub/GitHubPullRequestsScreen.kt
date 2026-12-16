@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
@@ -86,15 +85,28 @@ internal fun GitHubPullRequestsScreen(
             }
         }
     val scope = rememberCoroutineScope()
-    var pullRequests by remember(client, session?.user?.login, selectedFilter) { mutableStateOf(emptyList<GitHubPullRequest>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var isOfflineCache by remember(client, session?.user?.login, selectedFilter) { mutableStateOf(false) }
-    var cachedAtMillis by remember(client, session?.user?.login, selectedFilter) { mutableStateOf<Long?>(null) }
-    var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var incomplete by remember(pager) { mutableStateOf(false) }
+    val pullRequestsState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = Triple(client, session?.user?.login, selectedFilter),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestPager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    preserveItemsAcrossPagerReset = true,
+                    hooks = PagedListHooks(onUnauthorized = { session?.let(onSessionExpired) }),
+                ),
+        )
+    val pullRequests = pullRequestsState.items
+    val hasNext = pullRequestsState.hasNext
+    val loaded = pullRequestsState.loaded
+    val loading = pullRequestsState.loading
+    val isOfflineCache = pullRequestsState.isOfflineCache
+    val cachedAtMillis = pullRequestsState.cachedAtMillis
+    val errorMessage = pullRequestsState.errorMessage
+    val retryAt = pullRequestsState.retryAt
+    val incomplete = pullRequestsState.incomplete
     var selectedPullRequest by rememberSaveable(stateSaver = GitHubPullRequestSaver) {
         mutableStateOf<GitHubPullRequest?>(null)
     }
@@ -110,53 +122,9 @@ internal fun GitHubPullRequestsScreen(
     }
     val listState = rememberLazyListState()
 
-    suspend fun loadNextPage() {
-        val activePager = pager ?: return
-        if (loading || (loaded && !hasNext && errorMessage == null)) return
-        loading = true
-        errorMessage = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { activePager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPullRequestPageResult.Loaded -> {
-                        pullRequests = result.page.items
-                        hasNext = result.page.hasNext
-                        incomplete = result.page.incomplete || result.page.totalCount >= 1_000
-                        loaded = true
-                        isOfflineCache = result.page.isOfflineCache
-                        cachedAtMillis = result.page.cachedAtMillis
-                    }
-
-                    is GitHubPullRequestPageResult.RateLimited -> {
-                        if (result.page.items.isNotEmpty() || pullRequests.isEmpty()) {
-                            pullRequests = result.page.items
-                        }
-                        incomplete = result.page.incomplete || result.page.totalCount >= 1_000
-                        retryAt = result.retryAtEpochMillis
-                        errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPullRequestPageResult.Failed -> {
-                        if (result.page.items.isNotEmpty() || pullRequests.isEmpty()) {
-                            pullRequests = result.page.items
-                        }
-                        incomplete = result.page.incomplete || result.page.totalCount >= 1_000
-                        errorMessage = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && session != null) onSessionExpired(session)
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
-
     LaunchedEffect(pager, sessionRestoring) {
-        if (pager != null && !sessionRestoring) loadNextPage()
+        if (pager != null && !sessionRestoring) pullRequestsState.loadNext()
     }
-    DisposableEffect(pager) { onDispose { pager?.cancel() } }
 
     val appNavigator = LocalAppNavigator.current
     val selected =
@@ -175,6 +143,7 @@ internal fun GitHubPullRequestsScreen(
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isOffline = isOfflineCache || session.isOffline,
+            cacheStore = cacheStore,
         )
         return
     }
@@ -286,7 +255,7 @@ internal fun GitHubPullRequestsScreen(
                             message = message,
                             retryAtEpochMillis = retryAt,
                             retryEnabled = !loading,
-                            onRetry = { scope.launch { loadNextPage() } },
+                            onRetry = { scope.launch { pullRequestsState.loadNext() } },
                         )
                     }
                 }
@@ -301,7 +270,7 @@ internal fun GitHubPullRequestsScreen(
                             appNavigator.push(
                                 AppRoute.PullRequestDetail(
                                     pullRequest = pullRequest,
-                                    isOffline = session.isOffline,
+                                    isOffline = isOfflineCache || session.isOffline,
                                 ),
                             )
                         } else {
@@ -311,7 +280,7 @@ internal fun GitHubPullRequestsScreen(
                 }
                 item(key = "pull-requests-more") {
                     if (hasNext && errorMessage == null) {
-                        TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { scope.launch { pullRequestsState.loadNext() } }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                             if (loading) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             } else {
@@ -351,6 +320,7 @@ private fun PullRequestCard(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun GitHubPullRequestDetailScreen(
@@ -363,28 +333,66 @@ internal fun GitHubPullRequestDetailScreen(
     onAppearance: () -> Unit,
     isOffline: Boolean = session.isOffline,
     isActive: Boolean = true,
+    cacheStore: GitHubCacheStore? = null,
 ) {
+    val onReconnect = LocalOfflineReconnect.current
     var refreshVersion by remember(pullRequest.identity, session.accessToken) { mutableIntStateOf(0) }
     val loader =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestLoader(client, session.accessToken)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestLoader(
+                client = client,
+                accessToken = session.accessToken,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     val commentsPager =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestCommentPager(client, session.accessToken, pullRequest)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestCommentPager(
+                client = client,
+                accessToken = session.accessToken,
+                pullRequest = pullRequest,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     val reviewsPager =
-        remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
-            GitHubPullRequestReviewPager(client, session.accessToken, pullRequest)
+        remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
+            GitHubPullRequestReviewPager(
+                client = client,
+                accessToken = session.accessToken,
+                pullRequest = pullRequest,
+                cacheStore = cacheStore,
+                accountLogin = session.user.login,
+            )
         }
     var detail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<GitHubPullRequestDetailResult?>(null) }
+    val detailOffline = (detail as? GitHubPullRequestDetailResult.Loaded)?.isOfflineCache == true
+    val effectiveOffline = isOffline || session.isOffline || detailOffline
     var loadingDetail by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var comments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestComment>()) }
-    var commentsLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreComments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingComments by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var commentsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var commentsRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
+
+    fun reportSessionExpiredOnce() {
+        if (!sessionExpiryReported) {
+            sessionExpiryReported = true
+            onSessionExpired(session)
+        }
+    }
+
+    val commentsState =
+        rememberPagedListState(
+            pager = commentsPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestCommentPager::cancel,
+            config = PagedListConfig(hooks = PagedListHooks(onUnauthorized = ::reportSessionExpiredOnce)),
+        )
+    val comments = commentsState.items
+    val commentsLoaded = commentsState.loaded
+    val hasMoreComments = commentsState.hasNext
+    val loadingComments = commentsState.loading
+    val commentsError = commentsState.errorMessage
+    val commentsRetryAt = commentsState.retryAt
     var newCommentText by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
     var commentSubmitting by remember { mutableStateOf(false) }
     var commentError by remember { mutableStateOf<String?>(null) }
@@ -404,15 +412,23 @@ internal fun GitHubPullRequestDetailScreen(
             accountLogin = session.user.login,
             repository = pullRequest.repository,
             participants = mentionParticipants,
-            enabled = !isOffline,
+            enabled = !effectiveOffline,
             onUnauthorized = { onSessionExpired(session) },
         )
-    var reviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestReview>()) }
-    var reviewsLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingReviews by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var reviewsError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var reviewsRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val reviewsState =
+        rememberPagedListState(
+            pager = reviewsPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestReviewPager::cancel,
+            config = PagedListConfig(hooks = PagedListHooks(onUnauthorized = ::reportSessionExpiredOnce)),
+        )
+    val reviews = reviewsState.items
+    val reviewsLoaded = reviewsState.loaded
+    val hasMoreReviews = reviewsState.hasNext
+    val loadingReviews = reviewsState.loading
+    val reviewsError = reviewsState.errorMessage
+    val reviewsRetryAt = reviewsState.retryAt
     val initialIsAuthor = session.user.login.equals(pullRequest.author, ignoreCase = true)
     var reviewEvent by rememberSaveable(pullRequest.identity, session.user.login, refreshVersion) {
         mutableStateOf(if (initialIsAuthor) PullRequestReviewEvent.COMMENT else PullRequestReviewEvent.APPROVE)
@@ -421,13 +437,25 @@ internal fun GitHubPullRequestDetailScreen(
     var reviewSubmitting by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
     var reviewFieldError by remember { mutableStateOf<String?>(null) }
-    var sessionExpiryReported by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
+    var mergeSubmitting by remember { mutableStateOf(false) }
+    var stateChanging by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var selectedMergeMethod by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf(PullRequestMergeMethod.MERGE)
+    }
+    var mergeCommitTitle by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var mergeCommitMessage by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var pendingStateChange by remember { mutableStateOf<GitHubPullRequestState?>(null) }
+    var prActionError by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<String?>(null)
+    }
+    val prMutationInFlight = commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging
     val scope = rememberCoroutineScope()
     val filesPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
             GitHubPullRequestFilesPager(client, session.accessToken, pullRequest)
         }
-    val headSha = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.headSha
+    val headSha = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.headSha?.takeIf(String::isNotBlank)
     val checkPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
             headSha?.let { GitHubPullRequestCheckPager(client, session.accessToken, pullRequest, it) }
@@ -436,220 +464,99 @@ internal fun GitHubPullRequestDetailScreen(
         remember(client, session.accessToken, pullRequest.identity, refreshVersion, headSha) {
             headSha?.let { GitHubCommitStatusPager(client, session.accessToken, pullRequest, it) }
         }
-    var files by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestFile>()) }
-    var filesLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var filesLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var filesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var filesRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val filesState =
+        rememberPagedListState(
+            pager = filesPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestFilesPager::cancel,
+            config = PagedListConfig(hooks = PagedListHooks(onUnauthorized = ::reportSessionExpiredOnce)),
+        )
+    val files = filesState.items
+    val filesLoaded = filesState.loaded
+    val hasMoreFiles = filesState.hasNext
+    val filesLimited = filesState.limited
+    val loadingFiles = filesState.loading
+    val filesError = filesState.errorMessage
+    val filesRetryAt = filesState.retryAt
     var expandedFiles by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptySet<String>()) }
-    var checks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubPullRequestCheck>()) }
-    var checksLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreChecks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var checksLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingChecks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var checksError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var checksRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
-    var statuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubCommitStatus>()) }
-    var statusLoaded by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreStatuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var statusesLimited by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingStatuses by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var statusesError by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var statusesRetryAt by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val checksState =
+        rememberPagedListState(
+            pager = checkPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPullRequestCheckPager::cancel,
+            config = PagedListConfig(hooks = PagedListHooks(onUnauthorized = ::reportSessionExpiredOnce)),
+        )
+    val checks = checksState.items
+    val checksLoaded = checksState.loaded
+    val hasMoreChecks = checksState.hasNext
+    val checksLimited = checksState.limited
+    val loadingChecks = checksState.loading
+    val checksError = checksState.errorMessage
+    val checksRetryAt = checksState.retryAt
     var combinedStatus by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-
-    fun reportSessionExpiredOnce() {
-        if (!sessionExpiryReported) {
-            sessionExpiryReported = true
-            onSessionExpired(session)
-        }
-    }
-
-    suspend fun loadComments() {
-        if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
-        loadingComments = true
-        commentsError = null
-        commentsRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { commentsPager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    comments = result.items
-                    hasMoreComments = result.hasNext
-                    commentsLoaded = true
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    comments = result.items
-                    commentsRetryAt = result.retryAtEpochMillis
-                    commentsError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPageResult.Failed -> {
-                    comments = result.items
-                    commentsError = result.message
-                    if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
-                }
-            }
-        } finally {
-            loadingComments = false
-        }
-    }
-
-    suspend fun loadReviews() {
-        if (loadingReviews || (reviewsLoaded && !hasMoreReviews && reviewsError == null)) return
-        loadingReviews = true
-        reviewsError = null
-        reviewsRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { reviewsPager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    reviews = result.items
-                    hasMoreReviews = result.hasNext
-                    reviewsLoaded = true
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    reviews = result.items
-                    reviewsRetryAt = result.retryAtEpochMillis
-                    reviewsError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPageResult.Failed -> {
-                    reviews = result.items
-                    reviewsError = result.message
-                    if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
-                }
-            }
-        } finally {
-            loadingReviews = false
-        }
-    }
-
-    suspend fun loadFiles() {
-        if (loadingFiles || (filesLoaded && !hasMoreFiles && filesError == null)) return
-        loadingFiles = true
-        filesError = null
-        filesRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { filesPager.loadNext() }) {
-                is GitHubPullRequestFilesPageResult.Loaded -> {
-                    files = result.page.files
-                    hasMoreFiles = result.page.hasNext
-                    filesLimited = result.page.limited
-                    filesLoaded = true
-                }
-
-                is GitHubPullRequestFilesPageResult.RateLimited -> {
-                    files = result.items
-                    filesRetryAt = result.retryAtEpochMillis
-                    filesError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPullRequestFilesPageResult.Failed -> {
-                    files = result.items
-                    filesError = result.message
-                    if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
-                }
-            }
-        } finally {
-            loadingFiles = false
-        }
-    }
-
-    suspend fun loadChecks() {
-        val pager = checkPager ?: return
-        if (loadingChecks || (checksLoaded && !hasMoreChecks && checksError == null)) return
-        loadingChecks = true
-        checksError = null
-        checksRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
-                is GitHubLimitedPageResult.Loaded -> {
-                    checks = result.page.items
-                    hasMoreChecks = result.page.hasNext
-                    checksLimited = result.page.limited
-                    checksLoaded = true
-                }
-
-                is GitHubLimitedPageResult.RateLimited -> {
-                    checks = result.items
-                    checksRetryAt = result.retryAtEpochMillis
-                    checksError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubLimitedPageResult.Failed -> {
-                    checks = result.items
-                    checksError = result.message
-                    if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
-                }
-            }
-        } finally {
-            loadingChecks = false
-        }
-    }
-
-    suspend fun loadStatuses() {
-        val pager = statusPager ?: return
-        if (loadingStatuses || (statusLoaded && !hasMoreStatuses && statusesError == null)) return
-        loadingStatuses = true
-        statusesError = null
-        statusesRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
-                is GitHubLimitedPageResult.Loaded -> {
-                    statuses = result.page.items
-                    hasMoreStatuses = result.page.hasNext
-                    statusesLimited = result.page.limited
-                    statusLoaded = true
-                    combinedStatus = pager.summaryState
-                }
-
-                is GitHubLimitedPageResult.RateLimited -> {
-                    statuses = result.items
-                    statusesRetryAt = result.retryAtEpochMillis
-                    statusesError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubLimitedPageResult.Failed -> {
-                    statuses = result.items
-                    statusesError = result.message
-                    if (result.error == GitHubHttpError.UNAUTHORIZED) reportSessionExpiredOnce()
-                }
-            }
-        } finally {
-            loadingStatuses = false
-        }
-    }
+    val statusesState =
+        rememberPagedListState(
+            pager = statusPager,
+            stateKey = Triple(pullRequest.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubCommitStatusPager::cancel,
+            config =
+                PagedListConfig(
+                    hooks =
+                        PagedListHooks(
+                            onUnauthorized = ::reportSessionExpiredOnce,
+                            onLoaded = { combinedStatus = it.summaryState },
+                        ),
+                ),
+        )
+    val statuses = statusesState.items
+    val statusLoaded = statusesState.loaded
+    val hasMoreStatuses = statusesState.hasNext
+    val statusesLimited = statusesState.limited
+    val loadingStatuses = statusesState.loading
+    val statusesError = statusesState.errorMessage
+    val statusesRetryAt = statusesState.retryAt
 
     BackHandler(enabled = isActive, onBack = {
-        if (commentSubmitting || reviewSubmitting) return@BackHandler
+        if (prMutationInFlight) return@BackHandler
         onBack()
     })
-    LaunchedEffect(loader, pullRequest.identity, refreshVersion) {
+    LaunchedEffect(loader, pullRequest.identity, refreshVersion, isOffline, session.isOffline) {
         loadingDetail = true
         val result = withContext(Dispatchers.IO) { loader.load(pullRequest) }
-        detail = result
-        if ((result as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
-            reportSessionExpiredOnce()
+        val shouldFallbackOffline =
+            result is GitHubPullRequestDetailResult.Failed &&
+                result.error != GitHubHttpError.UNAUTHORIZED &&
+                (isOffline || session.isOffline)
+        val resolved =
+            if (shouldFallbackOffline) {
+                GitHubPullRequestDetailResult.Loaded(
+                    detail = pullRequest.toFallbackDetail(),
+                    isOfflineCache = true,
+                    cachedAtMillis = null,
+                )
+            } else {
+                result
+            }
+        withContext(Dispatchers.Main.immediate) {
+            detail = resolved
+            if ((resolved as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
+                reportSessionExpiredOnce()
+            }
+            loadingDetail = false
         }
-        loadingDetail = false
     }
     LaunchedEffect(detail, commentsPager, reviewsPager) {
         if (detail is GitHubPullRequestDetailResult.Loaded) {
-            launch { loadComments() }
-            launch { loadReviews() }
-            launch { loadFiles() }
-            launch { loadChecks() }
-            launch { loadStatuses() }
+            launch { commentsState.loadNext() }
+            launch { reviewsState.loadNext() }
+            launch { filesState.loadNext() }
+            launch { checksState.loadNext() }
+            launch { statusesState.loadNext() }
         }
     }
-    DisposableEffect(filesPager) { onDispose { filesPager.cancel() } }
-    DisposableEffect(checkPager) { onDispose { checkPager?.cancel() } }
-    DisposableEffect(statusPager) { onDispose { statusPager?.cancel() } }
-    DisposableEffect(commentsPager) { onDispose { commentsPager.cancel() } }
-    DisposableEffect(reviewsPager) { onDispose { reviewsPager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
     LazyColumn(
@@ -663,13 +570,17 @@ internal fun GitHubPullRequestDetailScreen(
     ) {
         item(key = "pr_top_bar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests") }
+                IconButton(onClick = onBack, enabled = !prMutationInFlight) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests")
+                }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onAppearance, enabled = !commentSubmitting && !reviewSubmitting) { Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência") }
+                IconButton(onClick = onAppearance, enabled = !prMutationInFlight) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
+                }
                 IconButton(onClick = {
                     refreshVersion++
                     detail = null
-                }, enabled = !loadingDetail && !commentSubmitting && !reviewSubmitting) {
+                }, enabled = !loadingDetail && !prMutationInFlight) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull request")
                 }
             }
@@ -703,6 +614,11 @@ internal fun GitHubPullRequestDetailScreen(
 
             is GitHubPullRequestDetailResult.Loaded -> {
                 val value = current.detail
+                if (current.isOfflineCache || effectiveOffline) {
+                    item(key = "pr_offline_cache") {
+                        OfflineCacheBadge(current.cachedAtMillis)
+                    }
+                }
                 item(key = "pr_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
@@ -715,6 +631,163 @@ internal fun GitHubPullRequestDetailScreen(
                         Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
                         Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
+                        PullRequestHeaderActions(
+                            detail = value,
+                            uiState =
+                                PullRequestActionUiState(
+                                    isOffline = effectiveOffline,
+                                    mutationInFlight = prMutationInFlight,
+                                    mergeSubmitting = mergeSubmitting,
+                                    stateChanging = stateChanging,
+                                    combinedStatus = combinedStatus,
+                                    actionError = prActionError,
+                                ),
+                            onMergeClick = {
+                                prActionError = null
+                                showMergeDialog = true
+                            },
+                            onStateChangeClick = { targetState ->
+                                prActionError = null
+                                pendingStateChange = targetState
+                            },
+                        )
+                        if (showMergeDialog && value.state == GitHubPullRequestState.OPEN) {
+                            PullRequestMergeDialog(
+                                detail = value,
+                                dialogState =
+                                    PullRequestMergeDialogState(
+                                        selectedMethod = selectedMergeMethod,
+                                        commitTitle = mergeCommitTitle,
+                                        commitMessage = mergeCommitMessage,
+                                    ),
+                                onStateChange = { updated ->
+                                    selectedMergeMethod = updated.selectedMethod
+                                    mergeCommitTitle = updated.commitTitle
+                                    mergeCommitMessage = updated.commitMessage
+                                },
+                                onDismiss = { showMergeDialog = false },
+                                onConfirm = {
+                                    showMergeDialog = false
+                                    if (effectiveOffline) {
+                                        prActionError = "Não é possível mesclar no modo offline."
+                                        return@PullRequestMergeDialog
+                                    }
+                                    mergeSubmitting = true
+                                    prActionError = null
+                                    val method = selectedMergeMethod
+                                    val titleArg =
+                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitTitle
+                                    val messageArg =
+                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitMessage
+                                    scope.launch {
+                                        val result =
+                                            withContext(Dispatchers.IO) {
+                                                mergePullRequest(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    request =
+                                                        PullRequestMergeRequest(
+                                                            repository = value.repository,
+                                                            pullNumber = value.number,
+                                                            mergeMethod = method,
+                                                            headSha = value.headSha,
+                                                            commitTitle = titleArg,
+                                                            commitMessage = messageArg,
+                                                        ),
+                                                    isOffline = effectiveOffline,
+                                                )
+                                            }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            mergeSubmitting = false
+                                            when (result) {
+                                                is MergePullRequestResult.Success -> {
+                                                    detail =
+                                                        GitHubPullRequestDetailResult.Loaded(
+                                                            value.copy(
+                                                                state = GitHubPullRequestState.MERGED,
+                                                                mergeable = false,
+                                                            ),
+                                                        )
+                                                    mergeCommitTitle = ""
+                                                    mergeCommitMessage = ""
+                                                }
+
+                                                MergePullRequestResult.Offline -> {
+                                                    prActionError = "Não é possível mesclar no modo offline."
+                                                }
+
+                                                is MergePullRequestResult.Failure -> {
+                                                    prActionError =
+                                                        mergePullRequestErrorMessage(result.error, result.statusCode)
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        val targetStateToConfirm = pendingStateChange
+                        if (targetStateToConfirm != null) {
+                            PullRequestStateConfirmDialog(
+                                detail = value,
+                                targetState = targetStateToConfirm,
+                                onDismiss = { pendingStateChange = null },
+                                onConfirm = {
+                                    pendingStateChange = null
+                                    if (effectiveOffline) {
+                                        prActionError =
+                                            "Não é possível alterar o estado do pull request no modo offline."
+                                        return@PullRequestStateConfirmDialog
+                                    }
+                                    stateChanging = true
+                                    prActionError = null
+                                    scope.launch {
+                                        val result =
+                                            withContext(Dispatchers.IO) {
+                                                updatePullRequestState(
+                                                    client = client,
+                                                    accessToken = session.accessToken,
+                                                    request =
+                                                        PullRequestStateUpdateRequest(
+                                                            repository = value.repository,
+                                                            pullNumber = value.number,
+                                                            newState = targetStateToConfirm,
+                                                        ),
+                                                    isOffline = effectiveOffline,
+                                                )
+                                            }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            stateChanging = false
+                                            when (result) {
+                                                is MutatePullRequestStateResult.Success -> {
+                                                    detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                }
+
+                                                MutatePullRequestStateResult.Offline -> {
+                                                    prActionError =
+                                                        "Não é possível alterar o estado do pull request " +
+                                                        "no modo offline."
+                                                }
+
+                                                is MutatePullRequestStateResult.Failure -> {
+                                                    prActionError =
+                                                        updatePullRequestStateErrorMessage(
+                                                            result.error,
+                                                            result.statusCode,
+                                                        )
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
                         AccessibleSectionHeading("Origem")
                         Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AccessibleSectionHeading("Destino")
@@ -742,12 +815,14 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 filesError?.let { error ->
                     item(key = "pr_files_error") {
-                        PullRequestLoadError(error, loadingFiles, filesRetryAt) { scope.launch { loadFiles() } }
+                        PullRequestLoadError(error, loadingFiles, filesRetryAt) {
+                            scope.launch { filesState.loadNext() }
+                        }
                     }
                 }
                 if (hasMoreFiles && filesError == null) {
                     item(key = "pr_files_more") {
-                        TextButton(onClick = { scope.launch { loadFiles() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { scope.launch { filesState.loadNext() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
                             if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")
                         }
                     }
@@ -764,12 +839,17 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 checksError?.let { error ->
                     item(key = "pr_checks_error") {
-                        PullRequestLoadError(error, loadingChecks, checksRetryAt) { scope.launch { loadChecks() } }
+                        PullRequestLoadError(error, loadingChecks, checksRetryAt) {
+                            scope.launch { checksState.loadNext() }
+                        }
                     }
                 }
                 if (hasMoreChecks && checksError == null) {
                     item(key = "pr_checks_more") {
-                        TextButton(onClick = { scope.launch { loadChecks() } }, enabled = !loadingChecks) { Text("Carregar mais verificações") }
+                        TextButton(
+                            onClick = { scope.launch { checksState.loadNext() } },
+                            enabled = !loadingChecks,
+                        ) { Text("Carregar mais verificações") }
                     }
                 }
                 if (checksLimited) {
@@ -792,12 +872,17 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 statusesError?.let { error ->
                     item(key = "pr_statuses_error") {
-                        PullRequestLoadError(error, loadingStatuses, statusesRetryAt, "pull-request-statuses-retry") { scope.launch { loadStatuses() } }
+                        PullRequestLoadError(error, loadingStatuses, statusesRetryAt, "pull-request-statuses-retry") {
+                            scope.launch { statusesState.loadNext() }
+                        }
                     }
                 }
                 if (hasMoreStatuses && statusesError == null) {
                     item(key = "pr_statuses_more") {
-                        TextButton(onClick = { scope.launch { loadStatuses() } }, enabled = !loadingStatuses) { Text("Carregar mais status") }
+                        TextButton(
+                            onClick = { scope.launch { statusesState.loadNext() } },
+                            enabled = !loadingStatuses,
+                        ) { Text("Carregar mais status") }
                     }
                 }
                 if (statusesLimited) {
@@ -817,23 +902,28 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 commentsError?.let { message ->
                     item(key = "pr_comments_error") {
-                        PullRequestLoadError(message, loadingComments, commentsRetryAt) { scope.launch { loadComments() } }
+                        PullRequestLoadError(message, loadingComments, commentsRetryAt) {
+                            scope.launch { commentsState.loadNext() }
+                        }
                     }
                 }
                 if (hasMoreComments && commentsError == null) {
                     item(key = "pr_comments_more") {
-                        TextButton(onClick = { scope.launch { loadComments() } }, enabled = !loadingComments, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { scope.launch { commentsState.loadNext() } }, enabled = !loadingComments, modifier = Modifier.fillMaxWidth()) {
                             if (loadingComments) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais comentários")
                         }
                     }
                 }
 
-                if (isOffline) {
+                if (effectiveOffline) {
                     item(key = "pr_comment_offline") {
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para comentar em pull requests.",
                             isError = true,
                             modifier = Modifier.testTag("pr_comment_offline_banner"),
+                            actionLabel = if (onReconnect != null) "Reconectar" else null,
+                            actionTestTag = "offline_reconnect_button",
+                            onAction = onReconnect,
                         )
                     }
                 } else {
@@ -901,8 +991,8 @@ internal fun GitHubPullRequestDetailScreen(
                                             }
                                         when (result) {
                                             is CreatePullRequestCommentResult.Success -> {
-                                                drafts?.delete(commentDraftKey)
-                                                comments = comments + result.comment
+                                                deleteMarkdownDraft(drafts, commentDraftKey)
+                                                commentsState.updateItems { it + result.comment }
                                                 newCommentText = ""
                                                 commentSubmitting = false
                                             }
@@ -959,12 +1049,14 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 reviewsError?.let { message ->
                     item(key = "pr_reviews_error") {
-                        PullRequestLoadError(message, loadingReviews, reviewsRetryAt) { scope.launch { loadReviews() } }
+                        PullRequestLoadError(message, loadingReviews, reviewsRetryAt) {
+                            scope.launch { reviewsState.loadNext() }
+                        }
                     }
                 }
                 if (hasMoreReviews && reviewsError == null) {
                     item(key = "pr_reviews_more") {
-                        TextButton(onClick = { scope.launch { loadReviews() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { scope.launch { reviewsState.loadNext() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
                             if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais revisões")
                         }
                     }
@@ -977,11 +1069,14 @@ internal fun GitHubPullRequestDetailScreen(
                             reviewEvent = PullRequestReviewEvent.COMMENT
                         }
                     }
-                    if (isOffline) {
+                    if (effectiveOffline) {
                         AccessibleStatusBanner(
                             text = "Modo offline: Conexão necessária para enviar revisões de pull request.",
                             isError = true,
                             modifier = Modifier.testTag("pr_review_offline_banner"),
+                            actionLabel = if (onReconnect != null) "Reconectar" else null,
+                            actionTestTag = "offline_reconnect_button",
+                            onAction = onReconnect,
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1085,8 +1180,8 @@ internal fun GitHubPullRequestDetailScreen(
                                                 }
                                             when (result) {
                                                 is SubmitPullRequestReviewResult.Success -> {
-                                                    drafts?.delete(reviewDraftKey)
-                                                    reviews = reviews + result.review
+                                                    deleteMarkdownDraft(drafts, reviewDraftKey)
+                                                    reviewsState.updateItems { it + result.review }
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false
                                                 }
@@ -1187,28 +1282,30 @@ internal fun PullRequestFileCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-            Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!expanded) {
+                    Text(
+                        "Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.",
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (expanded) {
                 if (file.patch.isNullOrEmpty()) {
                     Text("Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val truncated = file.patch.length > MAX_VISIBLE_PATCH_LENGTH
-                    SelectionContainer {
-                        Text(
-                            file.patch.take(MAX_VISIBLE_PATCH_LENGTH),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        )
-                    }
+                    UnifiedDiffBlock(patch = file.patch.take(MAX_VISIBLE_PATCH_LENGTH))
                     if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else {
-                Text("Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.", color = MaterialTheme.colorScheme.primary)
             }
         }
     }

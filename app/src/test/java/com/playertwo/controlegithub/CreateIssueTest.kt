@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
@@ -95,6 +96,14 @@ class CreateIssueTest {
         assertEquals("""Hello \"World\"""", escapeJson("""Hello "World""""))
         assertEquals("""Path\\to\\file""", escapeJson("""Path\to\file"""))
         assertEquals("""Line 1\nLine 2\r\nLine 3\tTab""", escapeJson("Line 1\nLine 2\r\nLine 3\tTab"))
+    }
+
+    @Test
+    fun hasUnsavedCreateIssueDraftChecksTitleAndBody() {
+        assertFalse(hasUnsavedCreateIssueDraft("", ""))
+        assertTrue(hasUnsavedCreateIssueDraft("Título", ""))
+        assertTrue(hasUnsavedCreateIssueDraft("", "Descrição"))
+        assertTrue(hasUnsavedCreateIssueDraft("Título", "Descrição"))
     }
 
     private fun fixture(

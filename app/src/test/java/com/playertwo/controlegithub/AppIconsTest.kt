@@ -11,7 +11,10 @@ class AppIconsTest {
     fun iconsHaveStandardMaterialDimensionsAndPaths() {
         val icons =
             listOf(
+                "Outlined.Book" to AppIcons.Book,
                 "Outlined.Code" to AppIcons.Code,
+                "Outlined.Description" to AppIcons.Description,
+                "Outlined.FilterList" to AppIcons.FilterList,
                 "Outlined.Folder" to AppIcons.Folder,
                 "Outlined.StarBorder" to AppIcons.StarBorder,
             )
@@ -28,7 +31,10 @@ class AppIconsTest {
 
     @Test
     fun iconsReturnCachedInstances() {
+        assertSame(AppIcons.Book, AppIcons.Book)
         assertSame(AppIcons.Code, AppIcons.Code)
+        assertSame(AppIcons.Description, AppIcons.Description)
+        assertSame(AppIcons.FilterList, AppIcons.FilterList)
         assertSame(AppIcons.Folder, AppIcons.Folder)
         assertSame(AppIcons.StarBorder, AppIcons.StarBorder)
     }

@@ -89,7 +89,7 @@ class SharedReliabilityPrimitivesTest {
     fun issueAndPullRequestDetailLoadersPreserveRetryAtEpochMillisOnRateLimit() {
         val resetEpochSeconds = (System.currentTimeMillis() / 1_000L) + 120L
         ReliabilityStubServer {
-            StubResponse(
+            ReliabilityStubResponse(
                 statusCode = 429,
                 headers =
                     mapOf(
@@ -140,7 +140,7 @@ class SharedReliabilityPrimitivesTest {
     @Test
     fun issueWriteOperationsReturnUnauthorizedOn401() {
         ReliabilityStubServer {
-            StubResponse(statusCode = 401, body = "{}")
+            ReliabilityStubResponse(statusCode = 401, body = "{}")
         }.use { server ->
             val client = GitHubHttpClient(server.baseUri)
             val issue =
@@ -195,14 +195,14 @@ class SharedReliabilityPrimitivesTest {
     }
 }
 
-private data class StubResponse(
+private data class ReliabilityStubResponse(
     val statusCode: Int,
     val headers: Map<String, String> = emptyMap(),
     val body: String = "{}",
 )
 
 private class ReliabilityStubServer(
-    private val responder: (String) -> StubResponse,
+    private val responder: (String) -> ReliabilityStubResponse,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI("http://127.0.0.1:${server.localPort}/")

@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,11 +18,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -133,7 +138,7 @@ internal class SQLiteGitHubCacheStore(
     context: Context,
     dbName: String = "controlegithub_cache.db",
     private val nowMillis: () -> Long = System::currentTimeMillis,
-) : SQLiteOpenHelper(context, dbName, null, DATABASE_VERSION),
+) : SQLiteOpenHelper(context.applicationContext ?: context, dbName, null, DATABASE_VERSION),
     GitHubCacheStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -372,19 +377,49 @@ internal class SQLiteGitHubCacheStore(
     }
 }
 
+internal val LocalOfflineReconnect = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+private const val MILLIS_PER_MINUTE = 60_000L
+private const val MILLIS_PER_HOUR = 3_600_000L
+private const val MILLIS_PER_DAY = 86_400_000L
+
+internal fun formatOfflineCacheSummary(
+    cachedAtMillis: Long?,
+    locale: Locale,
+    nowMillis: Long = System.currentTimeMillis(),
+): String {
+    if (cachedAtMillis == null || cachedAtMillis <= 0L) {
+        return "Modo offline · Dados salvos localmente · Reconecta automaticamente"
+    }
+    val elapsedMillis = (nowMillis - cachedAtMillis).coerceAtLeast(0L)
+    val ageLabel =
+        when {
+            elapsedMillis < MILLIS_PER_MINUTE -> "agora"
+            elapsedMillis < MILLIS_PER_HOUR -> "há ${elapsedMillis / MILLIS_PER_MINUTE} min"
+            elapsedMillis < MILLIS_PER_DAY -> "há ${elapsedMillis / MILLIS_PER_HOUR} h"
+            else -> SimpleDateFormat("dd/MM/yyyy HH:mm", locale).format(Date(cachedAtMillis))
+        }
+    return "Modo offline · Dados salvos $ageLabel · Reconecta automaticamente"
+}
+
 @Composable
 internal fun OfflineCacheBadge(
     cachedAtMillis: Long?,
     modifier: Modifier = Modifier,
+    message: String? = null,
+    onReconnect: (() -> Unit)? = LocalOfflineReconnect.current,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
+    val bannerText = message ?: formatOfflineCacheSummary(cachedAtMillis, locale)
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
-                .politeLiveRegion()
-                .testTag("cache-offline-indicator"),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                .testTag("cache-offline-indicator")
+                .then(if (onReconnect == null) Modifier.politeLiveRegion() else Modifier),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -394,21 +429,33 @@ internal fun OfflineCacheBadge(
             Icon(
                 Icons.Outlined.Info,
                 contentDescription = "Modo offline",
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
             )
-            val dateText =
-                if (cachedAtMillis != null && cachedAtMillis > 0) {
-                    val formatted = SimpleDateFormat("dd/MM/yyyy HH:mm", LocalConfiguration.current.locales[0]).format(Date(cachedAtMillis))
-                    "Exibindo dados em cache offline ($formatted)"
-                } else {
-                    "Exibindo dados em cache offline"
-                }
             Text(
-                text = dateText,
+                text = bannerText,
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(if (onReconnect != null) Modifier.politeLiveRegion() else Modifier),
             )
+            if (onReconnect != null) {
+                TextButton(
+                    onClick = onReconnect,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.minTouchTargetHeight().testTag("offline_reconnect_button"),
+                ) {
+                    Text(
+                        text = "Reconectar",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }

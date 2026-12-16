@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +29,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +47,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun hasUnsavedCreateIssueDraft(
+    title: String,
+    body: String,
+): Boolean = title.isNotEmpty() || body.isNotEmpty()
 
 @Composable
 internal fun GitHubCreateIssueScreen(
@@ -63,9 +71,14 @@ internal fun GitHubCreateIssueScreen(
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var titleError by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable(repositoryFullName) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val drafts = LocalMarkdownDraftStore.current
     val draftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new") }
+    val titleDraftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new-title") }
+    var titleRestored by rememberSaveable(titleDraftKey) { mutableStateOf(drafts == null || titleDraftKey == null) }
+    var titleUserEdited by rememberSaveable(titleDraftKey) { mutableStateOf(false) }
+    var draftRestoredNotice by rememberSaveable(draftKey, titleDraftKey) { mutableStateOf(false) }
     val mentions =
         rememberMentionLogins(
             client = client,
@@ -77,9 +90,50 @@ internal fun GitHubCreateIssueScreen(
             onUnauthorized = onSessionExpired,
         )
 
-    BackHandler(enabled = isActive) {
-        if (!submitting) onCancel()
+    DisposableEffect(drafts, titleDraftKey) {
+        onDispose {
+            flushMarkdownDraft(scope, drafts, titleDraftKey)
+        }
     }
+
+    LaunchedEffect(titleDraftKey) {
+        if (titleRestored || titleUserEdited) {
+            titleRestored = true
+            return@LaunchedEffect
+        }
+        if (drafts != null && titleDraftKey != null) {
+            val savedTitle = drafts.load(titleDraftKey)
+            if (!titleUserEdited && !savedTitle.isNullOrEmpty() && title.isEmpty()) {
+                title = savedTitle
+                draftRestoredNotice = true
+            }
+        }
+        titleRestored = true
+    }
+
+    suspend fun clearAllDrafts() {
+        deleteMarkdownDraft(drafts, titleDraftKey)
+        deleteMarkdownDraft(drafts, draftKey)
+    }
+
+    fun confirmDiscardAndExit() {
+        showDiscardDialog = false
+        scope.launch {
+            clearAllDrafts()
+            onCancel()
+        }
+    }
+
+    fun requestCancel() {
+        if (submitting) return
+        if (hasUnsavedCreateIssueDraft(title, body)) {
+            showDiscardDialog = true
+        } else {
+            confirmDiscardAndExit()
+        }
+    }
+
+    BackHandler(enabled = isActive && !submitting, onBack = ::requestCancel)
 
     Column(
         modifier =
@@ -99,7 +153,7 @@ internal fun GitHubCreateIssueScreen(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onCancel, enabled = !submitting) {
+                    IconButton(onClick = ::requestCancel, enabled = !submitting) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Cancelar criação de issue",
@@ -156,10 +210,40 @@ internal fun GitHubCreateIssueScreen(
                 }
             }
 
+            if (draftRestoredNotice) {
+                AccessibleStatusBanner(
+                    text = "Rascunho restaurado",
+                    modifier = Modifier.testTag("create_issue_draft_restored_banner"),
+                    actions = {
+                        TextButton(
+                            onClick = {
+                                titleUserEdited = true
+                                draftRestoredNotice = false
+                                title = ""
+                                body = ""
+                                titleError = null
+                                scope.launch { clearAllDrafts() }
+                            },
+                            enabled = !submitting,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier =
+                                Modifier
+                                    .minTouchTargetHeight()
+                                    .testTag("create_issue_draft_restored_discard_button"),
+                        ) {
+                            Text("Descartar")
+                        }
+                    },
+                )
+            }
+
             OutlinedTextField(
                 value = title,
                 onValueChange = {
+                    titleUserEdited = true
+                    draftRestoredNotice = false
                     title = it
+                    persistMarkdownDraft(scope, drafts, titleDraftKey, it)
                     if (titleError != null && it.isNotBlank()) {
                         titleError = null
                     }
@@ -190,6 +274,8 @@ internal fun GitHubCreateIssueScreen(
                 draftKey = draftKey,
                 mentionLogins = mentions.logins,
                 mentionsLoading = mentions.loading,
+                showRestoredNotice = false,
+                onDraftRestored = { draftRestoredNotice = true },
             )
 
             if (errorMessage != null) {
@@ -215,7 +301,7 @@ internal fun GitHubCreateIssueScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        onClick = onCancel,
+                        onClick = ::requestCancel,
                         enabled = !submitting,
                         modifier = Modifier.testTag("create_issue_cancel_button"),
                     ) {
@@ -252,7 +338,7 @@ internal fun GitHubCreateIssueScreen(
 
                                 when (result) {
                                     is CreateIssueResult.Success -> {
-                                        draftKey?.let { drafts?.delete(it) }
+                                        clearAllDrafts()
                                         submitting = false
                                         onIssueCreated(result.issue)
                                     }
@@ -303,5 +389,29 @@ internal fun GitHubCreateIssueScreen(
                 }
             }
         }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Descartar rascunho?") },
+            text = { Text("As alterações não salvas desta nova issue serão descartadas.") },
+            confirmButton = {
+                Button(
+                    onClick = ::confirmDiscardAndExit,
+                    modifier = Modifier.testTag("create_issue_discard_confirm_button"),
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardDialog = false },
+                    modifier = Modifier.testTag("create_issue_discard_cancel_button"),
+                ) {
+                    Text("Continuar editando")
+                }
+            },
+        )
     }
 }

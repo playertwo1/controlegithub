@@ -55,10 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
@@ -499,18 +499,23 @@ private fun ReleaseDetail(
     }
 
     val workManager = remember(context) { WorkManager.getInstance(context) }
-    DisposableEffect(workManager, repository.id, release.id) {
-        val observations =
-            release.apkAssets.map { asset ->
-                val liveData = workManager.getWorkInfosForUniqueWorkLiveData(releaseAssetWorkName(repository.id, asset.id))
-                val observer =
-                    Observer<List<WorkInfo>> { infos ->
-                        infos.lastOrNull()?.let { workInfoByAsset[asset.id] = it } ?: workInfoByAsset.remove(asset.id)
+    LaunchedEffect(workManager, repository.id, release.id) {
+        release.apkAssets.forEach { asset ->
+            launch {
+                workManager
+                    .getWorkInfosForUniqueWorkFlow(releaseAssetWorkName(repository.id, asset.id))
+                    .collect { infos ->
+                        val latest = infos.lastOrNull()
+                        if (latest != null) {
+                            if (workInfoByAsset[asset.id] != latest) {
+                                workInfoByAsset[asset.id] = latest
+                            }
+                        } else if (asset.id in workInfoByAsset) {
+                            workInfoByAsset.remove(asset.id)
+                        }
                     }
-                liveData.observeForever(observer)
-                liveData to observer
             }
-        onDispose { observations.forEach { (liveData, observer) -> liveData.removeObserver(observer) } }
+        }
     }
 
     val sortedAssets = remember(release) { release.assets.sortedWith(compareBy({ !it.isApk }, { !it.isChecksum }, { it.name })) }
