@@ -415,6 +415,7 @@ class GitHubNotificationsScreenTest {
                 compose.onNodeWithText("Instalar").assertDoesNotExist()
                 compose.onNodeWithText("Permitir instalação manual").assertDoesNotExist()
 
+                compose.waitForIdle()
                 val preparing =
                     OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>()
                         .setInitialDelay(10, TimeUnit.MINUTES)
@@ -425,6 +426,7 @@ class GitHubNotificationsScreenTest {
                 }
                 compose.onNodeWithText("Cancelar").assertIsDisplayed()
                 compose.onNodeWithText("Instalar").assertDoesNotExist()
+                compose.waitForIdle()
                 manager.cancelUniqueWork(workName).result.get()
 
                 val done =
@@ -440,6 +442,7 @@ class GitHubNotificationsScreenTest {
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("Instalar").fetchSemanticsNodes().isNotEmpty()
                 }
+                compose.waitForIdle()
                 compose.onNodeWithText("SHA-256 confere (GitHub)", substring = true).assertIsDisplayed()
                 assertTrue(
                     "O teste requer permissão de instalação manual negada no AVD",
@@ -564,9 +567,15 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithText("Sem pacote").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Releases e APKs", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithTag("notification-card-open-releases-thread-rel-old")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
-            compose.onNodeWithText("Releases e APKs", useUnmergedTree = true).performScrollTo().performClick()
+            compose
+                .onNodeWithTag("notification-card-open-releases-thread-rel-old")
+                .performScrollTo()
+                .performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().isNotEmpty()
             }

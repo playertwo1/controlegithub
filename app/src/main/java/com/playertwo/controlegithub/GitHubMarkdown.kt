@@ -12,12 +12,54 @@ import java.util.ArrayDeque
 internal const val MAX_GITHUB_MARKDOWN_CHARS = 256 * 1024
 internal const val MAX_GITHUB_MARKDOWN_AST_NODES = 4_096
 internal const val MAX_GITHUB_MARKDOWN_ROUTE_DEPTH = 10
+private const val MAX_GITHUB_BRANCH_LENGTH = 255
 
 internal data class GitHubMarkdownRepositoryImages(
     val owner: String,
     val repository: String,
     val branch: String,
+    val baseDirectory: String = "",
 )
+
+private object GitHubMarkdownImageBaseResolver {
+    fun resolve(context: GitHubMarkdownRepositoryImages): Pair<URI, String>? {
+        val branchSegments = validatedBranchSegments(context.branch)
+        val baseSegments = validatedBaseDirectorySegments(context.baseDirectory)
+        val invalid = !hasValidOwnerAndRepo(context) || branchSegments == null || baseSegments == null
+        return if (invalid) {
+            null
+        } else {
+            val encodedOwner = encodePathSegment(context.owner)
+            val encodedRepo = encodePathSegment(context.repository)
+            val encodedBranch = branchSegments.joinToString("/") { encodePathSegment(it) }
+            val branchPrefix = "/$encodedOwner/$encodedRepo/$encodedBranch/"
+            val encodedBase = baseSegments.joinToString("/") { encodePathSegment(it) }
+            val basePath = if (encodedBase.isEmpty()) branchPrefix else "$branchPrefix$encodedBase/"
+            runCatching { URI("https://raw.githubusercontent.com$basePath") }.getOrNull()?.let { it to branchPrefix }
+        }
+    }
+
+    private fun hasValidOwnerAndRepo(context: GitHubMarkdownRepositoryImages): Boolean =
+        context.owner.matches(Regex("[A-Za-z0-9_.-]{1,100}")) &&
+            context.repository.matches(Regex("[A-Za-z0-9_.-]{1,100}"))
+
+    private fun validatedBranchSegments(branch: String): List<String>? {
+        val valid = branch.isNotBlank() && branch.length <= MAX_GITHUB_BRANCH_LENGTH && branch.none(Char::isISOControl)
+        val segments = if (valid) branch.split('/') else emptyList()
+        return segments.takeIf { valid && it.none { seg -> seg.isEmpty() || seg == "." || seg == ".." } }
+    }
+
+    private fun validatedBaseDirectorySegments(baseDirectory: String): List<String>? {
+        val valid = !baseDirectory.contains('\\') && baseDirectory.none(Char::isISOControl)
+        val segments = if (valid) baseDirectory.split('/').filter(String::isNotEmpty) else emptyList()
+        return segments.takeIf { valid && it.none { seg -> seg == "." || seg == ".." } }
+    }
+
+    private fun encodePathSegment(value: String): String {
+        val encoded = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+        return encoded.replace("+", "%20")
+    }
+}
 
 internal val automaticReadmeImageHosts =
     setOf(
@@ -45,31 +87,32 @@ internal fun resolveGitHubMarkdownImage(
     if (source.isEmpty() || source.length > 8_192 || source.any(Char::isISOControl)) return null
     val uri = runCatching { URI(source) }.getOrNull() ?: return null
     if (uri.isAbsolute) {
-        if (uri.scheme.equals("https", true) && uri.rawUserInfo == null && uri.port in setOf(-1, 443) && !uri.host.isNullOrBlank()) {
-            return uri.toASCIIString()
-        }
-        return null
+        val validAbsolute =
+            uri.scheme.equals("https", true) &&
+                uri.rawUserInfo == null &&
+                uri.port in setOf(-1, 443) &&
+                !uri.host.isNullOrBlank()
+        return uri.toASCIIString().takeIf { validAbsolute }
     }
     val context = repository ?: return null
     if (uri.rawAuthority != null || source.startsWith('/') || source.contains('\\') || uri.isOpaque) return null
-    if (!context.owner.matches(Regex("[A-Za-z0-9_.-]{1,100}")) ||
-        !context.repository.matches(Regex("[A-Za-z0-9_.-]{1,100}")) ||
-        context.branch.isBlank() || context.branch.length > 255 || context.branch.any(Char::isISOControl)
-    ) {
-        return null
-    }
-
-    fun encode(segment: String) = URLEncoder.encode(segment, StandardCharsets.UTF_8.name()).replace("+", "%20")
-    val encodedBranch = context.branch.split('/').joinToString("/") { encode(it) }
-    val repoPrefix = "/${encode(context.owner)}/${encode(context.repository)}/"
-    val base = URI("https://raw.githubusercontent.com$repoPrefix$encodedBranch/")
+    val (base, branchPrefix) = GitHubMarkdownImageBaseResolver.resolve(context) ?: return null
     val resolved = runCatching { base.resolve(uri).normalize() }.getOrNull() ?: return null
-    if (!resolved.scheme.equals("https", true) || resolved.host != "raw.githubusercontent.com" ||
-        resolved.rawUserInfo != null || !resolved.rawPath.orEmpty().startsWith(repoPrefix)
-    ) {
-        return null
-    }
-    return resolved.toASCIIString()
+    val resolvedPath = resolved.rawPath.orEmpty()
+    val hasValidHost =
+        resolved.scheme.equals("https", true) &&
+            resolved.host == "raw.githubusercontent.com" &&
+            resolved.rawUserInfo == null &&
+            resolved.port in setOf(-1, 443)
+    val hasValidPath =
+        resolvedPath.startsWith(branchPrefix) &&
+            resolvedPath.length > branchPrefix.length &&
+            !resolvedPath.endsWith('/') &&
+            resolved.path
+                .orEmpty()
+                .split('/')
+                .none { it == ".." }
+    return resolved.toASCIIString().takeIf { hasValidHost && hasValidPath }
 }
 
 internal fun githubHtmlImageSources(html: String): List<Pair<String, String>> {
@@ -103,17 +146,6 @@ internal sealed interface GitHubMarkdownDestination {
         val repository: String,
         val number: Int,
     ) : GitHubMarkdownDestination
-}
-
-/** Reuses an existing destination or appends one until the bounded route depth is reached. */
-internal fun appendMarkdownRoute(
-    stack: List<GitHubMarkdownDestination>,
-    destination: GitHubMarkdownDestination,
-): List<GitHubMarkdownDestination>? {
-    val existingIndex = stack.indexOf(destination)
-    if (existingIndex >= 0) return stack.take(existingIndex + 1)
-    if (stack.size >= MAX_GITHUB_MARKDOWN_ROUTE_DEPTH) return null
-    return stack + destination
 }
 
 internal sealed interface GitHubMarkdownLinkTarget {

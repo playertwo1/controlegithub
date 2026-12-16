@@ -120,6 +120,12 @@ private fun UnifiedDiffRow(
     val oldLabel = if (isHunk) "..." else line.oldLineNumber?.toString().orEmpty()
     val newLabel = if (isHunk) "..." else line.newLineNumber?.toString().orEmpty()
     val dividerColor = diffColors.divider.copy(alpha = 0.5f)
+    val displayContent =
+        if (line.content.length > MAX_DIFF_LINE_DISPLAY_LENGTH) {
+            line.content.take(MAX_DIFF_LINE_DISPLAY_LENGTH) + "…"
+        } else {
+            line.content
+        }
 
     Row(
         modifier =
@@ -135,7 +141,7 @@ private fun UnifiedDiffRow(
         DiffGutterCell(label = newLabel, color = style.gutterForeground)
         Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(dividerColor))
         Text(
-            text = line.content,
+            text = displayContent,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
@@ -167,3 +173,4 @@ private fun DiffGutterCell(
 }
 
 private const val DIFF_GUTTER_WIDTH_DP = 40
+private const val MAX_DIFF_LINE_DISPLAY_LENGTH = 2_000

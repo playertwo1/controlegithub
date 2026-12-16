@@ -173,10 +173,22 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("GitHubPullRequestsScreen.kt").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty() &&
+                    server.responsesSent.any { it.contains("/files") }
             }
-            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequestsScreen.kt"))
+            compose.waitUntil(10_000) {
+                runCatching {
+                    compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequestsScreen.kt"))
+                    true
+                }.getOrDefault(false)
+            }
             compose.onNodeWithText("GitHubPullRequestsScreen.kt").performClick()
+            compose.waitForIdle()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_diff_block").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Verificações do commit"))
+            compose.waitForIdle()
 
             compose.onNodeWithTag("pr_diff_block").assertIsDisplayed()
             compose.onNodeWithTag("pr_diff_horizontal_scroll").assertIsDisplayed()
@@ -202,6 +214,7 @@ class PullRequestMergeAndDiffUiTest {
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
+        val responsesSent = CopyOnWriteArrayList<String>()
         private val sha = "a".repeat(40)
 
         @Volatile private var closed = false
@@ -299,6 +312,7 @@ class PullRequestMergeAndDiffUiTest {
                 out.write(bytes)
                 out.flush()
             }
+            responsesSent.add(firstLine)
         }
 
         private fun detailJson(state: String): String =
