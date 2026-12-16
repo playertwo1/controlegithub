@@ -92,6 +92,11 @@ internal interface GitHubCacheStore {
         etag: String? = null,
     ): Boolean
 
+    fun remove(
+        accountLogin: String,
+        resourceKey: String,
+    ): Boolean = false
+
     fun clear(accountLogin: String): Boolean
 
     fun clearAll(): Boolean
@@ -308,6 +313,23 @@ internal class SQLiteGitHubCacheStore(
             writableDatabase.update(
                 TABLE_NAME,
                 values,
+                "$COL_ACCOUNT = ? AND $COL_KEY = ?",
+                arrayOf(cleanAccount, cleanKey),
+            ) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun remove(
+        accountLogin: String,
+        resourceKey: String,
+    ): Boolean {
+        val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
+        val cleanKey = resourceKey.trim()
+        return try {
+            writableDatabase.delete(
+                TABLE_NAME,
                 "$COL_ACCOUNT = ? AND $COL_KEY = ?",
                 arrayOf(cleanAccount, cleanKey),
             ) > 0

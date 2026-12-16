@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 internal data class GitHubNotification(
     val id: String,
@@ -272,11 +273,62 @@ internal fun markNotificationAsRead(
 ): MarkNotificationReadResult {
     require(NOTIFICATION_ID.matches(threadId)) { "ID de notificação inválido" }
     val call = client.patch("/notifications/threads/$threadId", accessToken)
-    return when (val result = call.execute()) {
+    return executeNotificationTriageCall(call)
+}
+
+internal fun markAllNotificationsAsRead(
+    client: GitHubHttpClient,
+    accessToken: String,
+    lastReadAt: Instant = Instant.now(),
+): MarkNotificationReadResult {
+    val payload =
+        JSONObject()
+            .put("last_read_at", lastReadAt.truncatedTo(ChronoUnit.SECONDS).toString())
+            .put("read", true)
+            .toString()
+    val call = client.put("/notifications", accessToken, jsonBody = payload)
+    return executeNotificationTriageCall(call)
+}
+
+internal fun markNotificationAsDone(
+    client: GitHubHttpClient,
+    accessToken: String,
+    threadId: String,
+): MarkNotificationReadResult {
+    require(NOTIFICATION_ID.matches(threadId)) { "ID de notificação inválido" }
+    val call = client.delete("/notifications/threads/$threadId", accessToken)
+    return executeNotificationTriageCall(call)
+}
+
+internal fun muteNotificationThread(
+    client: GitHubHttpClient,
+    accessToken: String,
+    threadId: String,
+): MarkNotificationReadResult {
+    require(NOTIFICATION_ID.matches(threadId)) { "ID de notificação inválido" }
+    val payload = JSONObject().put("ignored", true).toString()
+    val call = client.put("/notifications/threads/$threadId/subscription", accessToken, jsonBody = payload)
+    return executeNotificationTriageCall(call)
+}
+
+internal fun invalidateNotificationCaches(
+    cacheStore: GitHubCacheStore?,
+    accountLogin: String?,
+    threadId: String? = null,
+) {
+    if (cacheStore == null || accountLogin.isNullOrBlank()) return
+    cacheStore.remove(accountLogin, GitHubNotificationPager.FIRST_PAGE_PATH)
+    cacheStore.remove(accountLogin, "/notifications")
+    if (threadId != null && NOTIFICATION_ID.matches(threadId)) {
+        cacheStore.remove(accountLogin, "/notifications/threads/$threadId")
+    }
+}
+
+private fun executeNotificationTriageCall(call: GitHubHttpCall): MarkNotificationReadResult =
+    when (val result = call.execute()) {
         is GitHubHttpResult.Success -> MarkNotificationReadResult.Success
         is GitHubHttpResult.Failure -> MarkNotificationReadResult.Failure(result.error, result.retryAtEpochMillis)
     }
-}
 
 private fun JSONObject.requiredNotificationId(): String =
     when (val value = opt("id")) {
