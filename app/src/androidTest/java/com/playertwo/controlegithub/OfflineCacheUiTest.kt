@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
@@ -341,6 +342,6 @@ class OfflineCacheUiTest {
 
         compose.onNodeWithTag("cache-offline-indicator").assertIsDisplayed()
         compose.onNodeWithText("Issue offline em memória").assertIsDisplayed()
-        compose.onNodeWithTag("issue_comment_offline_banner").assertIsDisplayed()
+        compose.onNodeWithTag("issue_comment_offline_banner").performScrollTo().assertIsDisplayed()
     }
 }

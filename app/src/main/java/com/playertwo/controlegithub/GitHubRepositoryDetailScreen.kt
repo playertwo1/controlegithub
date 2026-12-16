@@ -404,7 +404,7 @@ internal fun GitHubRepositoryDetailScreen(
         val isFallbackOffline =
             current is GitHubRepositoryDetailResult.Failed &&
                 current.error != GitHubHttpError.UNAUTHORIZED &&
-                (isOffline || current.error == GitHubHttpError.NETWORK)
+                (isOffline || session.isOffline)
         val effectiveOffline =
             isOffline ||
                 (current is GitHubRepositoryDetailResult.Loaded && current.isOfflineCache) ||

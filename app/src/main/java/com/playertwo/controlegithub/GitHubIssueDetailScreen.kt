@@ -240,7 +240,7 @@ internal fun GitHubIssueDetailScreen(
         val isFallbackOffline =
             current is GitHubIssueDetailResult.Failed &&
                 current.error != GitHubHttpError.UNAUTHORIZED &&
-                (isOffline || current.error == GitHubHttpError.NETWORK)
+                (isOffline || session.isOffline)
         val effectiveOffline =
             isOffline ||
                 (current is GitHubIssueDetailResult.Loaded && current.isOfflineCache) ||
@@ -691,6 +691,7 @@ internal fun GitHubIssueDetailScreen(
                     AccessibleStatusBanner(
                         text = "Modo offline: Conexão necessária para comentar ou editar issues.",
                         isError = true,
+                        modifier = Modifier.testTag("issue_comment_offline_banner"),
                         actionLabel = if (offlineReconnect != null) "Reconectar" else null,
                         onAction =
                             offlineReconnect?.let { reconnect ->

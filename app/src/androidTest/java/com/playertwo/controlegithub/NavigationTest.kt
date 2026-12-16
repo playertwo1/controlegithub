@@ -132,6 +132,7 @@ class NavigationTest {
         compose.onNodeWithText("Explorar demonstração").performClick()
         compose.waitForIdle()
         val firstDemoRepo = DemoData.repositories.first()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(firstDemoRepo.name))
         compose.onNodeWithText(firstDemoRepo.name).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("← Voltar").assertIsDisplayed()
@@ -444,7 +445,7 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
             val initialRepoRequests = api.repoListRequestCount()
             compose.onNodeWithText("Buscar repositórios").performTextInput("controle")
@@ -455,14 +456,14 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onAllNodesWithText("Aparência").assertCountEquals(1)
             compose.onNodeWithText("Seus repositórios").assertDoesNotExist()
-            compose.onNodeWithText("controlegithub").assertDoesNotExist()
+            compose.onNodeWithTag("repo_card_101").assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
             compose.onNodeWithText("Aparência").assertDoesNotExist()
             compose.onNodeWithText("Seus repositórios").assertIsDisplayed()
             compose.onNodeWithText("controle").assertIsDisplayed()
-            compose.onNodeWithText("controlegithub").assertIsDisplayed()
+            compose.onNodeWithTag("repo_card_101").assertIsDisplayed()
             assertEquals(initialRepoRequests, api.repoListRequestCount())
         }
     }
@@ -507,13 +508,13 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("repository_work_button").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("repository_work_button").performClick()
+            compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Issue inicial").fetchSemanticsNodes().isNotEmpty()
             }

@@ -529,7 +529,7 @@ internal fun GitHubPullRequestDetailScreen(
         val shouldFallbackOffline =
             result is GitHubPullRequestDetailResult.Failed &&
                 result.error != GitHubHttpError.UNAUTHORIZED &&
-                (isOffline || session.isOffline || result.error == GitHubHttpError.NETWORK)
+                (isOffline || session.isOffline)
         val resolved =
             if (shouldFallbackOffline) {
                 GitHubPullRequestDetailResult.Loaded(

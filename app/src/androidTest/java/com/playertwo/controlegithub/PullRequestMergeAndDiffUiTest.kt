@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -177,6 +179,9 @@ class PullRequestMergeAndDiffUiTest {
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequestsScreen.kt"))
             compose.onNodeWithText("GitHubPullRequestsScreen.kt").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_diff_block"))
+            compose.onNodeWithTag("pr_diff_block").performScrollTo()
 
             compose.onNodeWithTag("pr_diff_block").assertIsDisplayed()
             compose.onNodeWithTag("pr_diff_horizontal_scroll").assertIsDisplayed()
