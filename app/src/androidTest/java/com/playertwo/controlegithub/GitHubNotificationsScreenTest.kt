@@ -367,10 +367,15 @@ class GitHubNotificationsScreenTest {
                 compose.onAllNodesWithText("Aviso 01").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(hasText("Outro") and isSelectable()).performScrollTo().performClick()
-            compose.onNodeWithText("Carregar mais notificações").performScrollTo().performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Carregar mais notificações"))
+            compose.onNodeWithText("Carregar mais notificações").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Aviso 04").fetchSemanticsNodes().isNotEmpty()
+                runCatching {
+                    compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 04"))
+                    true
+                }.getOrDefault(false)
             }
+            compose.onNodeWithText("Aviso 04").assertIsDisplayed()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 18"))
             compose.onNodeWithText("Aviso 18").performClick()
             compose.waitUntil(10_000) {

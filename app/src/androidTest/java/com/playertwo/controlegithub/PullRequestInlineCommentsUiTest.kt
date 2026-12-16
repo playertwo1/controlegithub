@@ -192,9 +192,12 @@ class PullRequestInlineCommentsUiTest {
             }
             compose.onNodeWithText("GitHubPullRequests.kt").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("diff_row_addition").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("Thread em cache offline.", substring = true).fetchSemanticsNodes().isNotEmpty()
+                runCatching {
+                    compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("inline_thread_701"))
+                    true
+                }.getOrDefault(false)
             }
+            compose.onNodeWithText("Thread em cache offline.", substring = true).assertIsDisplayed()
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_addition"))
             compose.onNodeWithTag("diff_row_addition").performClick()
             compose.waitUntil(10_000) {
