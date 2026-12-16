@@ -1282,11 +1282,22 @@ internal fun PullRequestFileCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-            Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth().expandableButton(expanded = expanded, onClick = onToggle),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(file.filename, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                Text("${fileStatusLabel(file.status)} · +${file.additions} · −${file.deletions}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!expanded) {
+                    Text(
+                        "Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.",
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (expanded) {
                 if (file.patch.isNullOrEmpty()) {
                     Text("Diff não fornecido pelo GitHub (arquivo binário ou trecho indisponível/truncado).", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1295,8 +1306,6 @@ internal fun PullRequestFileCard(
                     UnifiedDiffBlock(patch = file.patch.take(MAX_VISIBLE_PATCH_LENGTH))
                     if (truncated) Text("Trecho cortado localmente após 20.000 caracteres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else {
-                Text("Toque para ${if (file.patch.isNullOrEmpty()) "ver os detalhes do diff" else "abrir o diff"}.", color = MaterialTheme.colorScheme.primary)
             }
         }
     }
