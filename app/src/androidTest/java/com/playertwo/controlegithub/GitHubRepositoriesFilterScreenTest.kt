@@ -1,19 +1,26 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -25,13 +32,6 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.Rule
-import org.junit.Test
 
 class GitHubRepositoriesFilterScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -53,13 +53,15 @@ class GitHubRepositoriesFilterScreenTest {
             }
             if (pauseForMaestroPreviewIfRequested()) return
 
-            compose.onNodeWithTag("my_repo_filters")
+            compose
+                .onNodeWithTag("my_repo_filters")
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Recolhido"))
             compose.onNodeWithText("Favoritos").assertDoesNotExist()
 
             compose.onNodeWithTag("my_repo_filters").performClick()
-            compose.onNodeWithTag("my_repo_filters")
+            compose
+                .onNodeWithTag("my_repo_filters")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expandido"))
             compose.onNodeWithText("Favoritos").assertIsDisplayed()
             assertEquals(1, api.requestCount.get())
@@ -390,7 +392,11 @@ class GitHubRepositoriesFilterScreenTest {
     }
 
     @Test fun exploreModeDoesNotApplyPoorHealthRedBorder() {
-        val abandonedPush = java.time.Instant.now().minusSeconds(86400L * 420).toString()
+        val abandonedPush =
+            java.time.Instant
+                .now()
+                .minusSeconds(86400L * 420)
+                .toString()
         val searchBody = """{"total_count":1,"items":[{"id":99,"name":"ExploreStale","full_name":"other/ExploreStale","owner":{"login":"other"},"private":false,"description":null,"language":"Kotlin","stargazers_count":5,"size":10,"archived":false,"pushed_at":"$abandonedPush"}]}"""
         RepositoryFixtureApi(searchOverride = searchBody).use { api ->
             showRepositories(api)
@@ -400,8 +406,10 @@ class GitHubRepositoriesFilterScreenTest {
             closeSoftKeyboard() // o teclado do emulador do CI esconde os resultados
             compose.onNodeWithTag("global_search_submit_button").performClick()
             compose.waitUntil(30_000) {
-                compose.onAllNodesWithText("other/ExploreStale").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_grid_columns_1").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_99"))
+            compose.onNodeWithText("other/ExploreStale").assertIsDisplayed()
             compose.onNodeWithTag("repo_card_99").assert(SemanticsMatcher.expectValue(PoorHealthBorderKey, false))
         }
     }
@@ -409,23 +417,25 @@ class GitHubRepositoriesFilterScreenTest {
     private fun showRepositories(
         api: RepositoryFixtureApi,
         accountLogin: MutableState<String> = mutableStateOf("fixture-user"),
-        themeMode: AppThemeMode = AppThemeMode.LIGHT
+        themeMode: AppThemeMode = AppThemeMode.LIGHT,
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val isolatedGrid = RepositoryGridPreferences(
-            PreferenceDataStoreFactory.create {
-                File(context.cacheDir, "grid_test_${UUID.randomUUID()}.preferences_pb")
-            }
-        )
+        val isolatedGrid =
+            RepositoryGridPreferences(
+                PreferenceDataStoreFactory.create {
+                    File(context.cacheDir, "grid_test_${UUID.randomUUID()}.preferences_pb")
+                },
+            )
         val client = GitHubHttpClient(baseUrl = api.baseUrl)
         compose.setContent {
             val currentLogin = accountLogin.value
-            val session = remember(currentLogin) {
-                GitHubSession(
-                    GitHubUser(currentLogin, "https://github.com/$currentLogin"),
-                    SessionCredentials("instrumentation-fixture-token-$currentLogin") // cada conta tem seu token
-                )
-            }
+            val session =
+                remember(currentLogin) {
+                    GitHubSession(
+                        GitHubUser(currentLogin, "https://github.com/$currentLogin"),
+                        SessionCredentials("instrumentation-fixture-token-$currentLogin"), // cada conta tem seu token
+                    )
+                }
             ControleTheme(themeMode) {
                 GitHubRepositoriesScreen(
                     modifier = Modifier,
@@ -439,7 +449,7 @@ class GitHubRepositoriesFilterScreenTest {
                     onLogout = {},
                     onAppearance = {},
                     favoritesStore = favorites,
-                    gridPreferences = isolatedGrid
+                    gridPreferences = isolatedGrid,
                 )
             }
         }
@@ -471,82 +481,93 @@ class GitHubRepositoriesFilterScreenTest {
         private val firstPageOverride: String? = null,
         private val nextPageOverride: String? = null,
         private val searchOverride: String? = null,
-        private val emptyCommits409: Boolean = false
+        private val emptyCommits409: Boolean = false,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
         val requestCount = AtomicInteger()
-        private val firstPageBody = (firstPageOverride ?: """[
+        private val firstPageBody =
+            (
+                firstPageOverride ?: """[
           {"id":1,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},"private":true,"description":null,"language":"Kotlin","stargazers_count":0},
           {"id":2,"name":"docs","full_name":"acme/docs","owner":{"login":"acme"},"private":false,"description":null,"language":"Markdown","stargazers_count":0},
           {"id":3,"name":"tools","full_name":"acme/tools","owner":{"login":"acme"},"private":false,"description":null,"language":null,"stargazers_count":0}
-        ]""").toByteArray(StandardCharsets.UTF_8)
-        private val nextPageBody = (nextPageOverride ?: """[
+        ]"""
+            ).toByteArray(StandardCharsets.UTF_8)
+        private val nextPageBody =
+            (
+                nextPageOverride ?: """[
           {"id":4,"name":"KotlinCLI","full_name":"acme/KotlinCLI","owner":{"login":"acme"},"private":false,"description":null,"language":"Java","stargazers_count":0}
-        ]""").toByteArray(StandardCharsets.UTF_8)
+        ]"""
+            ).toByteArray(StandardCharsets.UTF_8)
 
-        private val acceptThread = Thread {
-            while (!server.isClosed) {
-                try {
-                    server.accept().use { socket ->
-                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                        val requestLine = reader.readLine().orEmpty()
-                        var line = reader.readLine()
-                        while (!line.isNullOrEmpty()) line = reader.readLine()
-                        if (emptyCommits409 && requestLine.contains("/commits")) {
-                            val body = """{"message":"Git Repository is empty."}""".toByteArray(StandardCharsets.UTF_8)
-                            val headers = (
-                                "HTTP/1.1 409 Conflict\r\n" +
-                                    "Content-Type: application/json\r\n" +
-                                    "Content-Length: ${body.size}\r\n" +
-                                    "Connection: close\r\n\r\n"
+        private val acceptThread =
+            Thread {
+                while (!server.isClosed) {
+                    try {
+                        server.accept().use { socket ->
+                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val requestLine = reader.readLine().orEmpty()
+                            var line = reader.readLine()
+                            while (!line.isNullOrEmpty()) line = reader.readLine()
+                            if (emptyCommits409 && requestLine.contains("/commits")) {
+                                val body = """{"message":"Git Repository is empty."}""".toByteArray(StandardCharsets.UTF_8)
+                                val headers =
+                                    (
+                                        "HTTP/1.1 409 Conflict\r\n" +
+                                            "Content-Type: application/json\r\n" +
+                                            "Content-Length: ${body.size}\r\n" +
+                                            "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.UTF_8)
+                                socket.getOutputStream().apply {
+                                    write(headers)
+                                    write(body)
+                                    flush()
+                                }
+                                return@use
+                            }
+                            if (searchOverride != null && requestLine.contains("/search/repositories")) {
+                                val body = searchOverride.toByteArray(StandardCharsets.UTF_8)
+                                val headers =
+                                    (
+                                        "HTTP/1.1 200 OK\r\n" +
+                                            "Content-Type: application/json\r\n" +
+                                            "Content-Length: ${body.size}\r\n" +
+                                            "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.UTF_8)
+                                socket.getOutputStream().apply {
+                                    write(headers)
+                                    write(body)
+                                    flush()
+                                }
+                                return@use
+                            }
+                            requestCount.incrementAndGet()
+                            val isNextPage = requestLine.contains("page=2")
+                            val body = if (isNextPage) nextPageBody else firstPageBody
+                            val linkHeader = if (isNextPage) "" else "Link: </user/repos?page=2>; rel=\"next\"\r\n"
+                            val headers =
+                                (
+                                    "HTTP/1.1 200 OK\r\n" +
+                                        "Content-Type: application/json\r\n" +
+                                        linkHeader +
+                                        "Content-Length: ${body.size}\r\n" +
+                                        "Connection: close\r\n\r\n"
                                 ).toByteArray(StandardCharsets.UTF_8)
                             socket.getOutputStream().apply {
                                 write(headers)
                                 write(body)
                                 flush()
                             }
-                            return@use
                         }
-                        if (searchOverride != null && requestLine.contains("/search/repositories")) {
-                            val body = searchOverride.toByteArray(StandardCharsets.UTF_8)
-                            val headers = (
-                                "HTTP/1.1 200 OK\r\n" +
-                                    "Content-Type: application/json\r\n" +
-                                    "Content-Length: ${body.size}\r\n" +
-                                    "Connection: close\r\n\r\n"
-                                ).toByteArray(StandardCharsets.UTF_8)
-                            socket.getOutputStream().apply {
-                                write(headers)
-                                write(body)
-                                flush()
-                            }
-                            return@use
-                        }
-                        requestCount.incrementAndGet()
-                        val isNextPage = requestLine.contains("page=2")
-                        val body = if (isNextPage) nextPageBody else firstPageBody
-                        val linkHeader = if (isNextPage) "" else "Link: </user/repos?page=2>; rel=\"next\"\r\n"
-                        val headers = (
-                            "HTTP/1.1 200 OK\r\n" +
-                                "Content-Type: application/json\r\n" +
-                                linkHeader +
-                                "Content-Length: ${body.size}\r\n" +
-                                "Connection: close\r\n\r\n"
-                            ).toByteArray(StandardCharsets.UTF_8)
-                        socket.getOutputStream().apply {
-                            write(headers)
-                            write(body)
-                            flush()
-                        }
+                    } catch (_: java.net.SocketException) {
                     }
-                } catch (_: java.net.SocketException) { }
+                }
+            }.apply {
+                name = "repository-filter-fixture"
+                isDaemon = true
+                start()
             }
-        }.apply {
-            name = "repository-filter-fixture"
-            isDaemon = true
-            start()
-        }
 
         override fun close() {
             server.close()
@@ -566,13 +587,21 @@ class GitHubRepositoriesFilterScreenTest {
             return byAccount[accountLogin.lowercase(Locale.ROOT)].orEmpty()
         }
 
-        override suspend fun setFavorite(accountLogin: String, repositoryId: Long, favorite: Boolean): Set<Long> {
+        override suspend fun setFavorite(
+            accountLogin: String,
+            repositoryId: Long,
+            favorite: Boolean,
+        ): Set<Long> {
             if (failWrite) throw IOException("fixture write failure")
             writeGate?.await()
             val key = accountLogin.lowercase(Locale.ROOT)
-            val updated = byAccount[key].orEmpty().toMutableSet().apply {
-                if (favorite) add(repositoryId) else remove(repositoryId)
-            }.toSet()
+            val updated =
+                byAccount[key]
+                    .orEmpty()
+                    .toMutableSet()
+                    .apply {
+                        if (favorite) add(repositoryId) else remove(repositoryId)
+                    }.toSet()
             byAccount[key] = updated
             return updated
         }

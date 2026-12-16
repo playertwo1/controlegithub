@@ -1,45 +1,56 @@
 package com.playertwo.controlegithub
 
-import java.io.ByteArrayOutputStream
+import android.net.DnsResolver
+import android.os.Build
+import android.os.CancellationSignal
+import androidx.annotation.RequiresApi
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.URI
 import java.net.Socket
-import java.net.UnknownHostException
+import java.net.URI
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import android.net.DnsResolver
-import android.os.Build
-import android.os.CancellationSignal
-import androidx.annotation.RequiresApi
-import javax.net.ssl.SNIHostName
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.SSLParameters
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLParameters
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 internal sealed interface GitHubActionJobLogsResult {
-    data class Loaded(val text: String, val truncated: Boolean) : GitHubActionJobLogsResult
+    data class Loaded(
+        val text: String,
+        val truncated: Boolean,
+    ) : GitHubActionJobLogsResult
+
     data object Empty : GitHubActionJobLogsResult
-    data class Failed(val message: String, val error: GitHubHttpError? = null) : GitHubActionJobLogsResult
+
+    data class Failed(
+        val message: String,
+        val error: GitHubHttpError? = null,
+    ) : GitHubActionJobLogsResult
 }
 
-internal data class ValidatedLogDownloadTarget(val uri: URI, val addresses: List<InetAddress>)
+internal data class ValidatedLogDownloadTarget(
+    val uri: URI,
+    val addresses: List<InetAddress>,
+)
 
 internal class GitHubActionJobLogsLoader(
     private val client: GitHubHttpClient,
@@ -50,7 +61,7 @@ internal class GitHubActionJobLogsLoader(
         { uri, addresses, cancelled, activeSocket ->
             downloadLogFromPinnedAddresses(uri, addresses, cancelled, activeSocket)
         },
-    private val dnsResolver: CancellableLogHostResolver = CancellableLogHostResolver()
+    private val dnsResolver: CancellableLogHostResolver = CancellableLogHostResolver(),
 ) {
     private val cancelled = AtomicBoolean(false)
     private val apiCall = AtomicReference<GitHubHttpCall?>(null)
@@ -72,30 +83,47 @@ internal class GitHubActionJobLogsLoader(
         if (!registerApiCallIfActive(call, cancelled, apiCall)) {
             return GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
         }
-        val redirect = try {
-            when (val response = call.execute()) {
-                is GitHubHttpResult.Success -> return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
-                is GitHubHttpResult.Failure -> when {
-                    cancelled.get() || response.error == GitHubHttpError.CANCELLED ->
-                        return GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
-                    response.statusCode == 302 ->
-                        response.headers.location ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
-                    else -> return GitHubActionJobLogsResult.Failed(response.error.userMessage, response.error)
-                }
-            }
-        } finally {
-            apiCall.compareAndSet(call, null)
-        }
+        val redirect =
+            try {
+                when (val response = call.execute()) {
+                    is GitHubHttpResult.Success -> {
+                        return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
+                    }
 
-        val uri = parseLogDownloadUri(redirect)
-            ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
+                    is GitHubHttpResult.Failure -> {
+                        when {
+                            cancelled.get() || response.error == GitHubHttpError.CANCELLED -> {
+                                return GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
+                            }
+
+                            response.statusCode == 302 -> {
+                                response.headers.location ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
+                            }
+
+                            else -> {
+                                return GitHubActionJobLogsResult.Failed(response.error.userMessage, response.error)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                apiCall.compareAndSet(call, null)
+            }
+
+        val uri =
+            parseLogDownloadUri(redirect)
+                ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
         val host = uri.host ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
-        val addresses = try {
-            resolveHost?.invoke(host) ?: dnsResolver.resolve(host, cancelled)
-        } catch (_: Exception) {
-            null
-        } ?: return if (cancelled.get()) GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
-        else GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
+        val addresses =
+            try {
+                resolveHost?.invoke(host) ?: dnsResolver.resolve(host, cancelled)
+            } catch (_: Exception) {
+                null
+            } ?: return if (cancelled.get()) {
+                GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
+            } else {
+                GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
+            }
         if (cancelled.get()) return GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
         if (addresses.isEmpty() || addresses.any { !it.isGloballyRoutable() }) {
             return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
@@ -104,22 +132,25 @@ internal class GitHubActionJobLogsLoader(
         return downloadLog(uri, addresses.toList(), cancelled, downloadSocket)
     }
 
-    private fun encodePathSegment(value: String) =
-        URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
-
+    private fun encodePathSegment(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 }
 
 internal class CancellableLogHostResolver(
     private val startQuery: (String, LogDnsCancellation, (Array<InetAddress>?, Throwable?) -> Unit) -> Unit =
         ::startPlatformLogDnsQuery,
-    private val timeoutMillis: Long = DNS_RESOLUTION_TIMEOUT_MILLIS
+    private val timeoutMillis: Long = DNS_RESOLUTION_TIMEOUT_MILLIS,
 ) {
     private val activeSignal = AtomicReference<LogDnsCancellation?>(null)
     private val activeWaiter = AtomicReference<CountDownLatch?>(null)
 
-    init { require(timeoutMillis > 0) }
+    init {
+        require(timeoutMillis > 0)
+    }
 
-    fun resolve(host: String, cancelled: AtomicBoolean): Array<InetAddress>? {
+    fun resolve(
+        host: String,
+        cancelled: AtomicBoolean,
+    ): Array<InetAddress>? {
         if (cancelled.get()) return null
         val signal = LogDnsCancellation()
         val waiter = CountDownLatch(1)
@@ -152,7 +183,7 @@ internal class CancellableLogHostResolver(
     }
 
     fun cancel() {
-    activeSignal.getAndSet(null)?.cancel()
+        activeSignal.getAndSet(null)?.cancel()
         activeWaiter.getAndSet(null)?.countDown()
     }
 }
@@ -178,17 +209,18 @@ private const val DNS_RESOLUTION_TIMEOUT_MILLIS = 10_000L
 internal class BoundedLegacyLogDnsQueries(
     private val maxWorkers: Int = 2,
     queueCapacity: Int = 8,
-    private val lookup: (String) -> Array<InetAddress> = InetAddress::getAllByName
+    private val lookup: (String) -> Array<InetAddress> = InetAddress::getAllByName,
 ) {
-    private val executor = ThreadPoolExecutor(
-        maxWorkers,
-        maxWorkers,
-        0L,
-        TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(queueCapacity),
-        { runnable -> Thread(runnable, "controlegithub-log-dns").apply { isDaemon = true } },
-        ThreadPoolExecutor.AbortPolicy()
-    )
+    private val executor =
+        ThreadPoolExecutor(
+            maxWorkers,
+            maxWorkers,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(queueCapacity),
+            { runnable -> Thread(runnable, "controlegithub-log-dns").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
 
     val activeCount: Int get() = executor.activeCount
     val queuedCount: Int get() = executor.queue.size
@@ -196,18 +228,19 @@ internal class BoundedLegacyLogDnsQueries(
     fun submit(
         host: String,
         signal: LogDnsCancellation,
-        callback: (Array<InetAddress>?, Throwable?) -> Unit
+        callback: (Array<InetAddress>?, Throwable?) -> Unit,
     ) {
-        val task = FutureTask<Unit> {
-            if (!signal.isCancelled) {
-                try {
-                    callback(lookup(host), null)
-                } catch (error: Exception) {
-                    callback(null, error)
+        val task =
+            FutureTask<Unit> {
+                if (!signal.isCancelled) {
+                    try {
+                        callback(lookup(host), null)
+                    } catch (error: Exception) {
+                        callback(null, error)
+                    }
                 }
+                Unit
             }
-            Unit
-        }
         signal.setCancelOperation {
             task.cancel(true)
             executor.remove(task)
@@ -218,14 +251,18 @@ internal class BoundedLegacyLogDnsQueries(
 
 private object LegacyLogDnsQueries {
     private val queries = BoundedLegacyLogDnsQueries()
-    fun submit(host: String, signal: LogDnsCancellation, callback: (Array<InetAddress>?, Throwable?) -> Unit) =
-        queries.submit(host, signal, callback)
+
+    fun submit(
+        host: String,
+        signal: LogDnsCancellation,
+        callback: (Array<InetAddress>?, Throwable?) -> Unit,
+    ) = queries.submit(host, signal, callback)
 }
 
 private fun startPlatformLogDnsQuery(
     host: String,
     signal: LogDnsCancellation,
-    callback: (Array<InetAddress>?, Throwable?) -> Unit
+    callback: (Array<InetAddress>?, Throwable?) -> Unit,
 ) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         startAndroidLogDnsQuery(host, signal, callback)
@@ -238,7 +275,7 @@ private fun startPlatformLogDnsQuery(
 private fun startAndroidLogDnsQuery(
     host: String,
     cancellation: LogDnsCancellation,
-    callback: (Array<InetAddress>?, Throwable?) -> Unit
+    callback: (Array<InetAddress>?, Throwable?) -> Unit,
 ) {
     val signal = CancellationSignal()
     cancellation.setCancelOperation { signal.cancel() }
@@ -250,20 +287,26 @@ private fun startAndroidLogDnsQuery(
         Executor { command -> command.run() },
         signal,
         object : DnsResolver.Callback<List<InetAddress>> {
-            override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
-                if (rcode == 0) callback(answer.toTypedArray(), null)
-                else callback(null, UnknownHostException("DNS query failed with response code $rcode"))
+            override fun onAnswer(
+                answer: List<InetAddress>,
+                rcode: Int,
+            ) {
+                if (rcode == 0) {
+                    callback(answer.toTypedArray(), null)
+                } else {
+                    callback(null, UnknownHostException("DNS query failed with response code $rcode"))
+                }
             }
 
             override fun onError(error: DnsResolver.DnsException) = callback(null, error)
-        }
+        },
     )
 }
 
 internal fun registerApiCallIfActive(
     call: GitHubHttpCall,
     cancelled: AtomicBoolean,
-    activeCall: AtomicReference<GitHubHttpCall?>
+    activeCall: AtomicReference<GitHubHttpCall?>,
 ): Boolean {
     activeCall.set(call)
     if (!cancelled.get()) return true
@@ -274,7 +317,7 @@ internal fun registerApiCallIfActive(
 internal fun registerLogSocketIfActive(
     socket: Socket,
     cancelled: AtomicBoolean,
-    activeSocket: AtomicReference<Socket?>
+    activeSocket: AtomicReference<Socket?>,
 ): Boolean {
     activeSocket.set(socket)
     if (!cancelled.get()) return true
@@ -286,16 +329,23 @@ internal fun parseJobLogPayload(
     bytes: ByteArray,
     contentType: String?,
     contentEncoding: String?,
-    maxBytes: Int = 1_048_576
+    maxBytes: Int = 1_048_576,
 ): GitHubActionJobLogsResult {
     require(maxBytes > 0)
     val fields = contentType.orEmpty().split(';').map(String::trim)
     val mime = fields.firstOrNull()
     if (!mime.equals("text/plain", ignoreCase = true) &&
         !mime.equals("application/octet-stream", ignoreCase = true)
-    ) return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
-    val charset = fields.drop(1).firstOrNull { it.startsWith("charset=", ignoreCase = true) }
-        ?.substringAfter('=')?.trim()?.trim('"')
+    ) {
+        return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
+    }
+    val charset =
+        fields
+            .drop(1)
+            .firstOrNull { it.startsWith("charset=", ignoreCase = true) }
+            ?.substringAfter('=')
+            ?.trim()
+            ?.trim('"')
     if (charset != null && !charset.equals("utf-8", ignoreCase = true)) {
         return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
     }
@@ -314,22 +364,32 @@ internal fun parseJobLogPayload(
     return GitHubActionJobLogsResult.Loaded(text, truncated)
 }
 
-private fun validLookaheadCompletesUtf8(bytes: ByteArray, limit: Int, incompleteSuffix: Int): Boolean {
+private fun validLookaheadCompletesUtf8(
+    bytes: ByteArray,
+    limit: Int,
+    incompleteSuffix: Int,
+): Boolean {
     val start = limit - incompleteSuffix
     val lead = bytes[start].toInt() and 0xff
-    val expectedLength = when (lead) {
-        in 0xc2..0xdf -> 2
-        in 0xe0..0xef -> 3
-        in 0xf0..0xf4 -> 4
-        else -> return false
-    }
+    val expectedLength =
+        when (lead) {
+            in 0xc2..0xdf -> 2
+            in 0xe0..0xef -> 3
+            in 0xf0..0xf4 -> 4
+            else -> return false
+        }
     val end = start + expectedLength
     if (bytes.size < end) return false
     return decodeUtf8(bytes.copyOfRange(start, end), truncated = false) != null
 }
 
-private fun decodeUtf8(bytes: ByteArray, truncated: Boolean): String? {
-    val decoder = StandardCharsets.UTF_8.newDecoder()
+private fun decodeUtf8(
+    bytes: ByteArray,
+    truncated: Boolean,
+): String? {
+    val decoder =
+        StandardCharsets.UTF_8
+            .newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
     val usableBytes = if (truncated) bytes.size - incompleteUtf8SuffixLength(bytes) else bytes.size
@@ -352,26 +412,32 @@ private fun incompleteUtf8SuffixLength(bytes: ByteArray): Int {
     if (sequenceStart < 0) return 0
 
     val lead = bytes[sequenceStart].toInt() and 0xff
-    val expectedLength = when (lead) {
-        in 0xc2..0xdf -> 2
-        in 0xe0..0xef -> 3
-        in 0xf0..0xf4 -> 4
-        else -> return 0
-    }
+    val expectedLength =
+        when (lead) {
+            in 0xc2..0xdf -> 2
+            in 0xe0..0xef -> 3
+            in 0xf0..0xf4 -> 4
+            else -> return 0
+        }
     val actualLength = continuationCount + 1
     if (actualLength >= expectedLength || bytes.size - sequenceStart != actualLength) return 0
 
     if (actualLength > 1) {
         val second = bytes[sequenceStart + 1].toInt() and 0xff
         if ((second and 0xc0) != 0x80) return 0
-        if (lead == 0xe0 && second < 0xa0 || lead == 0xed && second >= 0xa0 ||
-            lead == 0xf0 && second < 0x90 || lead == 0xf4 && second > 0x8f
-        ) return 0
+        if ((lead == 0xe0 && second < 0xa0) || (lead == 0xed && second >= 0xa0) ||
+            (lead == 0xf0 && second < 0x90) || (lead == 0xf4 && second > 0x8f)
+        ) {
+            return 0
+        }
     }
     return actualLength
 }
 
-internal fun splitJobLogPreview(text: String, maxChunkChars: Int = 4_096): List<String> {
+internal fun splitJobLogPreview(
+    text: String,
+    maxChunkChars: Int = 4_096,
+): List<String> {
     require(maxChunkChars > 1)
     val chunks = mutableListOf<String>()
     var start = 0
@@ -388,25 +454,39 @@ private const val INVALID_CONTENT_MESSAGE = "O GitHub retornou conteúdo de logs
 
 internal fun validateLogDownloadUri(
     location: String,
-    resolveHost: (String) -> Array<InetAddress> = InetAddress::getAllByName
+    resolveHost: (String) -> Array<InetAddress> = InetAddress::getAllByName,
 ): ValidatedLogDownloadTarget? {
     val uri = parseLogDownloadUri(location) ?: return null
     val host = uri.host ?: return null
-    val addresses = try { resolveHost(host) } catch (_: Exception) { return null }
+    val addresses =
+        try {
+            resolveHost(host)
+        } catch (_: Exception) {
+            return null
+        }
     if (addresses.isEmpty() || addresses.any { !it.isGloballyRoutable() }) return null
     return ValidatedLogDownloadTarget(uri, addresses.toList())
 }
 
 internal fun parseLogDownloadUri(location: String): URI? {
-    val uri = try { URI(location) } catch (_: Exception) { return null }
+    val uri =
+        try {
+            URI(location)
+        } catch (_: Exception) {
+            return null
+        }
     if (!uri.isAbsolute || !uri.scheme.equals("https", true) || uri.host.isNullOrBlank() ||
         uri.userInfo != null || uri.fragment != null || uri.port !in setOf(-1, 443)
-    ) return null
+    ) {
+        return null
+    }
 
     val host = uri.host.lowercase()
     if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
         host.endsWith(".internal") || host.endsWith(".test")
-    ) return null
+    ) {
+        return null
+    }
     return uri
 }
 
@@ -432,7 +512,7 @@ internal fun downloadLogFromPinnedAddresses(
     peerAddressMatches: (Socket, InetAddress, Int) -> Boolean = { raw, address, port ->
         val remote = raw.remoteSocketAddress as? InetSocketAddress
         raw.isConnected && remote?.port == port && remote.address?.address?.contentEquals(address.address) == true
-    }
+    },
 ): GitHubActionJobLogsResult {
     var socket: SSLSocket? = null
     return try {
@@ -442,12 +522,18 @@ internal fun downloadLogFromPinnedAddresses(
     } catch (_: java.net.SocketTimeoutException) {
         GitHubActionJobLogsResult.Failed(GitHubHttpError.TIMEOUT.userMessage)
     } catch (_: IOException) {
-        if (cancelled.get()) GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
-        else GitHubActionJobLogsResult.Failed(GitHubHttpError.NETWORK.userMessage)
+        if (cancelled.get()) {
+            GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
+        } else {
+            GitHubActionJobLogsResult.Failed(GitHubHttpError.NETWORK.userMessage)
+        }
     } catch (_: IllegalArgumentException) {
         GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
     } finally {
-        try { socket?.close() } catch (_: IOException) { }
+        try {
+            socket?.close()
+        } catch (_: IOException) {
+        }
         activeSocket.compareAndSet(socket, null)
     }
 }
@@ -455,21 +541,24 @@ internal fun downloadLogFromPinnedAddresses(
 internal fun exchangeLogHttpResponse(
     socket: Socket,
     uri: URI,
-    cancelled: AtomicBoolean
+    cancelled: AtomicBoolean,
 ): GitHubActionJobLogsResult {
-    val requestTarget = (uri.rawPath?.takeIf(String::isNotEmpty) ?: "/") +
-        (uri.rawQuery?.let { "?$it" } ?: "")
+    val requestTarget =
+        (uri.rawPath?.takeIf(String::isNotEmpty) ?: "/") +
+            (uri.rawQuery?.let { "?$it" } ?: "")
     require(requestTarget.none { it.code < 0x21 || it.code == 0x7f })
     val host = uri.host ?: return GitHubActionJobLogsResult.Failed(INVALID_REDIRECT_MESSAGE)
     val hostForHeader = if (':' in host) "[$host]" else host
     val output = BufferedOutputStream(socket.outputStream)
     output.write(
-        ("GET $requestTarget HTTP/1.1\r\n" +
-            "Host: $hostForHeader\r\n" +
-            "Accept: text/plain, application/octet-stream\r\n" +
-            "Accept-Encoding: identity\r\n" +
-            "User-Agent: $LOG_USER_AGENT\r\n" +
-            "Connection: close\r\n\r\n").toByteArray(StandardCharsets.US_ASCII)
+        (
+            "GET $requestTarget HTTP/1.1\r\n" +
+                "Host: $hostForHeader\r\n" +
+                "Accept: text/plain, application/octet-stream\r\n" +
+                "Accept-Encoding: identity\r\n" +
+                "User-Agent: $LOG_USER_AGENT\r\n" +
+                "Connection: close\r\n\r\n"
+        ).toByteArray(StandardCharsets.US_ASCII),
     )
     output.flush()
     val input = BufferedInputStream(socket.inputStream)
@@ -477,8 +566,9 @@ internal fun exchangeLogHttpResponse(
     if (!(statusLine.startsWith("HTTP/1.0 ") || statusLine.startsWith("HTTP/1.1 "))) {
         return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
     }
-    val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
-        ?: return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
+    val status =
+        statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+            ?: return GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
     val headers = readHttpHeaders(input)
     if (cancelled.get()) return GitHubActionJobLogsResult.Failed(GitHubHttpError.CANCELLED.userMessage)
     if (status != 200) return logDownloadFailure(status)
@@ -498,7 +588,7 @@ internal fun openPinnedLogSocket(
     peerAddressMatches: (Socket, InetAddress, Int) -> Boolean = { raw, address, port ->
         val remote = raw.remoteSocketAddress as? InetSocketAddress
         raw.isConnected && remote?.port == port && remote.address?.address?.contentEquals(address.address) == true
-    }
+    },
 ): SSLSocket? {
     require(uri.isAbsolute && uri.scheme.equals("https", true) && uri.port in setOf(-1, 443))
     require(uri.userInfo == null && uri.fragment == null)
@@ -524,27 +614,34 @@ internal fun openPinnedLogSocket(
             return tls
         } catch (error: IOException) {
             lastError = error
-            try { raw.close() } catch (_: IOException) { }
+            try {
+                raw.close()
+            } catch (_: IOException) {
+            }
             activeSocket.compareAndSet(raw, null)
         }
     }
     throw lastError ?: IOException("Unable to connect to validated log address")
 }
 
-internal fun logTlsParameters(host: String, parameters: SSLParameters): SSLParameters {
+internal fun logTlsParameters(
+    host: String,
+    parameters: SSLParameters,
+): SSLParameters {
     parameters.endpointIdentificationAlgorithm = "HTTPS"
     if (':' !in host && host.any(Char::isLetter)) parameters.serverNames = listOf(SNIHostName(host))
     return parameters
 }
 
-internal fun logDownloadFailure(status: Int): GitHubActionJobLogsResult.Failed = when (status) {
-    403 -> GitHubActionJobLogsResult.Failed(ACCESS_DENIED_MESSAGE)
-    401, 404, 410 -> GitHubActionJobLogsResult.Failed(TEMPORARY_LINK_MESSAGE)
-    429 -> GitHubActionJobLogsResult.Failed(GitHubHttpError.RATE_LIMITED.userMessage)
-    in 500..599 -> GitHubActionJobLogsResult.Failed(GitHubHttpError.SERVER.userMessage)
-    in 300..399 -> GitHubActionJobLogsResult.Failed("O link temporário retornou outro redirecionamento, que foi bloqueado.")
-    else -> GitHubActionJobLogsResult.Failed(GitHubHttpError.UNEXPECTED.userMessage)
-}
+internal fun logDownloadFailure(status: Int): GitHubActionJobLogsResult.Failed =
+    when (status) {
+        403 -> GitHubActionJobLogsResult.Failed(ACCESS_DENIED_MESSAGE)
+        401, 404, 410 -> GitHubActionJobLogsResult.Failed(TEMPORARY_LINK_MESSAGE)
+        429 -> GitHubActionJobLogsResult.Failed(GitHubHttpError.RATE_LIMITED.userMessage)
+        in 500..599 -> GitHubActionJobLogsResult.Failed(GitHubHttpError.SERVER.userMessage)
+        in 300..399 -> GitHubActionJobLogsResult.Failed("O link temporário retornou outro redirecionamento, que foi bloqueado.")
+        else -> GitHubActionJobLogsResult.Failed(GitHubHttpError.UNEXPECTED.userMessage)
+    }
 
 private fun readHttpHeaders(input: BufferedInputStream): Map<String, String> {
     val headers = mutableMapOf<String, String>()
@@ -563,7 +660,10 @@ private fun readHttpHeaders(input: BufferedInputStream): Map<String, String> {
     }
 }
 
-private fun readHttpLine(input: BufferedInputStream, maxBytes: Int): String {
+private fun readHttpLine(
+    input: BufferedInputStream,
+    maxBytes: Int,
+): String {
     if (maxBytes <= 0) throw IOException("HTTP line too large")
     val bytes = ByteArrayOutputStream()
     while (bytes.size() <= maxBytes) {
@@ -579,7 +679,11 @@ private fun readHttpLine(input: BufferedInputStream, maxBytes: Int): String {
     throw IOException("HTTP line too large")
 }
 
-internal fun readHttpBody(input: BufferedInputStream, headers: Map<String, String>, byteLimit: Int): ByteArray {
+internal fun readHttpBody(
+    input: BufferedInputStream,
+    headers: Map<String, String>,
+    byteLimit: Int,
+): ByteArray {
     val output = ByteArrayOutputStream(byteLimit)
     val transferEncoding = headers["transfer-encoding"]
     if (transferEncoding != null) {
@@ -616,7 +720,11 @@ internal fun readHttpBody(input: BufferedInputStream, headers: Map<String, Strin
     return output.toByteArray()
 }
 
-private fun copyExactly(input: BufferedInputStream, output: ByteArrayOutputStream, byteCount: Int) {
+private fun copyExactly(
+    input: BufferedInputStream,
+    output: ByteArrayOutputStream,
+    byteCount: Int,
+) {
     var remaining = byteCount
     val buffer = ByteArray(8192)
     while (remaining > 0) {
@@ -650,6 +758,7 @@ private fun InetAddress.isGloballyRoutable(): Boolean {
                 else -> true
             }
         }
+
         is Inet6Address -> {
             val first = bytes[0].toInt() and 0xff
             val second = bytes[1].toInt() and 0xff
@@ -659,13 +768,17 @@ private fun InetAddress.isGloballyRoutable(): Boolean {
             val secondSegment = (third shl 8) or (bytes[3].toInt() and 0xff)
             val orchid = first == 0x20 && second == 0x01 && secondSegment in 0x10..0x2f
             val sixToFour = first == 0x20 && second == 0x02
-            val documentation = first == 0x20 && second == 0x01 && third == 0x0d &&
-                (bytes[3].toInt() and 0xff) == 0xb8
+            val documentation =
+                first == 0x20 && second == 0x01 && third == 0x0d &&
+                    (bytes[3].toInt() and 0xff) == 0xb8
             val documentationPrefix = first == 0x3f && second and 0xf0 == 0xf0
             val uniqueLocal = first and 0xfe == 0xfc
             inGlobalUnicastSpace && !specialPurpose && !orchid && !sixToFour && !documentation &&
                 !documentationPrefix && !uniqueLocal
         }
-        else -> false
+
+        else -> {
+            false
+        }
     }
 }

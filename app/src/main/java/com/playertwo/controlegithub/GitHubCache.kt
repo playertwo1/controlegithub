@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,11 +18,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -34,27 +39,61 @@ internal data class CachedResponse(
     val statusCode: Int,
     val createdAtMillis: Long,
     val expiresAtMillis: Long,
-    val etag: String? = null
+    val etag: String? = null,
+)
+
+internal data class CachePutEntry(
+    val accountLogin: String,
+    val resourceKey: String,
+    val payload: String,
+    val statusCode: Int = 200,
+    val ttlMillis: Long = GitHubCacheStore.DEFAULT_TTL_MILLIS,
+    val etag: String? = null,
 )
 
 internal interface GitHubCacheStore {
-    fun get(accountLogin: String, resourceKey: String): CachedResponse?
+    fun get(
+        accountLogin: String,
+        resourceKey: String,
+    ): CachedResponse?
+
     fun put(
         accountLogin: String,
         resourceKey: String,
         payload: String,
         statusCode: Int = 200,
         ttlMillis: Long = DEFAULT_TTL_MILLIS,
-        etag: String? = null
+        etag: String? = null,
     ): Boolean
+
+    fun putBatch(entries: List<CachePutEntry>): Int {
+        var written = 0
+        for (entry in entries) {
+            if (put(
+                    accountLogin = entry.accountLogin,
+                    resourceKey = entry.resourceKey,
+                    payload = entry.payload,
+                    statusCode = entry.statusCode,
+                    ttlMillis = entry.ttlMillis,
+                    etag = entry.etag,
+                )
+            ) {
+                written++
+            }
+        }
+        return written
+    }
+
     fun updateTimestamp(
         accountLogin: String,
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long = DEFAULT_TTL_MILLIS,
-        etag: String? = null
+        etag: String? = null,
     ): Boolean
+
     fun clear(accountLogin: String): Boolean
+
     fun clearAll(): Boolean
 
     companion object {
@@ -64,7 +103,10 @@ internal interface GitHubCacheStore {
     }
 }
 
-internal fun isCacheableResource(resourceKey: String, payload: String): Boolean {
+internal fun isCacheableResource(
+    resourceKey: String,
+    payload: String,
+): Boolean {
     val normalizedKey = resourceKey.trim().lowercase(Locale.ROOT)
     if (normalizedKey.contains("/login") ||
         normalizedKey.contains("/oauth") ||
@@ -95,9 +137,9 @@ internal fun isCacheableResource(resourceKey: String, payload: String): Boolean 
 internal class SQLiteGitHubCacheStore(
     context: Context,
     dbName: String = "controlegithub_cache.db",
-    private val nowMillis: () -> Long = System::currentTimeMillis
-) : SQLiteOpenHelper(context, dbName, null, DATABASE_VERSION), GitHubCacheStore {
-
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) : SQLiteOpenHelper(context.applicationContext ?: context, dbName, null, DATABASE_VERSION),
+    GitHubCacheStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -111,34 +153,51 @@ internal class SQLiteGitHubCacheStore(
                 etag TEXT,
                 PRIMARY KEY (account_login, resource_key)
             )
-            """.trimIndent()
+            """.trimIndent(),
         )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_cache_account ON response_cache (account_login)")
+        db.execSQL(CREATE_IDX_ACCOUNT_SQL)
+        db.execSQL(CREATE_IDX_ACCOUNT_EXPIRES_SQL)
+        db.execSQL(CREATE_IDX_ACCOUNT_CREATED_SQL)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun onUpgrade(
+        db: SQLiteDatabase,
+        oldVersion: Int,
+        newVersion: Int,
+    ) {
         if (oldVersion < 2) {
             try {
                 db.execSQL("ALTER TABLE response_cache ADD COLUMN etag TEXT")
             } catch (_: Exception) {
                 db.execSQL("DROP TABLE IF EXISTS response_cache")
                 onCreate(db)
+                return
             }
+        }
+        if (oldVersion < 3) {
+            db.execSQL(CREATE_IDX_ACCOUNT_EXPIRES_SQL)
+            db.execSQL(CREATE_IDX_ACCOUNT_CREATED_SQL)
         }
     }
 
-    override fun get(accountLogin: String, resourceKey: String): CachedResponse? {
+    override fun get(
+        accountLogin: String,
+        resourceKey: String,
+    ): CachedResponse? {
         val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
         val cleanKey = resourceKey.trim()
         val now = nowMillis()
         return try {
-            val cursor = readableDatabase.query(
-                TABLE_NAME,
-                arrayOf(COL_ACCOUNT, COL_KEY, COL_PAYLOAD, COL_STATUS, COL_CREATED, COL_EXPIRES, COL_ETAG),
-                "$COL_ACCOUNT = ? AND $COL_KEY = ? AND $COL_EXPIRES > ?",
-                arrayOf(cleanAccount, cleanKey, now.toString()),
-                null, null, null
-            )
+            val cursor =
+                readableDatabase.query(
+                    TABLE_NAME,
+                    arrayOf(COL_ACCOUNT, COL_KEY, COL_PAYLOAD, COL_STATUS, COL_CREATED, COL_EXPIRES, COL_ETAG),
+                    "$COL_ACCOUNT = ? AND $COL_KEY = ? AND $COL_EXPIRES > ?",
+                    arrayOf(cleanAccount, cleanKey, now.toString()),
+                    null,
+                    null,
+                    null,
+                )
             cursor.use {
                 if (it.moveToFirst()) {
                     CachedResponse(
@@ -148,9 +207,11 @@ internal class SQLiteGitHubCacheStore(
                         statusCode = it.getInt(3),
                         createdAtMillis = it.getLong(4),
                         expiresAtMillis = it.getLong(5),
-                        etag = it.getString(6)
+                        etag = it.getString(6),
                     )
-                } else null
+                } else {
+                    null
+                }
             }
         } catch (_: Exception) {
             null
@@ -163,30 +224,67 @@ internal class SQLiteGitHubCacheStore(
         payload: String,
         statusCode: Int,
         ttlMillis: Long,
-        etag: String?
-    ): Boolean {
-        val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
-        val cleanKey = resourceKey.trim()
-        if (!isCacheableResource(cleanKey, payload)) return false
+        etag: String?,
+    ): Boolean =
+        putBatch(
+            listOf(
+                CachePutEntry(
+                    accountLogin = accountLogin,
+                    resourceKey = resourceKey,
+                    payload = payload,
+                    statusCode = statusCode,
+                    ttlMillis = ttlMillis,
+                    etag = etag,
+                ),
+            ),
+        ) > 0
+
+    override fun putBatch(entries: List<CachePutEntry>): Int {
+        if (entries.isEmpty()) return 0
+        val cacheableEntries =
+            entries.mapNotNull { entry ->
+                val cleanAccount = entry.accountLogin.trim().lowercase(Locale.ROOT)
+                val cleanKey = entry.resourceKey.trim()
+                if (!isCacheableResource(cleanKey, entry.payload)) {
+                    null
+                } else {
+                    entry.copy(accountLogin = cleanAccount, resourceKey = cleanKey)
+                }
+            }
+        if (cacheableEntries.isEmpty()) return 0
 
         val now = nowMillis()
-        val expires = now + ttlMillis
+        val affectedAccounts = LinkedHashSet<String>()
         return try {
             val db = writableDatabase
-            val values = ContentValues().apply {
-                put(COL_ACCOUNT, cleanAccount)
-                put(COL_KEY, cleanKey)
-                put(COL_PAYLOAD, payload)
-                put(COL_STATUS, statusCode)
-                put(COL_CREATED, now)
-                put(COL_EXPIRES, expires)
-                put(COL_ETAG, etag)
+            db.beginTransaction()
+            var written = 0
+            try {
+                for (entry in cacheableEntries) {
+                    val values =
+                        ContentValues().apply {
+                            put(COL_ACCOUNT, entry.accountLogin)
+                            put(COL_KEY, entry.resourceKey)
+                            put(COL_PAYLOAD, entry.payload)
+                            put(COL_STATUS, entry.statusCode)
+                            put(COL_CREATED, now)
+                            put(COL_EXPIRES, now + entry.ttlMillis)
+                            put(COL_ETAG, entry.etag)
+                        }
+                    db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                    affectedAccounts.add(entry.accountLogin)
+                    written++
+                }
+                for (account in affectedAccounts) {
+                    pruneAccount(db, account)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            pruneAccount(db, cleanAccount)
-            true
+            written
         } catch (_: Exception) {
-            false
+            0
         }
     }
 
@@ -195,22 +293,23 @@ internal class SQLiteGitHubCacheStore(
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean {
         val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
         val cleanKey = resourceKey.trim()
         val expires = revalidatedAtMillis + ttlMillis
         return try {
-            val values = ContentValues().apply {
-                put(COL_CREATED, revalidatedAtMillis)
-                put(COL_EXPIRES, expires)
-                if (etag != null) put(COL_ETAG, etag)
-            }
+            val values =
+                ContentValues().apply {
+                    put(COL_CREATED, revalidatedAtMillis)
+                    put(COL_EXPIRES, expires)
+                    if (etag != null) put(COL_ETAG, etag)
+                }
             writableDatabase.update(
                 TABLE_NAME,
                 values,
                 "$COL_ACCOUNT = ? AND $COL_KEY = ?",
-                arrayOf(cleanAccount, cleanKey)
+                arrayOf(cleanAccount, cleanKey),
             ) > 0
         } catch (_: Exception) {
             false
@@ -227,16 +326,18 @@ internal class SQLiteGitHubCacheStore(
         }
     }
 
-    override fun clearAll(): Boolean {
-        return try {
+    override fun clearAll(): Boolean =
+        try {
             writableDatabase.delete(TABLE_NAME, null, null)
             true
         } catch (_: Exception) {
             false
         }
-    }
 
-    private fun pruneAccount(db: SQLiteDatabase, accountLogin: String) {
+    private fun pruneAccount(
+        db: SQLiteDatabase,
+        accountLogin: String,
+    ) {
         try {
             val now = nowMillis()
             db.delete(TABLE_NAME, "$COL_ACCOUNT = ? AND $COL_EXPIRES <= ?", arrayOf(accountLogin, now.toString()))
@@ -247,15 +348,15 @@ internal class SQLiteGitHubCacheStore(
                     ORDER BY $COL_CREATED DESC LIMIT ?
                 )
                 """.trimIndent(),
-                arrayOf(accountLogin, accountLogin, GitHubCacheStore.MAX_ENTRIES_PER_ACCOUNT.toString())
+                arrayOf(accountLogin, accountLogin, GitHubCacheStore.MAX_ENTRIES_PER_ACCOUNT.toString()),
             )
         } catch (_: Exception) {
             // best-effort pruning
         }
     }
 
-    private companion object {
-        const val DATABASE_VERSION = 2
+    internal companion object {
+        const val DATABASE_VERSION = 3
         const val TABLE_NAME = "response_cache"
         const val COL_ACCOUNT = "account_login"
         const val COL_KEY = "resource_key"
@@ -264,45 +365,97 @@ internal class SQLiteGitHubCacheStore(
         const val COL_CREATED = "created_at"
         const val COL_EXPIRES = "expires_at"
         const val COL_ETAG = "etag"
+        const val IDX_ACCOUNT = "idx_cache_account"
+        const val IDX_ACCOUNT_EXPIRES = "idx_cache_account_expires"
+        const val IDX_ACCOUNT_CREATED = "idx_cache_account_created"
+        const val CREATE_IDX_ACCOUNT_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT ON $TABLE_NAME ($COL_ACCOUNT)"
+        const val CREATE_IDX_ACCOUNT_EXPIRES_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT_EXPIRES ON $TABLE_NAME ($COL_ACCOUNT, $COL_EXPIRES)"
+        const val CREATE_IDX_ACCOUNT_CREATED_SQL =
+            "CREATE INDEX IF NOT EXISTS $IDX_ACCOUNT_CREATED ON $TABLE_NAME ($COL_ACCOUNT, $COL_CREATED)"
     }
+}
+
+internal val LocalOfflineReconnect = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+private const val MILLIS_PER_MINUTE = 60_000L
+private const val MILLIS_PER_HOUR = 3_600_000L
+private const val MILLIS_PER_DAY = 86_400_000L
+
+internal fun formatOfflineCacheSummary(
+    cachedAtMillis: Long?,
+    locale: Locale,
+    nowMillis: Long = System.currentTimeMillis(),
+): String {
+    if (cachedAtMillis == null || cachedAtMillis <= 0L) {
+        return "Modo offline · Dados salvos localmente · Reconecta automaticamente"
+    }
+    val elapsedMillis = (nowMillis - cachedAtMillis).coerceAtLeast(0L)
+    val ageLabel =
+        when {
+            elapsedMillis < MILLIS_PER_MINUTE -> "agora"
+            elapsedMillis < MILLIS_PER_HOUR -> "há ${elapsedMillis / MILLIS_PER_MINUTE} min"
+            elapsedMillis < MILLIS_PER_DAY -> "há ${elapsedMillis / MILLIS_PER_HOUR} h"
+            else -> SimpleDateFormat("dd/MM/yyyy HH:mm", locale).format(Date(cachedAtMillis))
+        }
+    return "Modo offline · Dados salvos $ageLabel · Reconecta automaticamente"
 }
 
 @Composable
 internal fun OfflineCacheBadge(
     cachedAtMillis: Long?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    onReconnect: (() -> Unit)? = LocalOfflineReconnect.current,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
+    val bannerText = message ?: formatOfflineCacheSummary(cachedAtMillis, locale)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .politeLiveRegion()
-            .testTag("cache-offline-indicator"),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag("cache-offline-indicator")
+                .then(if (onReconnect == null) Modifier.politeLiveRegion() else Modifier),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 Icons.Outlined.Info,
                 contentDescription = "Modo offline",
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
             )
-            val dateText = if (cachedAtMillis != null && cachedAtMillis > 0) {
-                val formatted = SimpleDateFormat("dd/MM/yyyy HH:mm", LocalConfiguration.current.locales[0]).format(Date(cachedAtMillis))
-                "Exibindo dados em cache offline ($formatted)"
-            } else {
-                "Exibindo dados em cache offline"
-            }
             Text(
-                text = dateText,
+                text = bannerText,
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(if (onReconnect != null) Modifier.politeLiveRegion() else Modifier),
             )
+            if (onReconnect != null) {
+                TextButton(
+                    onClick = onReconnect,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.minTouchTargetHeight().testTag("offline_reconnect_button"),
+                ) {
+                    Text(
+                        text = "Reconectar",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }
-

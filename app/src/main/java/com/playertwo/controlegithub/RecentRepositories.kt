@@ -4,13 +4,13 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 internal const val MAX_RECENT_REPOSITORIES = 10
 
@@ -19,18 +19,19 @@ internal data class RecentRepositoryEntry(
     val owner: String,
     val name: String,
     val fullName: String,
-    val isPrivate: Boolean = false
+    val isPrivate: Boolean = false,
 ) {
-    fun toGitHubRepository(): GitHubRepository = GitHubRepository(
-        id = id,
-        name = name,
-        fullName = fullName,
-        owner = owner,
-        isPrivate = isPrivate,
-        description = null,
-        language = null,
-        stars = 0
-    )
+    fun toGitHubRepository(): GitHubRepository =
+        GitHubRepository(
+            id = id,
+            name = name,
+            fullName = fullName,
+            owner = owner,
+            isPrivate = isPrivate,
+            description = null,
+            language = null,
+            stars = 0,
+        )
 }
 
 internal fun GitHubRepository.toRecentRepositoryEntry(): RecentRepositoryEntry =
@@ -39,12 +40,17 @@ internal fun GitHubRepository.toRecentRepositoryEntry(): RecentRepositoryEntry =
         owner = owner,
         name = name,
         fullName = fullName,
-        isPrivate = isPrivate
+        isPrivate = isPrivate,
     )
 
 internal interface RecentRepositoriesStore {
     suspend fun load(accountLogin: String): List<RecentRepositoryEntry>
-    suspend fun recordVisit(accountLogin: String, entry: RecentRepositoryEntry): List<RecentRepositoryEntry>
+
+    suspend fun recordVisit(
+        accountLogin: String,
+        entry: RecentRepositoryEntry,
+    ): List<RecentRepositoryEntry>
+
     suspend fun clear(accountLogin: String)
 }
 
@@ -63,24 +69,27 @@ internal fun isValidRecentRepositoryEntry(entry: RecentRepositoryEntry): Boolean
 internal fun applyRecentVisit(
     current: List<RecentRepositoryEntry>,
     entry: RecentRepositoryEntry,
-    maxItems: Int = MAX_RECENT_REPOSITORIES
+    maxItems: Int = MAX_RECENT_REPOSITORIES,
 ): List<RecentRepositoryEntry> {
     if (maxItems <= 0 || !isValidRecentRepositoryEntry(entry)) return current.take(maxItems.coerceAtLeast(0))
 
-    val matchingExisting = current.firstOrNull { existing ->
-        existing.fullName.equals(entry.fullName, ignoreCase = true) ||
-            (existing.id > 0L && entry.id > 0L && existing.id == entry.id)
-    }
-    val resolvedId = when {
-        entry.id > 0L -> entry.id
-        matchingExisting != null && matchingExisting.id > 0L -> matchingExisting.id
-        else -> UNRESOLVED_GITHUB_REPOSITORY_ID
-    }
+    val matchingExisting =
+        current.firstOrNull { existing ->
+            existing.fullName.equals(entry.fullName, ignoreCase = true) ||
+                (existing.id > 0L && entry.id > 0L && existing.id == entry.id)
+        }
+    val resolvedId =
+        when {
+            entry.id > 0L -> entry.id
+            matchingExisting != null && matchingExisting.id > 0L -> matchingExisting.id
+            else -> UNRESOLVED_GITHUB_REPOSITORY_ID
+        }
     val normalizedEntry = entry.copy(id = resolvedId)
-    val remaining = current.filterNot { existing ->
-        existing.fullName.equals(normalizedEntry.fullName, ignoreCase = true) ||
-            (existing.id > 0L && normalizedEntry.id > 0L && existing.id == normalizedEntry.id)
-    }
+    val remaining =
+        current.filterNot { existing ->
+            existing.fullName.equals(normalizedEntry.fullName, ignoreCase = true) ||
+                (existing.id > 0L && normalizedEntry.id > 0L && existing.id == normalizedEntry.id)
+        }
     return (listOf(normalizedEntry) + remaining).take(maxItems)
 }
 
@@ -93,7 +102,7 @@ internal fun encodeRecentRepositories(entries: List<RecentRepositoryEntry>): Str
                 .put("owner", entry.owner)
                 .put("name", entry.name)
                 .put("full_name", entry.fullName)
-                .put("private", entry.isPrivate)
+                .put("private", entry.isPrivate),
         )
     }
     return array.toString()
@@ -101,11 +110,12 @@ internal fun encodeRecentRepositories(entries: List<RecentRepositoryEntry>): Str
 
 internal fun decodeRecentRepositories(raw: String?): List<RecentRepositoryEntry> {
     if (raw.isNullOrBlank()) return emptyList()
-    val array = try {
-        JSONArray(raw)
-    } catch (_: Exception) {
-        return emptyList()
-    }
+    val array =
+        try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            return emptyList()
+        }
     var result = emptyList<RecentRepositoryEntry>()
     for (index in (array.length() - 1) downTo 0) {
         val item = array.optJSONObject(index) ?: continue
@@ -114,13 +124,14 @@ internal fun decodeRecentRepositories(raw: String?): List<RecentRepositoryEntry>
         val name = (item.opt("name") as? String)?.trim().orEmpty()
         val fullName = (item.opt("full_name") as? String)?.trim().orEmpty()
         val isPrivate = item.opt("private") as? Boolean ?: false
-        val entry = RecentRepositoryEntry(
-            id = id,
-            owner = owner,
-            name = name,
-            fullName = fullName,
-            isPrivate = isPrivate
-        )
+        val entry =
+            RecentRepositoryEntry(
+                id = id,
+                owner = owner,
+                name = name,
+                fullName = fullName,
+                isPrivate = isPrivate,
+            )
         if (isValidRecentRepositoryEntry(entry)) {
             result = applyRecentVisit(result, entry, MAX_RECENT_REPOSITORIES)
         }
@@ -128,7 +139,9 @@ internal fun decodeRecentRepositories(raw: String?): List<RecentRepositoryEntry>
     return result
 }
 
-internal class DataStoreRecentRepositoriesStore(context: Context) : RecentRepositoriesStore {
+internal class DataStoreRecentRepositoriesStore(
+    context: Context,
+) : RecentRepositoriesStore {
     private val dataStore = context.applicationContext.preferencesDataStore
 
     override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> {
@@ -140,7 +153,7 @@ internal class DataStoreRecentRepositoriesStore(context: Context) : RecentReposi
 
     override suspend fun recordVisit(
         accountLogin: String,
-        entry: RecentRepositoryEntry
+        entry: RecentRepositoryEntry,
     ): List<RecentRepositoryEntry> {
         val normalizedAccount = accountLogin.trim().lowercase(Locale.ROOT)
         if (normalizedAccount.isBlank()) return emptyList()
@@ -163,53 +176,59 @@ internal class DataStoreRecentRepositoriesStore(context: Context) : RecentReposi
         }
     }
 
-    private fun key(normalizedAccountLogin: String) =
-        stringPreferencesKey("recent_repositories_$normalizedAccountLogin")
+    private fun key(normalizedAccountLogin: String) = stringPreferencesKey("recent_repositories_$normalizedAccountLogin")
 }
 
 internal class InMemoryRecentRepositoriesStore(
-    initialByAccount: Map<String, List<RecentRepositoryEntry>> = emptyMap()
+    initialByAccount: Map<String, List<RecentRepositoryEntry>> = emptyMap(),
 ) : RecentRepositoriesStore {
     private val mutex = Mutex()
-    private val entriesByAccount = initialByAccount.entries.associate { (login, entries) ->
-        login.trim().lowercase(Locale.ROOT) to entries.foldRight(emptyList<RecentRepositoryEntry>()) { item, acc ->
-            applyRecentVisit(acc, item, MAX_RECENT_REPOSITORIES)
-        }
-    }.toMutableMap()
+    private val entriesByAccount =
+        initialByAccount.entries
+            .associate { (login, entries) ->
+                login.trim().lowercase(Locale.ROOT) to
+                    entries.foldRight(emptyList<RecentRepositoryEntry>()) { item, acc ->
+                        applyRecentVisit(acc, item, MAX_RECENT_REPOSITORIES)
+                    }
+            }.toMutableMap()
 
-    override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> = mutex.withLock {
-        val key = accountLogin.trim().lowercase(Locale.ROOT)
-        if (key.isBlank()) emptyList() else entriesByAccount[key].orEmpty()
-    }
+    override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> =
+        mutex.withLock {
+            val key = accountLogin.trim().lowercase(Locale.ROOT)
+            if (key.isBlank()) emptyList() else entriesByAccount[key].orEmpty()
+        }
 
     override suspend fun recordVisit(
         accountLogin: String,
-        entry: RecentRepositoryEntry
-    ): List<RecentRepositoryEntry> = mutex.withLock {
-        val key = accountLogin.trim().lowercase(Locale.ROOT)
-        if (key.isBlank()) return@withLock emptyList()
-        val current = entriesByAccount[key].orEmpty()
-        val updated = applyRecentVisit(current, entry, MAX_RECENT_REPOSITORIES)
-        entriesByAccount[key] = updated
-        updated
-    }
-
-    override suspend fun clear(accountLogin: String) = mutex.withLock {
-        val key = accountLogin.trim().lowercase(Locale.ROOT)
-        if (key.isNotBlank()) {
-            entriesByAccount.remove(key)
+        entry: RecentRepositoryEntry,
+    ): List<RecentRepositoryEntry> =
+        mutex.withLock {
+            val key = accountLogin.trim().lowercase(Locale.ROOT)
+            if (key.isBlank()) return@withLock emptyList()
+            val current = entriesByAccount[key].orEmpty()
+            val updated = applyRecentVisit(current, entry, MAX_RECENT_REPOSITORIES)
+            entriesByAccount[key] = updated
+            updated
         }
-    }
+
+    override suspend fun clear(accountLogin: String) =
+        mutex.withLock {
+            val key = accountLogin.trim().lowercase(Locale.ROOT)
+            if (key.isNotBlank()) {
+                entriesByAccount.remove(key)
+            }
+        }
 }
 
 internal suspend fun clearRecentRepositoriesBeforeLogout(
     accountLogin: String,
-    store: RecentRepositoriesStore
-): Boolean = try {
-    store.clear(accountLogin)
-    true
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (_: Exception) {
-    false
-}
+    store: RecentRepositoriesStore,
+): Boolean =
+    try {
+        store.clear(accountLogin)
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }

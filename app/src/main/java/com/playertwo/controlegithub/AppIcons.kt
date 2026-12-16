@@ -2,10 +2,24 @@ package com.playertwo.controlegithub
 
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 
 @Suppress("MagicNumber")
 internal object AppIcons {
+    private fun pathIcon(
+        name: String,
+        pathData: String,
+    ): ImageVector =
+        materialIcon(name = name) {
+            addPath(
+                pathData = PathParser().parsePathString(pathData).toNodes(),
+                fill = SolidColor(Color.Black),
+            )
+        }
+
     val Book: ImageVector by lazy {
         materialIcon(name = "Outlined.Book") {
             materialPath {
@@ -59,6 +73,41 @@ internal object AppIcons {
                 lineToRelative(6.0f, 6.0f)
                 lineToRelative(-6.0f, 6.0f)
                 lineToRelative(-1.4f, -1.4f)
+                close()
+            }
+        }
+    }
+
+    val Description: ImageVector by lazy {
+        materialIcon(name = "Outlined.Description") {
+            materialPath {
+                moveTo(8.0f, 16.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(8.0f, 12.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(14.0f, 2.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.89f, 2.0f, 1.99f, 2.0f)
+                horizontalLineTo(18.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(8.0f)
+                lineToRelative(-6.0f, -6.0f)
+                close()
+                moveTo(18.0f, 20.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(7.0f)
+                verticalLineToRelative(5.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(11.0f)
                 close()
             }
         }
@@ -144,5 +193,28 @@ internal object AppIcons {
                 close()
             }
         }
+    }
+
+    val Merge: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Merge",
+            "M17 20.41L18.41 19 15 15.59 13.59 17 17 20.41zM7.5 8H11v5.59L5.59 19 7 20.41l6-6V8h3.5L12 3.5 7.5 8z",
+        )
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        pathIcon(
+            "Outlined.CheckCircle",
+            "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" +
+                "m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" +
+                "m4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z",
+        )
+    }
+
+    val Warning: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Warning",
+            "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+        )
     }
 }

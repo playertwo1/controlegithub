@@ -1,0 +1,293 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, sign, verify, and attest without publishing a GitHub Release'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      apk_filename: ${{ steps.meta.outputs.apk_filename }}
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+      is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate release version and tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          version_name="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [[ ! "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid or missing versionName in app/build.gradle.kts: '${version_name}'"
+            exit 1
+          fi
+
+          expected_tag="v${version_name}"
+          is_dry_run="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_DRY_RUN" = "true" ]; then
+            is_dry_run="true"
+          fi
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            if [ "$REF_NAME" != "$expected_tag" ]; then
+              echo "::error::Git tag '${REF_NAME}' does not match app/build.gradle.kts versionName '${version_name}' (expected '${expected_tag}')."
+              exit 1
+            fi
+            release_tag="$REF_NAME"
+          else
+            if [ "$is_dry_run" != "true" ]; then
+              echo "::error::Publishing a release requires a v*.*.* Git tag matching versionName ('${expected_tag}'). Enable dry_run for branch runs."
+              exit 1
+            fi
+            release_tag="$expected_tag"
+          fi
+
+          notes_file="docs/RELEASE_NOTES_${release_tag}.md"
+          if [ "$is_dry_run" != "true" ] && [ ! -f "$notes_file" ]; then
+            echo "::error::Missing release notes file required for publishing: ${notes_file}"
+            exit 1
+          fi
+
+          apk_filename="ControleGitHub-${release_tag}.apk"
+          artifact_name="controlegithub-release-${release_tag}"
+
+          {
+            echo "tag=${release_tag}"
+            echo "version=${version_name}"
+            echo "apk_filename=${apk_filename}"
+            echo "artifact_name=${artifact_name}"
+            echo "is_dry_run=${is_dry_run}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release metadata: tag=${release_tag}, version=${version_name}, dry_run=${is_dry_run}"
+
+      - name: Validate project plan
+        run: python3 scripts/check_plan.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android SDK 36 and Build-Tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug --build-cache --console=plain
+
+      - name: Decode release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          for secret_name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error::Missing required signing secret: ${secret_name}"
+              exit 1
+            fi
+          done
+
+          keystore_path="${RUNNER_TEMP}/release.keystore"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+      - name: Build signed release APK
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+
+          gradle_args=(clean assembleRelease --no-configuration-cache --console=plain)
+          if [ -n "${GITHUB_OAUTH_CLIENT_ID:-}" ]; then
+            gradle_args+=("-PGITHUB_OAUTH_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID}")
+          fi
+
+          ./gradlew "${gradle_args[@]}"
+
+      - name: Verify signed APK
+        env:
+          EXPECTED_PACKAGE: com.playertwo.controlegithub
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+          EXPECTED_CERT_SHA256: c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec
+        run: |
+          set -euo pipefail
+
+          apk_path="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$apk_path" ]; then
+            echo "::error::Signed release APK not found at ${apk_path}"
+            exit 1
+          fi
+
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          build_tools="${sdk_root}/build-tools/36.0.0"
+
+          apksigner_output="$("${build_tools}/apksigner" verify --verbose --print-certs "$apk_path")"
+          echo "$apksigner_output"
+
+          if ! grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$apksigner_output"; then
+            echo "::error::APK Signature Scheme v2 verification failed."
+            exit 1
+          fi
+
+          if ! grep -Fiq "Signer #1 certificate SHA-256 digest: ${EXPECTED_CERT_SHA256}" <<< "$apksigner_output"; then
+            echo "::error::APK signing certificate fingerprint does not match expected v2.x production key (${EXPECTED_CERT_SHA256})."
+            exit 1
+          fi
+
+          badging_output="$("${build_tools}/aapt" dump badging "$apk_path")"
+          echo "$badging_output" | head -n 5
+
+          if ! grep -Fq "package: name='${EXPECTED_PACKAGE}'" <<< "$badging_output"; then
+            echo "::error::APK package name does not match '${EXPECTED_PACKAGE}'."
+            exit 1
+          fi
+
+          if ! grep -Fq "versionName='${EXPECTED_VERSION}'" <<< "$badging_output"; then
+            echo "::error::APK versionName does not match '${EXPECTED_VERSION}'."
+            exit 1
+          fi
+
+      - name: Stage release APK and generate SHA256SUMS.txt
+        env:
+          APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+
+          dist_dir="app/build/outputs/release-dist"
+          rm -rf "$dist_dir"
+          mkdir -p "$dist_dir"
+
+          cp "app/build/outputs/apk/release/app-release.apk" "${dist_dir}/${APK_FILENAME}"
+
+          (
+            cd "$dist_dir"
+            sha256_hash="$(sha256sum "$APK_FILENAME" | awk '{print toupper($1)}')"
+            printf '%s  %s\n' "$sha256_hash" "$APK_FILENAME" > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            app/build/outputs/release-dist/${{ steps.meta.outputs.apk_filename }}
+            app/build/outputs/release-dist/SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            app/build/outputs/release-dist/${{ steps.meta.outputs.apk_filename }}
+            app/build/outputs/release-dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+  publish-release:
+    needs: build-and-attest
+    if: ${{ needs.build-and-attest.outputs.is_dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-attest.outputs.artifact_name }}
+          path: release-dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build-and-attest.outputs.tag }}
+          APK_FILENAME: ${{ needs.build-and-attest.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+
+          notes_file="docs/RELEASE_NOTES_${RELEASE_TAG}.md"
+          apk_path="release-dist/${APK_FILENAME}"
+          sums_path="release-dist/SHA256SUMS.txt"
+
+          if [ ! -f "$notes_file" ]; then
+            echo "::error::Release notes file not found: ${notes_file}"
+            exit 1
+          fi
+
+          if [ ! -f "$apk_path" ] || [ ! -f "$sums_path" ]; then
+            echo "::error::Missing release artifacts in release-dist/"
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --title "ControleGitHub ${RELEASE_TAG}" \
+              --notes-file "$notes_file"
+            gh release upload "$RELEASE_TAG" \
+              "$apk_path" \
+              "$sums_path" \
+              --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              "$apk_path" \
+              "$sums_path" \
+              --title "ControleGitHub ${RELEASE_TAG}" \
+              --notes-file "$notes_file" \
+              --verify-tag
+          fi

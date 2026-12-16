@@ -8,10 +8,10 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class BetaRobustnessAndroidTest {
-
     @Test
     fun scenario1_repositoryParsingWithMissingOptionalFieldsDoesNotCrash() {
-        val minimalRepoJson = """
+        val minimalRepoJson =
+            """
             [
                 {
                     "id": 9991,
@@ -26,7 +26,7 @@ class BetaRobustnessAndroidTest {
                     "language": null
                 }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         val repos = parseGitHubRepositories(minimalRepoJson)
         assertEquals(1, repos.size)
@@ -39,7 +39,8 @@ class BetaRobustnessAndroidTest {
 
     @Test
     fun scenario2_issueParsingWithMissingOptionalFieldsDoesNotCrash() {
-        val minimalIssueJson = """
+        val minimalIssueJson =
+            """
             [
                 {
                     "number": 42,
@@ -57,7 +58,7 @@ class BetaRobustnessAndroidTest {
                     "updated_at": "2026-10-18T10:00:00Z"
                 }
             ]
-        """.trimIndent()
+            """.trimIndent()
 
         val issues = parseGitHubIssues(minimalIssueJson)
         assertEquals(1, issues.size)
@@ -72,7 +73,8 @@ class BetaRobustnessAndroidTest {
 
     @Test
     fun scenario3_pullRequestDetailParsingWithNullBodyAndMinimalData() {
-        val minimalPrDetailJson = """
+        val minimalPrDetailJson =
+            """
             {
                 "number": 7,
                 "title": "Minimal PR Detail",
@@ -96,13 +98,14 @@ class BetaRobustnessAndroidTest {
                     }
                 }
             }
-        """.trimIndent()
+            """.trimIndent()
 
-        val prDetail = parseGitHubPullRequestDetail(
-            json = minimalPrDetailJson,
-            repository = "octocat/hello-world",
-            expectedNumber = 7
-        )
+        val prDetail =
+            parseGitHubPullRequestDetail(
+                json = minimalPrDetailJson,
+                repository = "octocat/hello-world",
+                expectedNumber = 7,
+            )
 
         assertNotNull(prDetail)
         assertEquals(7, prDetail.number)
