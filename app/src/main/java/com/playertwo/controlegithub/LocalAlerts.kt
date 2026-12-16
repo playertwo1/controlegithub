@@ -13,20 +13,25 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-internal class AlertPreferences(context: Context) {
+internal class AlertPreferences(
+    context: Context,
+) {
     private val dataStore = context.applicationContext.preferencesDataStore
 
-    val alertsEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[KEY_ALERTS_ENABLED] ?: true
-    }
+    val alertsEnabled: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_ALERTS_ENABLED] ?: true
+        }
 
-    val alertMentionsOnly: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[KEY_ALERT_MENTIONS_ONLY] ?: false
-    }
+    val alertMentionsOnly: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_ALERT_MENTIONS_ONLY] ?: false
+        }
 
-    val notifiedThreadIds: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[KEY_NOTIFIED_THREAD_IDS] ?: emptySet()
-    }
+    val notifiedThreadIds: Flow<Set<String>> =
+        dataStore.data.map { preferences ->
+            preferences[KEY_NOTIFIED_THREAD_IDS] ?: emptySet()
+        }
 
     suspend fun setAlertsEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_ALERTS_ENABLED] = enabled }
@@ -68,21 +73,20 @@ internal fun isMentionOrAssignment(reason: String): Boolean {
 internal fun filterAlertCandidates(
     notifications: List<GitHubNotification>,
     notifiedIds: Set<String>,
-    mentionsOnly: Boolean
-): List<GitHubNotification> {
-    return notifications.filter { item ->
+    mentionsOnly: Boolean,
+): List<GitHubNotification> =
+    notifications.filter { item ->
         item.unread &&
             item.id !in notifiedIds &&
             (!mentionsOnly || isMentionOrAssignment(item.reason))
     }
-}
 
 internal data class PlannedLocalAlert(
     val notificationId: Int,
     val threadId: String?,
     val title: String,
     val text: String,
-    val summary: Boolean
+    val summary: Boolean,
 )
 
 internal fun planLocalAlerts(items: List<GitHubNotification>): List<PlannedLocalAlert> {
@@ -94,18 +98,19 @@ internal fun planLocalAlerts(items: List<GitHubNotification>): List<PlannedLocal
     }
     val usedIds = mutableSetOf<Int>()
     val individuals = unique.map { plannedIndividualAlert(it, usedIds) }
-    return individuals + PlannedLocalAlert(
-        notificationId = LocalNotificationManager.NOTIFICATION_ID,
-        threadId = null,
-        title = "ControleGitHub (${unique.size} novas notificações)",
-        text = unique.take(3).joinToString("; ") { it.title ?: it.repositoryFullName },
-        summary = true
-    )
+    return individuals +
+        PlannedLocalAlert(
+            notificationId = LocalNotificationManager.NOTIFICATION_ID,
+            threadId = null,
+            title = "ControleGitHub (${unique.size} novas notificações)",
+            text = unique.take(3).joinToString("; ") { it.title ?: it.repositoryFullName },
+            summary = true,
+        )
 }
 
 private fun plannedIndividualAlert(
     item: GitHubNotification,
-    usedIds: MutableSet<Int>
+    usedIds: MutableSet<Int>,
 ): PlannedLocalAlert {
     var id = item.id.hashCode() and 0x7fffffff
     if (id == 0) id = 1
@@ -118,7 +123,7 @@ private fun plannedIndividualAlert(
         threadId = item.id,
         title = item.repositoryFullName,
         text = item.title ?: "Nova atividade",
-        summary = false
+        summary = false,
     )
 }
 
@@ -135,13 +140,14 @@ internal object LocalNotificationManager {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val existing = manager.getNotificationChannel(CHANNEL_ID)
         if (existing == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Notificações de novas atividades e menções no GitHub"
-            }
+            val channel =
+                NotificationChannel(
+                    CHANNEL_ID,
+                    CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Notificações de novas atividades e menções no GitHub"
+                }
             manager.createNotificationChannel(channel)
         }
     }
@@ -151,7 +157,10 @@ internal object LocalNotificationManager {
         return manager.areNotificationsEnabled()
     }
 
-    fun notifyNewEvents(context: Context, items: List<GitHubNotification>): Int {
+    fun notifyNewEvents(
+        context: Context,
+        items: List<GitHubNotification>,
+    ): Int {
         val posts = planLocalAlerts(items)
         if (posts.isEmpty()) return 0
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return 0
@@ -162,19 +171,20 @@ internal object LocalNotificationManager {
             cancelPostedAlerts(manager)
             val grouped = posts.size > 1
             for (post in posts) {
-                val notification = Notification.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_notification)
-                    .setContentTitle(post.title)
-                    .setContentText(post.text)
-                    .setContentIntent(alertContentIntent(context, post))
-                    .setAutoCancel(true)
-                    .apply {
-                        if (grouped) {
-                            setGroup(ALERT_GROUP)
-                            setGroupSummary(post.summary)
-                        }
-                    }
-                    .build()
+                val notification =
+                    Notification
+                        .Builder(context, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_stat_notification)
+                        .setContentTitle(post.title)
+                        .setContentText(post.text)
+                        .setContentIntent(alertContentIntent(context, post))
+                        .setAutoCancel(true)
+                        .apply {
+                            if (grouped) {
+                                setGroup(ALERT_GROUP)
+                                setGroupSummary(post.summary)
+                            }
+                        }.build()
                 manager.notify(ALERT_TAG, post.notificationId, notification)
             }
             posts.count { !it.summary }
@@ -183,17 +193,21 @@ internal object LocalNotificationManager {
         }
     }
 
-    private fun alertContentIntent(context: Context, post: PlannedLocalAlert): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = OPEN_ALERT
-            if (post.threadId != null) putExtra(EXTRA_THREAD_ID, post.threadId)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
+    private fun alertContentIntent(
+        context: Context,
+        post: PlannedLocalAlert,
+    ): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = OPEN_ALERT
+                if (post.threadId != null) putExtra(EXTRA_THREAD_ID, post.threadId)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
         return PendingIntent.getActivity(
             context,
             post.notificationId,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 

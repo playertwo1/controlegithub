@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -66,16 +65,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal enum class WorkIssueViewMode {
     LIST,
-    KANBAN
+    KANBAN,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -92,39 +91,54 @@ internal fun GitHubIssuesScreen(
     onShowPullRequests: () -> Unit = {},
     cacheStore: GitHubCacheStore? = null,
     kanbanStore: KanbanStore? = null,
-    initialKanban: Boolean = false
+    initialKanban: Boolean = false,
 ) {
     val context = LocalContext.current
-    val activeKanbanStore = remember(kanbanStore, context) {
-        kanbanStore ?: DataStoreKanbanStore(context)
-    }
+    val activeKanbanStore =
+        remember(kanbanStore, context) {
+            kanbanStore ?: DataStoreKanbanStore(context)
+        }
     var viewMode by rememberSaveable(session?.user?.login) {
         mutableStateOf(if (initialKanban) WorkIssueViewMode.KANBAN else WorkIssueViewMode.LIST)
     }
     var selectedScope by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubIssueScope.ASSIGNED) }
     var selectedState by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubIssueState.OPEN) }
     var refreshVersion by rememberSaveable(session?.user?.login) { mutableIntStateOf(0) }
-    val pager = remember(client, session?.accessToken, selectedScope, selectedState, refreshVersion, cacheStore) {
-        session?.let {
-            GitHubIssuePager(
-                client = client,
-                accessToken = it.accessToken,
-                scope = selectedScope,
-                state = selectedState,
-                cacheStore = cacheStore,
-                accountLogin = it.user.login
-            )
+    val pager =
+        remember(client, session?.accessToken, selectedScope, selectedState, refreshVersion, cacheStore) {
+            session?.let {
+                GitHubIssuePager(
+                    client = client,
+                    accessToken = it.accessToken,
+                    scope = selectedScope,
+                    state = selectedState,
+                    cacheStore = cacheStore,
+                    accountLogin = it.user.login,
+                )
+            }
         }
-    }
     val scope = rememberCoroutineScope()
-    var issues by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf(emptyList<GitHubIssue>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var isOfflineCache by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf(false) }
-    var cachedAtMillis by remember(client, session?.user?.login, selectedScope, selectedState) { mutableStateOf<Long?>(null) }
-    var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
+    val issuesState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = listOf(client, session?.user?.login, selectedScope, selectedState),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubIssuePager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    preserveItemsAcrossPagerReset = true,
+                    hooks = PagedListHooks(onUnauthorized = { session?.let(onSessionExpired) }),
+                ),
+        )
+    val issues = issuesState.items
+    val hasNext = issuesState.hasNext
+    val loaded = issuesState.loaded
+    val loading = issuesState.loading
+    val isOfflineCache = issuesState.isOfflineCache
+    val cachedAtMillis = issuesState.cachedAtMillis
+    val errorMessage = issuesState.errorMessage
+    val retryAt = issuesState.retryAt
     var openedIssue by rememberSaveable(stateSaver = GitHubIssueSaver) { mutableStateOf<GitHubIssue?>(null) }
     var openedIssueAccountLogin by rememberSaveable { mutableStateOf(session?.user?.login) }
     LaunchedEffect(session?.user?.login, sessionRestoring) {
@@ -150,51 +164,8 @@ internal fun GitHubIssuesScreen(
         }
     }
 
-    suspend fun loadNextPage() {
-        val activePager = pager ?: return
-        if (loading || (loaded && !hasNext && errorMessage == null)) return
-        loading = true
-        errorMessage = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { activePager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        issues = result.items
-                        hasNext = result.hasNext
-                        loaded = true
-                        isOfflineCache = result.isOfflineCache
-                        cachedAtMillis = result.cachedAtMillis
-                    }
-                    is GitHubPageResult.RateLimited -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        retryAt = result.retryAtEpochMillis
-                        errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-                    is GitHubPageResult.Failed -> {
-                        if (result.items.isNotEmpty() || issues.isEmpty()) {
-                            issues = result.items
-                        }
-                        errorMessage = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && session != null) {
-                            onSessionExpired(session)
-                        }
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
-
     LaunchedEffect(pager, sessionRestoring) {
-        if (pager != null && !sessionRestoring) loadNextPage()
-    }
-    DisposableEffect(pager) {
-        onDispose { pager?.cancel() }
+        if (pager != null && !sessionRestoring) issuesState.loadNext()
     }
 
     if (movingIssue != null && session != null) {
@@ -208,7 +179,7 @@ internal fun GitHubIssuesScreen(
                     Text(
                         "Selecione a coluna para #${currentIssue.number} · ${currentIssue.title}:",
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     KanbanColumn.entries.forEach { targetColumn ->
                         val isCurrent = targetColumn == currentColumn
@@ -218,20 +189,22 @@ internal fun GitHubIssuesScreen(
                                 val issueToMove = currentIssue
                                 movingIssue = null
                                 scope.launch {
-                                    val updated = withContext(Dispatchers.IO) {
-                                        activeKanbanStore.setColumn(
-                                            session.user.login,
-                                            issueToMove.identity,
-                                            target
-                                        )
-                                    }
+                                    val updated =
+                                        withContext(Dispatchers.IO) {
+                                            activeKanbanStore.setColumn(
+                                                session.user.login,
+                                                issueToMove.identity,
+                                                target,
+                                            )
+                                        }
                                     kanbanMapping = updated
                                 }
                             },
                             enabled = !isCurrent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("kanban_move_target_${targetColumn.name.lowercase(Locale.ROOT)}")
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .testTag("kanban_move_target_${targetColumn.name.lowercase(Locale.ROOT)}"),
                         ) {
                             Text(if (isCurrent) "${targetColumn.label} (atual)" else targetColumn.label)
                         }
@@ -243,7 +216,7 @@ internal fun GitHubIssuesScreen(
                 TextButton(onClick = { movingIssue = null }) {
                     Text("Cancelar")
                 }
-            }
+            },
         )
     }
 
@@ -253,17 +226,20 @@ internal fun GitHubIssuesScreen(
             appNavigator.push(
                 AppRoute.IssueDetail(
                     issue = issue,
-                    isOffline = isOfflineCache || session.isOffline
-                )
+                    isOffline = isOfflineCache || session.isOffline,
+                ),
             )
         } else {
             openedIssue = issue
         }
     }
 
-    val visibleIssue = if (appNavigator == null) {
-        openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
-    } else null
+    val visibleIssue =
+        if (appNavigator == null) {
+            openedIssue.takeIf { openedIssueAccountLogin == session?.user?.login }
+        } else {
+            null
+        }
     if (visibleIssue != null && session != null) {
         GitHubIssueDetailScreen(
             modifier = modifier,
@@ -273,7 +249,8 @@ internal fun GitHubIssuesScreen(
             onBack = { openedIssue = null },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
-            isOffline = isOfflineCache || session.isOffline
+            isOffline = isOfflineCache || session.isOffline,
+            cacheStore = cacheStore,
         )
     } else if (viewMode == WorkIssueViewMode.KANBAN && session != null) {
         GitHubIssuesKanbanView(
@@ -292,140 +269,159 @@ internal fun GitHubIssuesScreen(
             onScopeChange = { selectedScope = it },
             onStateChange = { selectedState = it },
             onRefresh = { refreshVersion++ },
-            onRetry = { scope.launch { loadNextPage() } },
-            onLoadMore = { scope.launch { loadNextPage() } },
+            onRetry = { scope.launch { issuesState.loadNext() } },
+            onLoadMore = { scope.launch { issuesState.loadNext() } },
             onAppearance = onAppearance,
             onShowPullRequests = onShowPullRequests,
             onSwitchToList = { viewMode = WorkIssueViewMode.LIST },
             onOpenIssue = openIssueDetail,
-            onMoveIssue = { issue -> movingIssue = issue }
+            onMoveIssue = { issue -> movingIssue = issue },
         )
-    } else LazyColumn(
-        modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item(key = "issues-header") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "CONTROLE / GITHUB",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 12.sp,
-                    letterSpacing = 2.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onAppearance) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
-                }
-            }
-            Spacer(Modifier.height(22.dp))
-            Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
-        }
-
-        item(key = "work-type-filter") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = viewMode == WorkIssueViewMode.LIST,
-                    onClick = { viewMode = WorkIssueViewMode.LIST },
-                    label = { Text("Issues") }
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = onShowPullRequests,
-                    label = { Text("Pull requests") }
-                )
-                if (session != null) {
-                    FilterChip(
-                        selected = viewMode == WorkIssueViewMode.KANBAN,
-                        onClick = { viewMode = WorkIssueViewMode.KANBAN },
-                        label = { Text("Quadro") },
-                        modifier = Modifier.testTag("filter_chip_kanban")
-                    )
-                }
-            }
-        }
-
-        when {
-            sessionRestoring -> item(key = "issues-restoring") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Restaurando sessão segura…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            session == null -> item(key = "issues-sign-in") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    } else {
+        LazyColumn(
+            modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "issues-header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Conecte sua conta GitHub para consultar as issues que ela pode acessar.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "CONTROLE / GITHUB",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 12.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
-                    if (sessionStorageError) {
-                        Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)
+                    IconButton(onClick = onAppearance) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
                     }
-                    GitHubSignIn(onConnected)
+                }
+                Spacer(Modifier.height(22.dp))
+                Text("Seu trabalho", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
+            }
+
+            item(key = "work-type-filter") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = viewMode == WorkIssueViewMode.LIST,
+                        onClick = { viewMode = WorkIssueViewMode.LIST },
+                        label = { Text("Issues") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = onShowPullRequests,
+                        label = { Text("Pull requests") },
+                    )
+                    if (session != null) {
+                        FilterChip(
+                            selected = viewMode == WorkIssueViewMode.KANBAN,
+                            onClick = { viewMode = WorkIssueViewMode.KANBAN },
+                            label = { Text("Quadro") },
+                            modifier = Modifier.testTag("filter_chip_kanban"),
+                        )
+                    }
                 }
             }
-            else -> {
-                item(key = "issues-account") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Issues do GitHub", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                            Text("@${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                        IconButton(onClick = { refreshVersion++ }, enabled = !loading) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar issues")
-                        }
-                    }
-                }
-                item(key = "issues-offline-cache") {
-                    if (isOfflineCache) {
-                        OfflineCacheBadge(cachedAtMillis)
-                    }
-                }
-                item(key = "issues-filters") {
-                    GitHubIssueFilterGroups(
-                        selectedScope = selectedScope,
-                        selectedState = selectedState,
-                        onScopeChange = { selectedScope = it },
-                        onStateChange = { selectedState = it }
-                    )
-                }
-                item(key = "issues-loading") {
-                    if (loading && issues.isEmpty()) {
+
+            when {
+                sessionRestoring -> {
+                    item(key = "issues-restoring") {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("Carregando issues…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Restaurando sessão segura…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    } else Spacer(Modifier.height(0.dp))
+                    }
                 }
-                item(key = "issues-error") {
-                    if (errorMessage != null) {
-                        GitHubErrorBanner(
-                            message = errorMessage!!,
-                            retryAtEpochMillis = retryAt,
-                            retryEnabled = !loading,
-                            onRetry = { scope.launch { loadNextPage() } }
+
+                session == null -> {
+                    item(key = "issues-sign-in") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Conecte sua conta GitHub para consultar as issues que ela pode acessar.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (sessionStorageError) {
+                                Text("O armazenamento seguro informou uma falha ao encerrar a sessão.", color = MaterialTheme.colorScheme.error)
+                            }
+                            GitHubSignIn(onConnected)
+                        }
+                    }
+                }
+
+                else -> {
+                    item(key = "issues-account") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Issues do GitHub", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                                Text("@${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { refreshVersion++ }, enabled = !loading) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar issues")
+                            }
+                        }
+                    }
+                    item(key = "issues-offline-cache") {
+                        if (isOfflineCache) {
+                            OfflineCacheBadge(cachedAtMillis)
+                        }
+                    }
+                    item(key = "issues-filters") {
+                        GitHubIssueFilterGroups(
+                            selectedScope = selectedScope,
+                            selectedState = selectedState,
+                            onScopeChange = { selectedScope = it },
+                            onStateChange = { selectedState = it },
                         )
-                    } else Spacer(Modifier.height(0.dp))
-                }
-                item(key = "issues-empty") {
-                    if (loaded && issues.isEmpty() && errorMessage == null) {
-                        Text("Nenhuma issue encontrada com estes filtros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else Spacer(Modifier.height(0.dp))
-                }
-                items(issues, key = GitHubIssue::identity) { issue -> GitHubIssueCard(issue) { openIssueDetail(issue) } }
-                item(key = "issues-more") {
-                    if (hasNext && errorMessage == null) {
-                        TextButton(
-                            onClick = { scope.launch { loadNextPage() } },
-                            enabled = !loading,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Text("Carregar mais issues")
+                    }
+                    item(key = "issues-loading") {
+                        if (loading && issues.isEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Text("Carregando issues…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Spacer(Modifier.height(0.dp))
                         }
-                    } else Spacer(Modifier.height(0.dp))
+                    }
+                    item(key = "issues-error") {
+                        if (errorMessage != null) {
+                            GitHubErrorBanner(
+                                message = errorMessage!!,
+                                retryAtEpochMillis = retryAt,
+                                retryEnabled = !loading,
+                                onRetry = { scope.launch { issuesState.loadNext() } },
+                            )
+                        } else {
+                            Spacer(Modifier.height(0.dp))
+                        }
+                    }
+                    item(key = "issues-empty") {
+                        if (loaded && issues.isEmpty() && errorMessage == null) {
+                            Text("Nenhuma issue encontrada com estes filtros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Spacer(Modifier.height(0.dp))
+                        }
+                    }
+                    items(issues, key = GitHubIssue::identity) { issue -> GitHubIssueCard(issue) { openIssueDetail(issue) } }
+                    item(key = "issues-more") {
+                        if (hasNext && errorMessage == null) {
+                            TextButton(
+                                onClick = { scope.launch { issuesState.loadNext() } },
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (loading) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Carregar mais issues")
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.height(0.dp))
+                        }
+                    }
                 }
             }
         }
@@ -439,11 +435,11 @@ private fun GitHubIssueFilterGroups(
     selectedState: GitHubIssueState,
     onScopeChange: (GitHubIssueScope) -> Unit,
     onStateChange: (GitHubIssueState) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AccessibleSectionHeading("Participação", fontSize = 16.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,7 +447,7 @@ private fun GitHubIssueFilterGroups(
                 FilterChip(
                     selected = selectedScope == choice,
                     onClick = { onScopeChange(choice) },
-                    label = { Text(choice.label) }
+                    label = { Text(choice.label) },
                 )
             }
         }
@@ -461,7 +457,7 @@ private fun GitHubIssueFilterGroups(
                 FilterChip(
                     selected = selectedState == choice,
                     onClick = { onStateChange(choice) },
-                    label = { Text(choice.label) }
+                    label = { Text(choice.label) },
                 )
             }
         }
@@ -492,7 +488,7 @@ private fun GitHubIssuesKanbanView(
     onShowPullRequests: () -> Unit,
     onSwitchToList: () -> Unit,
     onOpenIssue: (GitHubIssue) -> Unit,
-    onMoveIssue: (GitHubIssue) -> Unit
+    onMoveIssue: (GitHubIssue) -> Unit,
 ) {
     var showFilterSheet by rememberSaveable(session.user.login) { mutableStateOf(false) }
 
@@ -500,28 +496,30 @@ private fun GitHubIssuesKanbanView(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showFilterSheet = false },
-            sheetState = sheetState
+            sheetState = sheetState,
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     AccessibleSectionHeading("Filtros do quadro", fontSize = 18.sp)
                     TextButton(
                         onClick = { showFilterSheet = false },
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("kanban_filter_sheet_done")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("kanban_filter_sheet_done"),
                     ) {
                         Text("Concluir")
                     }
@@ -530,32 +528,33 @@ private fun GitHubIssuesKanbanView(
                     selectedScope = selectedScope,
                     selectedState = selectedState,
                     onScopeChange = onScopeChange,
-                    onStateChange = onStateChange
+                    onStateChange = onStateChange,
                 )
                 if (selectedState == GitHubIssueState.OPEN) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("kanban_open_state_hint")
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .testTag("kanban_open_state_hint"),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 Icons.Outlined.Info,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 "Issues fechadas permanecem ocultas de Concluído enquanto Estado estiver em Abertas. Selecione Fechadas ou Todas para exibi-las.",
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -565,17 +564,19 @@ private fun GitHubIssuesKanbanView(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
+        modifier =
+            modifier
+                .fillMaxSize()
+                .imePadding(),
     ) {
         val boardHeight = (maxHeight - 380.dp).coerceAtLeast(320.dp)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -584,7 +585,7 @@ private fun GitHubIssuesKanbanView(
                     fontSize = 12.sp,
                     letterSpacing = 2.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onAppearance) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
@@ -594,25 +595,25 @@ private fun GitHubIssuesKanbanView(
                 "Seu trabalho",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.accessibleHeading()
+                modifier = Modifier.accessibleHeading(),
             )
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = false,
                     onClick = onSwitchToList,
-                    label = { Text("Issues") }
+                    label = { Text("Issues") },
                 )
                 FilterChip(
                     selected = false,
                     onClick = onShowPullRequests,
-                    label = { Text("Pull requests") }
+                    label = { Text("Pull requests") },
                 )
                 FilterChip(
                     selected = true,
                     onClick = {},
                     label = { Text("Quadro") },
-                    modifier = Modifier.testTag("filter_chip_kanban")
+                    modifier = Modifier.testTag("filter_chip_kanban"),
                 )
             }
 
@@ -629,45 +630,48 @@ private fun GitHubIssuesKanbanView(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("kanban_filter_summary")
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("kanban_filter_summary"),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                append("Filtros: ")
-                            }
-                            withStyle(
-                                SpanStyle(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            ) {
-                                append("${selectedScope.label} · ${selectedState.label}")
-                            }
-                        },
+                        text =
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                    append("Filtros: ")
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                ) {
+                                    append("${selectedScope.label} · ${selectedState.label}")
+                                }
+                            },
                         fontSize = 13.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
                         onClick = { showFilterSheet = true },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minTouchTargetHeight()
-                            .testTag("kanban_filters_button")
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("kanban_filters_button"),
                     ) {
                         Icon(
-                            Icons.Outlined.FilterList,
+                            AppIcons.FilterList,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text("Filtros", fontSize = 13.sp)
@@ -682,26 +686,27 @@ private fun GitHubIssuesKanbanView(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("kanban_local_banner")
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("kanban_local_banner"),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Outlined.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         "Organização local: mover os cartões organiza seu trabalho neste aparelho e não altera o estado da issue no GitHub.",
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -709,7 +714,7 @@ private fun GitHubIssuesKanbanView(
             if (loading && issues.isEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text("Carregando issues…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -722,33 +727,36 @@ private fun GitHubIssuesKanbanView(
                     retryAtEpochMillis = retryAt,
                     retryEnabled = !loading,
                     onRetry = onRetry,
-                    modifier = Modifier.testTag("kanban_error_banner")
+                    modifier = Modifier.testTag("kanban_error_banner"),
                 )
             }
 
             if (errorMessage == null || issues.isNotEmpty()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(boardHeight)
-                        .testTag("kanban_board_row")
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(boardHeight)
+                            .testTag("kanban_board_row")
+                            .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     KanbanColumn.entries.forEach { col ->
-                        val columnIssues = issues.filter { issue ->
-                            resolveKanbanColumn(issue, kanbanMapping) == col
-                        }
+                        val columnIssues =
+                            issues.filter { issue ->
+                                resolveKanbanColumn(issue, kanbanMapping) == col
+                            }
                         KanbanColumnCard(
                             column = col,
                             issues = columnIssues,
                             showEmptyState = errorMessage == null && !loading,
                             onOpenIssue = onOpenIssue,
                             onMoveIssue = onMoveIssue,
-                            modifier = Modifier
-                                .width(280.dp)
-                                .fillMaxHeight()
-                                .testTag("kanban_column_${col.name.lowercase(Locale.ROOT)}")
+                            modifier =
+                                Modifier
+                                    .width(280.dp)
+                                    .fillMaxHeight()
+                                    .testTag("kanban_column_${col.name.lowercase(Locale.ROOT)}"),
                         )
                     }
                 }
@@ -758,9 +766,10 @@ private fun GitHubIssuesKanbanView(
                 TextButton(
                     onClick = onLoadMore,
                     enabled = !loading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("kanban_load_more_button")
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag("kanban_load_more_button"),
                 ) {
                     if (loading) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -780,42 +789,44 @@ private fun KanbanColumnCard(
     showEmptyState: Boolean,
     onOpenIssue: (GitHubIssue) -> Unit,
     onMoveIssue: (GitHubIssue) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 AccessibleSectionHeading(
                     text = column.label,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp
+                    tonalElevation = 2.dp,
                 ) {
                     Text(
                         "${issues.size}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -823,30 +834,32 @@ private fun KanbanColumnCard(
             if (issues.isEmpty()) {
                 if (showEmptyState) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "Nenhuma issue",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
                         )
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(issues, key = GitHubIssue::identity) { issue ->
                         KanbanIssueCard(
                             issue = issue,
                             onOpen = { onOpenIssue(issue) },
-                            onMove = { onMoveIssue(issue) }
+                            onMove = { onMoveIssue(issue) },
                         )
                     }
                 }
@@ -859,39 +872,40 @@ private fun KanbanColumnCard(
 private fun KanbanIssueCard(
     issue: GitHubIssue,
     onOpen: () -> Unit,
-    onMove: () -> Unit
+    onMove: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onOpen)
-                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
-                    .testTag("kanban_card_${issue.number}"),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = onOpen)
+                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
+                        .testTag("kanban_card_${issue.number}"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     issue.title,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${issue.repository} · #${issue.number}",
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
                 )
                 Text(
                     "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
                 )
                 if (issue.labels.isNotEmpty()) {
                     Text(
@@ -899,22 +913,24 @@ private fun KanbanIssueCard(
                         color = MaterialTheme.colorScheme.secondary,
                         fontSize = 11.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.End
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.End,
             ) {
                 OutlinedButton(
                     onClick = onMove,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .minTouchTargetHeight()
-                        .testTag("kanban_move_card_${issue.number}")
+                    modifier =
+                        Modifier
+                            .minTouchTargetHeight()
+                            .testTag("kanban_move_card_${issue.number}"),
                 ) {
                     Text("Mover", fontSize = 12.sp)
                 }
@@ -924,21 +940,24 @@ private fun KanbanIssueCard(
 }
 
 @Composable
-private fun GitHubIssueCard(issue: GitHubIssue, onClick: () -> Unit) {
+private fun GitHubIssueCard(
+    issue: GitHubIssue,
+    onClick: () -> Unit,
+) {
     AccessibleClickableCard(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(issue.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
         Text("${issue.repository} · #${issue.number}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
         Text(
             "${if (issue.state == GitHubIssueState.OPEN) "Aberta" else "Fechada"} · ${issue.author?.let { "por @$it" } ?: "autor indisponível"}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            fontSize = 13.sp,
         )
         if (issue.assignees.isNotEmpty()) {
             Text("Responsáveis: ${issue.assignees.joinToString { "@$it" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)

@@ -1,22 +1,22 @@
 package com.playertwo.controlegithub
 
-import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
 
 class GitHubIssuesTest {
     @Test fun repositoryIssuesPathEncodesOwnerAndRepoAndState() {
         assertEquals(
             "/repos/acme/mobile%20app/issues?state=open&per_page=50",
-            githubRepositoryIssuesPath("acme/mobile app", GitHubIssueState.OPEN)
+            githubRepositoryIssuesPath("acme/mobile app", GitHubIssueState.OPEN),
         )
         assertEquals(
             "/repos/acme/Mobile/issues?state=closed&per_page=50",
-            githubRepositoryIssuesPath("acme/Mobile", GitHubIssueState.CLOSED)
+            githubRepositoryIssuesPath("acme/Mobile", GitHubIssueState.CLOSED),
         )
         assertEquals(
             "/repos/acme/Mobile/issues?state=all&per_page=50",
-            githubRepositoryIssuesPath("acme/Mobile", GitHubIssueState.ALL)
+            githubRepositoryIssuesPath("acme/Mobile", GitHubIssueState.ALL),
         )
     }
 
@@ -53,10 +53,10 @@ class GitHubIssuesTest {
                     author = "alice",
                     assignees = listOf("bob"),
                     labels = listOf("bug"),
-                    updatedAt = Instant.parse("2026-10-20T12:00:00Z")
-                )
+                    updatedAt = Instant.parse("2026-10-20T12:00:00Z"),
+                ),
             ),
-            parsed
+            parsed,
         )
     }
 }

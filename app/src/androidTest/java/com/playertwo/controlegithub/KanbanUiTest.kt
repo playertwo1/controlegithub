@@ -21,14 +21,12 @@ class KanbanUiTest {
     private class TestMemoryKanbanStore : KanbanStore {
         val storage = mutableMapOf<String, MutableMap<String, KanbanColumn>>()
 
-        override suspend fun load(accountLogin: String): Map<String, KanbanColumn> {
-            return storage[accountLogin.lowercase()]?.toMap().orEmpty()
-        }
+        override suspend fun load(accountLogin: String): Map<String, KanbanColumn> = storage[accountLogin.lowercase()]?.toMap().orEmpty()
 
         override suspend fun setColumn(
             accountLogin: String,
             issueIdentity: String,
-            column: KanbanColumn
+            column: KanbanColumn,
         ): Map<String, KanbanColumn> {
             val userMap = storage.getOrPut(accountLogin.lowercase()) { mutableMapOf() }
             userMap[issueIdentity.lowercase()] = column
@@ -40,10 +38,11 @@ class KanbanUiTest {
         }
     }
 
-    private fun fixtureSession(login: String = "fixture-user") = GitHubSession(
-        GitHubUser(login, "https://github.com/$login"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession(login: String = "fixture-user") =
+        GitHubSession(
+            GitHubUser(login, "https://github.com/$login"),
+            SessionCredentials("fixture-token"),
+        )
 
     @Test
     fun kanbanViewDisplaysFourColumnsAndLocalBanner() {
@@ -60,7 +59,7 @@ class KanbanUiTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        kanbanStore = store
+                        kanbanStore = store,
                     )
                 }
             }
@@ -75,7 +74,8 @@ class KanbanUiTest {
 
             // Verify local banner is displayed
             compose.onNodeWithTag("kanban_local_banner").assertIsDisplayed()
-            compose.onNodeWithText("Organização local: mover os cartões organiza seu trabalho neste aparelho e não altera o estado da issue no GitHub.")
+            compose
+                .onNodeWithText("Organização local: mover os cartões organiza seu trabalho neste aparelho e não altera o estado da issue no GitHub.")
                 .assertIsDisplayed()
 
             // Verify the 4 column titles with performScrollTo for horizontal scroll
@@ -106,7 +106,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -137,9 +137,10 @@ class KanbanUiTest {
             }
 
             // Verify zero write requests were made to server (mutation guard)
-            val writeRequests = server.requests.drop(initialRequestCount).filter {
-                it.startsWith("POST") || it.startsWith("PATCH") || it.startsWith("PUT") || it.startsWith("DELETE")
-            }
+            val writeRequests =
+                server.requests.drop(initialRequestCount).filter {
+                    it.startsWith("POST") || it.startsWith("PATCH") || it.startsWith("PUT") || it.startsWith("DELETE")
+                }
             assertTrue("Nenhuma chamada de mutação deve ser feita ao mover cartão", writeRequests.isEmpty())
         }
     }
@@ -165,7 +166,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -224,7 +225,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -256,7 +257,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -295,7 +296,7 @@ class KanbanUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         kanbanStore = store,
-                        initialKanban = true
+                        initialKanban = true,
                     )
                 }
             }
@@ -344,52 +345,71 @@ class KanbanUiTest {
     }
 }
 
-private class MockIssuesServer(initialStatus: Int = 200) : AutoCloseable {
+private class MockIssuesServer(
+    initialStatus: Int = 200,
+) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
+
     @Volatile var responseStatus: Int = initialStatus
 
     private val issueOne = """{"number":18,"title":"Fixture issue one","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
     private val issueClosed = """{"number":22,"title":"Fixture closed issue","state":"closed","html_url":"https://github.com/fixture-owner/fixture-repo/issues/22","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
     private val issueCreated = """{"number":23,"title":"Fixture created issue","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/23","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"}}"""
 
-    private val worker = Thread {
-        while (!server.isClosed) runCatching {
-            server.accept().use { socket ->
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                val request = reader.readLine() ?: return@use
-                requests += request
-                while (reader.readLine()?.isNotEmpty() == true) Unit
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val request = reader.readLine() ?: return@use
+                        requests += request
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
 
-                val status = responseStatus
-                val body = if (status == 200) {
-                    when {
-                        request.contains("filter=created") && request.contains("state=all") ->
-                            "[$issueCreated,$issueClosed]"
-                        request.contains("filter=created") ->
-                            "[$issueCreated]"
-                        request.contains("state=all") ->
-                            "[$issueOne,$issueClosed]"
-                        request.contains("state=closed") ->
-                            "[$issueClosed]"
-                        else ->
-                            "[$issueOne]"
+                        val status = responseStatus
+                        val body =
+                            if (status == 200) {
+                                when {
+                                    request.contains("filter=created") && request.contains("state=all") -> {
+                                        "[$issueCreated,$issueClosed]"
+                                    }
+
+                                    request.contains("filter=created") -> {
+                                        "[$issueCreated]"
+                                    }
+
+                                    request.contains("state=all") -> {
+                                        "[$issueOne,$issueClosed]"
+                                    }
+
+                                    request.contains("state=closed") -> {
+                                        "[$issueClosed]"
+                                    }
+
+                                    else -> {
+                                        "[$issueOne]"
+                                    }
+                                }
+                            } else {
+                                "{}"
+                            }
+                        val reason = if (status == 200) "OK" else "Too Many Requests"
+                        val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n${retryHeader}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
                     }
-                } else {
-                    "{}"
-                }
-                val reason = if (status == 200) "OK" else "Too Many Requests"
-                val retryHeader = if (status == 429) "Retry-After: 0\r\n" else ""
-                val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\n${retryHeader}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                    write(bytes)
-                    flush()
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         runCatching { server.close() }

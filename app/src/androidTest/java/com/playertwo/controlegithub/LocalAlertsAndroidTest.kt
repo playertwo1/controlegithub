@@ -17,23 +17,24 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LocalAlertsAndroidTest {
-
     private lateinit var context: Context
     private lateinit var alertPreferences: AlertPreferences
 
     @Before
-    fun setUp() = runBlocking {
-        context = ApplicationProvider.getApplicationContext()
-        alertPreferences = AlertPreferences(context)
-        alertPreferences.clearNotified()
-        LocalNotificationManager.cancelAll(context)
-    }
+    fun setUp() =
+        runBlocking {
+            context = ApplicationProvider.getApplicationContext()
+            alertPreferences = AlertPreferences(context)
+            alertPreferences.clearNotified()
+            LocalNotificationManager.cancelAll(context)
+        }
 
     @After
-    fun tearDown() = runBlocking {
-        alertPreferences.clearNotified()
-        LocalNotificationManager.cancelAll(context)
-    }
+    fun tearDown() =
+        runBlocking {
+            alertPreferences.clearNotified()
+            LocalNotificationManager.cancelAll(context)
+        }
 
     @Test
     fun testEnsureNotificationChannel() {
@@ -50,26 +51,27 @@ class LocalAlertsAndroidTest {
     }
 
     @Test
-    fun testAlertPreferencesPersistence() = runBlocking {
-        alertPreferences.setAlertsEnabled(false)
-        assertEquals(false, alertPreferences.alertsEnabled.first())
+    fun testAlertPreferencesPersistence() =
+        runBlocking {
+            alertPreferences.setAlertsEnabled(false)
+            assertEquals(false, alertPreferences.alertsEnabled.first())
 
-        alertPreferences.setAlertMentionsOnly(true)
-        assertEquals(true, alertPreferences.alertMentionsOnly.first())
+            alertPreferences.setAlertMentionsOnly(true)
+            assertEquals(true, alertPreferences.alertMentionsOnly.first())
 
-        alertPreferences.markNotified(setOf("101", "102"))
-        assertEquals(setOf("101", "102"), alertPreferences.notifiedThreadIds.first())
+            alertPreferences.markNotified(setOf("101", "102"))
+            assertEquals(setOf("101", "102"), alertPreferences.notifiedThreadIds.first())
 
-        alertPreferences.markNotified(setOf("103"))
-        assertEquals(setOf("101", "102", "103"), alertPreferences.notifiedThreadIds.first())
+            alertPreferences.markNotified(setOf("103"))
+            assertEquals(setOf("101", "102", "103"), alertPreferences.notifiedThreadIds.first())
 
-        alertPreferences.clearNotified()
-        assertEquals(emptySet<String>(), alertPreferences.notifiedThreadIds.first())
+            alertPreferences.clearNotified()
+            assertEquals(emptySet<String>(), alertPreferences.notifiedThreadIds.first())
 
-        // Reset
-        alertPreferences.setAlertsEnabled(true)
-        alertPreferences.setAlertMentionsOnly(false)
-    }
+            // Reset
+            alertPreferences.setAlertsEnabled(true)
+            alertPreferences.setAlertMentionsOnly(false)
+        }
 
     @Test
     fun testAreNotificationsEnabledResilience() {
@@ -80,17 +82,18 @@ class LocalAlertsAndroidTest {
 
     @Test
     fun testNotifyNewEventsAndCancelAll() {
-        val notificationItem = GitHubNotification(
-            id = "alert-test-1",
-            unread = true,
-            reason = "mention",
-            title = "Test Mention Issue",
-            subjectType = "Issue",
-            repositoryId = 42L,
-            repositoryFullName = "test-owner/test-repo",
-            updatedAt = null,
-            subjectApiUrl = null
-        )
+        val notificationItem =
+            GitHubNotification(
+                id = "alert-test-1",
+                unread = true,
+                reason = "mention",
+                title = "Test Mention Issue",
+                subjectType = "Issue",
+                repositoryId = 42L,
+                repositoryFullName = "test-owner/test-repo",
+                updatedAt = null,
+                subjectApiUrl = null,
+            )
 
         // Must execute cleanly without crashing
         LocalNotificationManager.notifyNewEvents(context, listOf(notificationItem))

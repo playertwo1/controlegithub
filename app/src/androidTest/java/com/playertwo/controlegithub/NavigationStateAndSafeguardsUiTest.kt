@@ -1,10 +1,9 @@
 package com.playertwo.controlegithub
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -15,10 +14,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -26,19 +30,16 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class NavigationStateAndSafeguardsUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession(login: String = "fixture-user") = GitHubSession(
-        GitHubUser(login, "https://github.com/$login"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession(login: String = "fixture-user") =
+        GitHubSession(
+            GitHubUser(login, "https://github.com/$login"),
+            SessionCredentials("fixture-token"),
+        )
 
     @Test
     fun cancelCloseIssueDialogDoesNotSendPatch() {
@@ -50,20 +51,21 @@ class NavigationStateAndSafeguardsUiTest {
                         modifier = Modifier,
                         client = client,
                         session = fixtureSession(),
-                        issue = GitHubIssue(
-                            number = 42,
-                            title = "Issue de teste",
-                            state = GitHubIssueState.OPEN,
-                            repository = "owner/repo",
-                            author = "fixture-user",
-                            assignees = emptyList(),
-                            labels = emptyList(),
-                            updatedAt = null
-                        ),
+                        issue =
+                            GitHubIssue(
+                                number = 42,
+                                title = "Issue de teste",
+                                state = GitHubIssueState.OPEN,
+                                repository = "owner/repo",
+                                author = "fixture-user",
+                                assignees = emptyList(),
+                                labels = emptyList(),
+                                updatedAt = null,
+                            ),
                         onBack = {},
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -84,16 +86,17 @@ class NavigationStateAndSafeguardsUiTest {
     fun clearRecentHistoryOnHomeRequiresConfirmation() {
         SimpleMockServer().use { server ->
             val client = server.client()
-            val recentStore = InMemoryRecentRepositoriesStore(
-                mutableListOf(
-                    RecentRepositoryEntry(
-                        id = 1L,
-                        owner = "owner",
-                        name = "repo",
-                        fullName = "owner/repo"
-                    )
+            val recentStore =
+                InMemoryRecentRepositoriesStore(
+                    mutableListOf(
+                        RecentRepositoryEntry(
+                            id = 1L,
+                            owner = "owner",
+                            name = "repo",
+                            fullName = "owner/repo",
+                        ),
+                    ),
                 )
-            )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     CompositionLocalProvider(LocalRecentRepositoriesStore provides recentStore) {
@@ -105,7 +108,7 @@ class NavigationStateAndSafeguardsUiTest {
                             onOpenRepositories = {},
                             onSessionExpired = {},
                             onLogout = {},
-                            onAppearance = {}
+                            onAppearance = {},
                         )
                     }
                 }
@@ -147,7 +150,7 @@ class NavigationStateAndSafeguardsUiTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         onShowIssues = {},
-                        onShowKanban = { kanbanTapped = true }
+                        onShowKanban = { kanbanTapped = true },
                     )
                 }
             }
@@ -178,7 +181,7 @@ class NavigationStateAndSafeguardsUiTest {
                         name = "repo",
                         defaultBranch = "main",
                         onBack = {},
-                        onSessionExpired = {}
+                        onSessionExpired = {},
                     )
                 }
             }
@@ -210,10 +213,16 @@ class NavigationStateAndSafeguardsUiTest {
             openFixtureRepository()
 
             // Como na Activity recriada: primeiro sem sessão, depois ela volta do armazenamento.
-            compose.runOnIdle { session.value = null; restoring.value = true }
+            compose.runOnIdle {
+                session.value = null
+                restoring.value = true
+            }
             restorationTester.emulateSavedInstanceStateRestore()
             compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
-            compose.runOnIdle { session.value = fixtureSession(); restoring.value = false }
+            compose.runOnIdle {
+                session.value = fixtureSession()
+                restoring.value = false
+            }
 
             compose.onNodeWithContentDescription("Voltar aos repositórios").assertIsDisplayed()
         }
@@ -251,7 +260,7 @@ class NavigationStateAndSafeguardsUiTest {
                         onBack = {},
                         onCreateIssue = {},
                         onSessionExpired = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -288,7 +297,7 @@ class NavigationStateAndSafeguardsUiTest {
                         onBack = {},
                         onCreateIssue = {},
                         onSessionExpired = {},
-                        onAppearance = {}
+                        onAppearance = {},
                     )
                 }
             }
@@ -327,7 +336,7 @@ class NavigationStateAndSafeguardsUiTest {
                         accessToken = "fixture-token",
                         repository = fixtureRepository(),
                         onBack = {},
-                        onSessionExpired = {}
+                        onSessionExpired = {},
                     )
                 }
             }
@@ -360,20 +369,21 @@ class NavigationStateAndSafeguardsUiTest {
                         modifier = Modifier,
                         client = client,
                         session = fixtureSession(),
-                        issue = GitHubIssue(
-                            number = 42,
-                            title = "Issue de teste",
-                            state = GitHubIssueState.OPEN,
-                            repository = "owner/repo",
-                            author = "fixture-user",
-                            assignees = emptyList(),
-                            labels = emptyList(),
-                            updatedAt = null
-                        ),
+                        issue =
+                            GitHubIssue(
+                                number = 42,
+                                title = "Issue de teste",
+                                state = GitHubIssueState.OPEN,
+                                repository = "owner/repo",
+                                author = "fixture-user",
+                                assignees = emptyList(),
+                                labels = emptyList(),
+                                updatedAt = null,
+                            ),
                         onBack = { backCalls++ },
                         onSessionExpired = {},
                         onAppearance = {},
-                        isOffline = false
+                        isOffline = false,
                     )
                 }
             }
@@ -398,17 +408,18 @@ class NavigationStateAndSafeguardsUiTest {
         }
     }
 
-    private fun fixtureRepository() = GitHubRepository(
-        id = 1L,
-        name = "repo",
-        fullName = "owner/repo",
-        owner = "owner",
-        isPrivate = false,
-        description = null,
-        language = "Kotlin",
-        stars = 0,
-        pushedAt = null
-    )
+    private fun fixtureRepository() =
+        GitHubRepository(
+            id = 1L,
+            name = "repo",
+            fullName = "owner/repo",
+            owner = "owner",
+            isPrivate = false,
+            description = null,
+            language = "Kotlin",
+            stars = 0,
+            pushedAt = null,
+        )
 
     private fun openFixtureRepository() {
         compose.waitUntil(30_000) {
@@ -419,7 +430,11 @@ class NavigationStateAndSafeguardsUiTest {
     }
 
     @Composable
-    private fun RepositoriesUnderTest(server: SimpleMockServer, session: GitHubSession?, restoring: Boolean) {
+    private fun RepositoriesUnderTest(
+        server: SimpleMockServer,
+        session: GitHubSession?,
+        restoring: Boolean,
+    ) {
         ControleTheme(AppThemeMode.LIGHT) {
             GitHubRepositoriesScreen(
                 modifier = Modifier,
@@ -431,21 +446,27 @@ class NavigationStateAndSafeguardsUiTest {
                 onConnected = { true },
                 onSessionExpired = {},
                 onLogout = {},
-                onAppearance = {}
+                onAppearance = {},
             )
         }
     }
 
     private class InMemoryRecentRepositoriesStore(
-        private val entries: MutableList<RecentRepositoryEntry>
+        private val entries: MutableList<RecentRepositoryEntry>,
     ) : RecentRepositoriesStore {
         var clearCount: Int = 0
+
         override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> = entries.toList()
-        override suspend fun recordVisit(accountLogin: String, entry: RecentRepositoryEntry): List<RecentRepositoryEntry> {
+
+        override suspend fun recordVisit(
+            accountLogin: String,
+            entry: RecentRepositoryEntry,
+        ): List<RecentRepositoryEntry> {
             entries.removeAll { it.fullName.equals(entry.fullName, ignoreCase = true) }
             entries.add(0, entry)
             return entries.toList()
         }
+
         override suspend fun clear(accountLogin: String) {
             clearCount++
             entries.clear()
@@ -456,59 +477,109 @@ class NavigationStateAndSafeguardsUiTest {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<String>()
 
-        private val worker = Thread {
-            while (!server.isClosed) runCatching {
-                server.accept().use { socket ->
-                    val input = socket.getInputStream()
-                    val firstLine = readLine(input)
-                    if (firstLine.isEmpty()) return@use
-                    while (readLine(input).isNotEmpty()) {}
-                    requests += firstLine
-                    val body = when {
-                        firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> "[]"
-                        firstLine.startsWith("GET /repos/owner/repo/issues/42") ->
-                            """{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
-                        firstLine.startsWith("GET /repos/owner/repo/issues/7/comments") -> "[]"
-                        firstLine.startsWith("GET /repos/owner/repo/issues") ->
-                            """[{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","user":{"login":"fixture-user"},"assignees":[],"labels":[]}]"""
-                        firstLine.startsWith("GET /repos/owner/repo/pulls/7/reviews") -> "[]"
-                        firstLine.startsWith("GET /repos/owner/repo/pulls/7/files") -> "[]"
-                        firstLine.startsWith("GET /repos/owner/repo/pulls/7") ->
-                            """{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","merged_at":null,"body":"Descricao PR","user":{"login":"fixture-user"},"labels":[],"head":{"ref":"feat","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}}"""
-                        firstLine.startsWith("GET /repos/owner/repo/pulls") ->
-                            """[{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","user":{"login":"fixture-user"},"labels":[]}]"""
-                        firstLine.startsWith("GET /repos/owner/repo/commits/") ->
-                            """{"total_count":0,"check_runs":[],"state":"pending","statuses":[]}"""
-                        firstLine.startsWith("GET /repos/owner/repo/releases") ->
-                            """[{"id":901,"tag_name":"v1.0.0","name":"Release 1.0.0","body":"Notas da release","draft":false,"prerelease":false,"published_at":"2026-10-01T10:00:00Z","author":{"login":"fixture-user"},"assets":[]}]"""
-                        firstLine.startsWith("GET /user/repos") ->
-                            """[{"id":1,"name":"repo","full_name":"owner/repo","owner":{"login":"owner"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0}]"""
-                        firstLine.startsWith("GET /user") ->
-                            """{"login":"fixture-user","name":"Fixture","html_url":"https://github.com/fixture-user","public_repos":1,"owned_private_repos":0,"followers":0}"""
-                        firstLine.startsWith("GET /search/issues") ->
-                            """{"total_count":0,"incomplete_results":false,"items":[]}"""
-                        firstLine.startsWith("GET /repos/owner/repo/branches") -> """[{"name":"main"}]"""
-                        firstLine.startsWith("GET /repos/owner/repo/tags") -> "[]"
-                        firstLine.startsWith("GET /repos/owner/repo/contents/src") ->
-                            """[{"name":"Main.kt","path":"src/Main.kt","type":"file","size":10}]"""
-                        firstLine.startsWith("GET /repos/owner/repo/contents") ->
-                            """[{"name":"src","path":"src","type":"dir","size":0}]"""
-                        else -> "[]"
-                    }
-                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                    val response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-                    socket.getOutputStream().write(response.toByteArray(StandardCharsets.US_ASCII))
-                    socket.getOutputStream().write(bytes)
-                    socket.getOutputStream().flush()
-                }
-            }
-        }.apply { isDaemon = true; start() }
+        private val worker =
+            Thread {
+                while (!server.isClosed) {
+                    runCatching {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream()
+                            val firstLine = readLine(input)
+                            if (firstLine.isEmpty()) return@use
+                            while (readLine(input).isNotEmpty()) {}
+                            requests += firstLine
+                            val body =
+                                when {
+                                    firstLine.startsWith("GET /repos/owner/repo/issues/42/comments") -> {
+                                        "[]"
+                                    }
 
-        fun client() = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
-            connectTimeoutMillis = 5_000,
-            readTimeoutMillis = 5_000
-        )
+                                    firstLine.startsWith("GET /repos/owner/repo/issues/42") -> {
+                                        """{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","body":"Descricao","user":{"login":"fixture-user"},"assignees":[],"labels":[]}"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/issues/7/comments") -> {
+                                        "[]"
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/issues") -> {
+                                        """[{"number":42,"title":"Issue de teste","state":"open","html_url":"https://github.com/owner/repo/issues/42","user":{"login":"fixture-user"},"assignees":[],"labels":[]}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/pulls/7/reviews") -> {
+                                        "[]"
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/pulls/7/files") -> {
+                                        "[]"
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/pulls/7") -> {
+                                        """{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","merged_at":null,"body":"Descricao PR","user":{"login":"fixture-user"},"labels":[],"head":{"ref":"feat","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}}"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/pulls") -> {
+                                        """[{"number":7,"title":"PR de teste","state":"open","html_url":"https://github.com/owner/repo/pull/7","user":{"login":"fixture-user"},"labels":[]}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/commits/") -> {
+                                        """{"total_count":0,"check_runs":[],"state":"pending","statuses":[]}"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/releases") -> {
+                                        """[{"id":901,"tag_name":"v1.0.0","name":"Release 1.0.0","body":"Notas da release","draft":false,"prerelease":false,"published_at":"2026-10-01T10:00:00Z","author":{"login":"fixture-user"},"assets":[]}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /user/repos") -> {
+                                        """[{"id":1,"name":"repo","full_name":"owner/repo","owner":{"login":"owner"},"private":false,"description":null,"language":"Kotlin","stargazers_count":0}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /user") -> {
+                                        """{"login":"fixture-user","name":"Fixture","html_url":"https://github.com/fixture-user","public_repos":1,"owned_private_repos":0,"followers":0}"""
+                                    }
+
+                                    firstLine.startsWith("GET /search/issues") -> {
+                                        """{"total_count":0,"incomplete_results":false,"items":[]}"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/branches") -> {
+                                        """[{"name":"main"}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/tags") -> {
+                                        "[]"
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/contents/src") -> {
+                                        """[{"name":"Main.kt","path":"src/Main.kt","type":"file","size":10}]"""
+                                    }
+
+                                    firstLine.startsWith("GET /repos/owner/repo/contents") -> {
+                                        """[{"name":"src","path":"src","type":"dir","size":0}]"""
+                                    }
+
+                                    else -> {
+                                        "[]"
+                                    }
+                                }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            val response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                            socket.getOutputStream().write(response.toByteArray(StandardCharsets.US_ASCII))
+                            socket.getOutputStream().write(bytes)
+                            socket.getOutputStream().flush()
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+
+        fun client() =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
+                connectTimeoutMillis = 5_000,
+                readTimeoutMillis = 5_000,
+            )
 
         override fun close() {
             runCatching { server.close() }

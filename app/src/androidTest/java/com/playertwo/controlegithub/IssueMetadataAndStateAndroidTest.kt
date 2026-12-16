@@ -5,21 +5,22 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class IssueMetadataAndStateAndroidTest {
-
-    private fun fixtureExpectedIssue(state: GitHubIssueState = GitHubIssueState.OPEN) = GitHubIssue(
-        number = 42,
-        title = "Titulo Antigo",
-        state = state,
-        repository = "acme/app",
-        author = "author",
-        assignees = emptyList(),
-        labels = emptyList(),
-        updatedAt = null
-    )
+    private fun fixtureExpectedIssue(state: GitHubIssueState = GitHubIssueState.OPEN) =
+        GitHubIssue(
+            number = 42,
+            title = "Titulo Antigo",
+            state = state,
+            repository = "acme/app",
+            author = "author",
+            assignees = emptyList(),
+            labels = emptyList(),
+            updatedAt = null,
+        )
 
     @Test
     fun parseGitHubIssueDetailMapsAssigneesAndLabelsCorrectly() {
-        val json = """
+        val json =
+            """
             {
                 "number": 42,
                 "title": "Issue com metadados",
@@ -31,7 +32,7 @@ class IssueMetadataAndStateAndroidTest {
                 "body": "Descricao completa",
                 "updated_at": "2026-10-17T20:00:00Z"
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val detail = parseGitHubIssueDetail(json, fixtureExpectedIssue())
         assertEquals(42, detail.issue.number)
@@ -46,7 +47,8 @@ class IssueMetadataAndStateAndroidTest {
 
     @Test
     fun parseGitHubIssueDetailHandlesEmptyAssigneesAndLabels() {
-        val json = """
+        val json =
+            """
             {
                 "number": 42,
                 "title": "Issue simples",
@@ -57,7 +59,7 @@ class IssueMetadataAndStateAndroidTest {
                 "labels": [],
                 "body": null
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val detail = parseGitHubIssueDetail(json, fixtureExpectedIssue())
         assertEquals(emptyList<String>(), detail.issue.assignees)

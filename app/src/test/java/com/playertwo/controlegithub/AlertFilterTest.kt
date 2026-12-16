@@ -6,13 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlertFilterTest {
-
     private fun fixtureNotification(
         id: String,
         unread: Boolean = true,
         reason: String = "subscribed",
         title: String = "Test Issue",
-        repo: String = "octocat/Hello-World"
+        repo: String = "octocat/Hello-World",
     ) = GitHubNotification(
         id = id,
         unread = unread,
@@ -22,7 +21,7 @@ class AlertFilterTest {
         repositoryId = 1L,
         repositoryFullName = repo,
         updatedAt = null,
-        subjectApiUrl = null
+        subjectApiUrl = null,
     )
 
     @Test
@@ -41,10 +40,11 @@ class AlertFilterTest {
 
     @Test
     fun filterAlertCandidates_filtersReadNotifications() {
-        val notifications = listOf(
-            fixtureNotification(id = "1", unread = false),
-            fixtureNotification(id = "2", unread = true)
-        )
+        val notifications =
+            listOf(
+                fixtureNotification(id = "1", unread = false),
+                fixtureNotification(id = "2", unread = true),
+            )
         val candidates = filterAlertCandidates(notifications, notifiedIds = emptySet(), mentionsOnly = false)
         assertEquals(1, candidates.size)
         assertEquals("2", candidates.first().id)
@@ -52,11 +52,12 @@ class AlertFilterTest {
 
     @Test
     fun filterAlertCandidates_deduplicatesAlreadyNotifiedIds() {
-        val notifications = listOf(
-            fixtureNotification(id = "1", unread = true),
-            fixtureNotification(id = "2", unread = true),
-            fixtureNotification(id = "3", unread = true)
-        )
+        val notifications =
+            listOf(
+                fixtureNotification(id = "1", unread = true),
+                fixtureNotification(id = "2", unread = true),
+                fixtureNotification(id = "3", unread = true),
+            )
         val candidates = filterAlertCandidates(notifications, notifiedIds = setOf("1", "3"), mentionsOnly = false)
         assertEquals(1, candidates.size)
         assertEquals("2", candidates.first().id)
@@ -64,12 +65,13 @@ class AlertFilterTest {
 
     @Test
     fun filterAlertCandidates_appliesMentionsOnlyFilter() {
-        val notifications = listOf(
-            fixtureNotification(id = "1", unread = true, reason = "subscribed"),
-            fixtureNotification(id = "2", unread = true, reason = "mention"),
-            fixtureNotification(id = "3", unread = true, reason = "comment"),
-            fixtureNotification(id = "4", unread = true, reason = "review_requested")
-        )
+        val notifications =
+            listOf(
+                fixtureNotification(id = "1", unread = true, reason = "subscribed"),
+                fixtureNotification(id = "2", unread = true, reason = "mention"),
+                fixtureNotification(id = "3", unread = true, reason = "comment"),
+                fixtureNotification(id = "4", unread = true, reason = "review_requested"),
+            )
         val allCandidates = filterAlertCandidates(notifications, notifiedIds = emptySet(), mentionsOnly = false)
         assertEquals(4, allCandidates.size)
 

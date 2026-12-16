@@ -19,11 +19,11 @@ class GitHubGlobalSearchTest {
     fun globalRepositorySearchPathEncodesQueryAndValidatesArguments() {
         assertEquals(
             "/search/repositories?q=jetpack+compose+language%3Akotlin&sort=stars&order=desc&per_page=30&page=1",
-            githubGlobalRepositorySearchPath("  jetpack compose language:kotlin  ")
+            githubGlobalRepositorySearchPath("  jetpack compose language:kotlin  "),
         )
         assertEquals(
             "/search/repositories?q=torvalds%2Flinux&sort=stars&order=desc&per_page=50&page=2",
-            githubGlobalRepositorySearchPath("torvalds/linux", page = 2, perPage = 50)
+            githubGlobalRepositorySearchPath("torvalds/linux", page = 2, perPage = 50),
         )
 
         assertIllegalArgument { githubGlobalRepositorySearchPath("   ") }
@@ -38,22 +38,23 @@ class GitHubGlobalSearchTest {
 
         assertEquals(
             "language:kotlin pushed:>=2026-11-04",
-            githubTrendingRepositoryQuery("language:kotlin", GitHubTrendingPeriod.DAY, today)
+            githubTrendingRepositoryQuery("language:kotlin", GitHubTrendingPeriod.DAY, today),
         )
         assertEquals(
             "pushed:>=2026-10-28",
-            githubTrendingRepositoryQuery("", GitHubTrendingPeriod.WEEK, today)
+            githubTrendingRepositoryQuery("", GitHubTrendingPeriod.WEEK, today),
         )
         assertEquals(
             "pushed:>=2026-10-04",
-            githubTrendingRepositoryQuery("", GitHubTrendingPeriod.MONTH, today)
+            githubTrendingRepositoryQuery("", GitHubTrendingPeriod.MONTH, today),
         )
         assertTrue(githubGlobalRepositorySearchPath("pushed:>=2026-11-04").contains("sort=stars&order=desc"))
     }
 
     @Test
     fun parseGitHubRepositorySearchParsesItemsAndHandlesEmptyResults() {
-        val json = """
+        val json =
+            """
             {
               "total_count": 2,
               "incomplete_results": false,
@@ -84,7 +85,7 @@ class GitHubGlobalSearchTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val repositories = parseGitHubRepositorySearch(json)
         assertEquals(2, repositories.size)
@@ -100,9 +101,9 @@ class GitHubGlobalSearchTest {
                 stars = 180000,
                 pushedAt = Instant.parse("2026-04-10T12:00:00Z"),
                 archived = false,
-                openIssues = 350
+                openIssues = 350,
             ),
-            repositories[0]
+            repositories[0],
         )
         assertEquals("android/compose-samples", repositories[1].fullName)
         assertTrue(repositories[1].archived)
@@ -121,7 +122,8 @@ class GitHubGlobalSearchTest {
     fun globalSearchPagerPaginatesAndHandlesRateLimitAndUnauthorized() {
         val page1Path = "/search/repositories?q=compose&sort=stars&order=desc&per_page=2&page=1"
         val page2Path = "/search/repositories?q=compose&sort=stars&order=desc&per_page=2&page=2"
-        val page1Body = """
+        val page1Body =
+            """
             {
               "total_count": 2,
               "items": [
@@ -137,8 +139,9 @@ class GitHubGlobalSearchTest {
                 }
               ]
             }
-        """.trimIndent()
-        val page2Body = """
+            """.trimIndent()
+        val page2Body =
+            """
             {
               "total_count": 2,
               "items": [
@@ -154,31 +157,35 @@ class GitHubGlobalSearchTest {
                 }
               ]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         Fixture(
             mapOf(
-                page1Path to listOf(
-                    Reply(200, page1Body, link = "<http://127.0.0.1:PORT$page2Path>; rel=\"next\"")
-                ),
-                page2Path to listOf(
-                    Reply(429, "", retryAfter = "15"),
-                    Reply(200, page2Body)
-                ),
-                "/search/repositories?q=expired&sort=stars&order=desc&per_page=30&page=1" to listOf(
-                    Reply(401, "")
-                )
-            )
+                page1Path to
+                    listOf(
+                        Reply(200, page1Body, link = "<http://127.0.0.1:PORT$page2Path>; rel=\"next\""),
+                    ),
+                page2Path to
+                    listOf(
+                        Reply(429, "", retryAfter = "15"),
+                        Reply(200, page2Body),
+                    ),
+                "/search/repositories?q=expired&sort=stars&order=desc&per_page=30&page=1" to
+                    listOf(
+                        Reply(401, ""),
+                    ),
+            ),
         ).use { fixture ->
             fixture.replacePortInLinks()
             var now = 1_790_000_000_000L
             val client = fixture.client { now }
-            val pager = GitHubGlobalRepositorySearchPager(
-                client = client,
-                accessToken = TOKEN,
-                query = "compose",
-                perPage = 2
-            )
+            val pager =
+                GitHubGlobalRepositorySearchPager(
+                    client = client,
+                    accessToken = TOKEN,
+                    query = "compose",
+                    perPage = 2,
+                )
 
             val first = pager.loadNext() as GitHubPageResult.Loaded
             assertTrue(first.hasNext)
@@ -193,16 +200,17 @@ class GitHubGlobalSearchTest {
             assertFalse(second.hasNext)
             assertEquals(
                 listOf("google/compose-one", "jetbrains/compose-two"),
-                second.items.map(GitHubRepository::fullName)
+                second.items.map(GitHubRepository::fullName),
             )
             assertEquals(listOf(page1Path, page2Path, page2Path), fixture.requests)
             assertTrue(fixture.authorization.all { it == "Bearer $TOKEN" })
 
-            val unauthorizedPager = GitHubGlobalRepositorySearchPager(
-                client = client,
-                accessToken = TOKEN,
-                query = "expired"
-            )
+            val unauthorizedPager =
+                GitHubGlobalRepositorySearchPager(
+                    client = client,
+                    accessToken = TOKEN,
+                    query = "expired",
+                )
             val unauthorized = unauthorizedPager.loadNext() as GitHubPageResult.Failed
             assertEquals(GitHubHttpError.UNAUTHORIZED, unauthorized.error)
         }
@@ -220,14 +228,17 @@ class GitHubGlobalSearchTest {
         val status: Int,
         val body: String,
         val link: String? = null,
-        val retryAfter: String? = null
+        val retryAfter: String? = null,
     )
 
-    private class Fixture(routes: Map<String, List<Reply>>) : AutoCloseable {
+    private class Fixture(
+        routes: Map<String, List<Reply>>,
+    ) : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        private val replies = ConcurrentHashMap<String, ConcurrentLinkedQueue<Reply>>().apply {
-            routes.forEach { (path, responses) -> put(path, ConcurrentLinkedQueue(responses)) }
-        }
+        private val replies =
+            ConcurrentHashMap<String, ConcurrentLinkedQueue<Reply>>().apply {
+                routes.forEach { (path, responses) -> put(path, ConcurrentLinkedQueue(responses)) }
+            }
         val requests = CopyOnWriteArrayList<String>()
         val authorization = CopyOnWriteArrayList<String?>()
 
@@ -246,19 +257,21 @@ class GitHubGlobalSearchTest {
             server.start()
         }
 
-        fun client(nowMillis: () -> Long = System::currentTimeMillis) = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
-            connectTimeoutMillis = 1_000,
-            readTimeoutMillis = 1_000,
-            nowMillis = nowMillis
-        )
+        fun client(nowMillis: () -> Long = System::currentTimeMillis) =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.address.port}/"),
+                connectTimeoutMillis = 1_000,
+                readTimeoutMillis = 1_000,
+                nowMillis = nowMillis,
+            )
 
         fun replacePortInLinks() {
             val port = server.address.port
             replies.values.forEach { queue ->
-                val updated = queue.map { reply ->
-                    reply.copy(link = reply.link?.replace("PORT", port.toString()))
-                }
+                val updated =
+                    queue.map { reply ->
+                        reply.copy(link = reply.link?.replace("PORT", port.toString()))
+                    }
                 queue.clear()
                 queue.addAll(updated)
             }

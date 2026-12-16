@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +29,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun hasUnsavedCreateIssueDraft(
+    title: String,
+    body: String,
+): Boolean = title.isNotEmpty() || body.isNotEmpty()
+
 @Composable
 internal fun GitHubCreateIssueScreen(
     modifier: Modifier = Modifier,
@@ -57,58 +64,107 @@ internal fun GitHubCreateIssueScreen(
     onIssueCreated: (GitHubIssue) -> Unit,
     onCancel: () -> Unit,
     onSessionExpired: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var titleError by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable(repositoryFullName) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val drafts = LocalMarkdownDraftStore.current
     val draftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new") }
-    val mentions = rememberMentionLogins(
-        client = client,
-        accessToken = accessToken,
-        accountLogin = accountLogin.orEmpty(),
-        repository = repositoryFullName,
-        participants = emptyList(),
-        enabled = !isOffline && !accountLogin.isNullOrBlank(),
-        onUnauthorized = onSessionExpired
-    )
+    val titleDraftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new-title") }
+    var titleRestored by rememberSaveable(titleDraftKey) { mutableStateOf(drafts == null || titleDraftKey == null) }
+    var titleUserEdited by rememberSaveable(titleDraftKey) { mutableStateOf(false) }
+    var draftRestoredNotice by rememberSaveable(draftKey, titleDraftKey) { mutableStateOf(false) }
+    val mentions =
+        rememberMentionLogins(
+            client = client,
+            accessToken = accessToken,
+            accountLogin = accountLogin.orEmpty(),
+            repository = repositoryFullName,
+            participants = emptyList(),
+            enabled = !isOffline && !accountLogin.isNullOrBlank(),
+            onUnauthorized = onSessionExpired,
+        )
 
-    BackHandler(enabled = isActive) {
-        if (!submitting) onCancel()
+    DisposableEffect(drafts, titleDraftKey) {
+        onDispose {
+            flushMarkdownDraft(scope, drafts, titleDraftKey)
+        }
     }
 
+    LaunchedEffect(titleDraftKey) {
+        if (titleRestored || titleUserEdited) {
+            titleRestored = true
+            return@LaunchedEffect
+        }
+        if (drafts != null && titleDraftKey != null) {
+            val savedTitle = drafts.load(titleDraftKey)
+            if (!titleUserEdited && !savedTitle.isNullOrEmpty() && title.isEmpty()) {
+                title = savedTitle
+                draftRestoredNotice = true
+            }
+        }
+        titleRestored = true
+    }
+
+    suspend fun clearAllDrafts() {
+        deleteMarkdownDraft(drafts, titleDraftKey)
+        deleteMarkdownDraft(drafts, draftKey)
+    }
+
+    fun confirmDiscardAndExit() {
+        showDiscardDialog = false
+        scope.launch {
+            clearAllDrafts()
+            onCancel()
+        }
+    }
+
+    fun requestCancel() {
+        if (submitting) return
+        if (hasUnsavedCreateIssueDraft(title, body)) {
+            showDiscardDialog = true
+        } else {
+            confirmDiscardAndExit()
+        }
+    }
+
+    BackHandler(enabled = isActive && !submitting, onBack = ::requestCancel)
+
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
+        modifier =
+            modifier
+                .fillMaxSize()
+                .imePadding(),
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onCancel, enabled = !submitting) {
+                    IconButton(onClick = ::requestCancel, enabled = !submitting) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Cancelar criação de issue"
+                            contentDescription = "Cancelar criação de issue",
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Outlined.Book,
+                        imageVector = AppIcons.Book,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -117,7 +173,7 @@ internal fun GitHubCreateIssueScreen(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -125,38 +181,69 @@ internal fun GitHubCreateIssueScreen(
         }
 
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
                 text = "Nova issue",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.accessibleHeading()
+                modifier = Modifier.accessibleHeading(),
             )
 
             if (isOffline) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "Modo offline: Conexão necessária para abrir issues. A submissão foi desabilitada.",
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
+            }
+
+            if (draftRestoredNotice) {
+                AccessibleStatusBanner(
+                    text = "Rascunho restaurado",
+                    modifier = Modifier.testTag("create_issue_draft_restored_banner"),
+                    actions = {
+                        TextButton(
+                            onClick = {
+                                titleUserEdited = true
+                                draftRestoredNotice = false
+                                title = ""
+                                body = ""
+                                titleError = null
+                                scope.launch { clearAllDrafts() }
+                            },
+                            enabled = !submitting,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier =
+                                Modifier
+                                    .minTouchTargetHeight()
+                                    .testTag("create_issue_draft_restored_discard_button"),
+                        ) {
+                            Text("Descartar")
+                        }
+                    },
+                )
             }
 
             OutlinedTextField(
                 value = title,
                 onValueChange = {
+                    titleUserEdited = true
+                    draftRestoredNotice = false
                     title = it
+                    persistMarkdownDraft(scope, drafts, titleDraftKey, it)
                     if (titleError != null && it.isNotBlank()) {
                         titleError = null
                     }
@@ -164,14 +251,16 @@ internal fun GitHubCreateIssueScreen(
                 label = { Text("Título *") },
                 placeholder = { Text("Resumo objetivo do problema ou tarefa") },
                 isError = titleError != null,
-                supportingText = titleError?.let { error ->
-                    { Text(text = error, color = MaterialTheme.colorScheme.error) }
-                },
+                supportingText =
+                    titleError?.let { error ->
+                        { Text(text = error, color = MaterialTheme.colorScheme.error) }
+                    },
                 singleLine = true,
                 enabled = !submitting && !isOffline,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("create_issue_title_input")
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("create_issue_title_input"),
             )
 
             MarkdownEditor(
@@ -184,34 +273,37 @@ internal fun GitHubCreateIssueScreen(
                 enabled = !submitting && !isOffline,
                 draftKey = draftKey,
                 mentionLogins = mentions.logins,
-                mentionsLoading = mentions.loading
+                mentionsLoading = mentions.loading,
+                showRestoredNotice = false,
+                onDraftRestored = { draftRestoredNotice = true },
             )
 
             if (errorMessage != null) {
                 AccessibleStatusBanner(
                     text = errorMessage.orEmpty(),
-                    isError = true
+                    isError = true,
                 )
             }
         }
 
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        onClick = onCancel,
+                        onClick = ::requestCancel,
                         enabled = !submitting,
-                        modifier = Modifier.testTag("create_issue_cancel_button")
+                        modifier = Modifier.testTag("create_issue_cancel_button"),
                     ) {
                         Text("Cancelar")
                     }
@@ -232,31 +324,35 @@ internal fun GitHubCreateIssueScreen(
                             submitting = true
 
                             scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    createGitHubIssue(
-                                        client = client,
-                                        accessToken = accessToken,
-                                        repository = repositoryFullName,
-                                        title = trimmedTitle,
-                                        body = body.takeIf(String::isNotBlank),
-                                        isOffline = isOffline
-                                    )
-                                }
+                                val result =
+                                    withContext(Dispatchers.IO) {
+                                        createGitHubIssue(
+                                            client = client,
+                                            accessToken = accessToken,
+                                            repository = repositoryFullName,
+                                            title = trimmedTitle,
+                                            body = body.takeIf(String::isNotBlank),
+                                            isOffline = isOffline,
+                                        )
+                                    }
 
                                 when (result) {
                                     is CreateIssueResult.Success -> {
-                                        deleteMarkdownDraft(drafts, draftKey)
+                                        clearAllDrafts()
                                         submitting = false
                                         onIssueCreated(result.issue)
                                     }
+
                                     CreateIssueResult.EmptyTitle -> {
                                         titleError = "O título da issue não pode ficar em branco."
                                         submitting = false
                                     }
+
                                     CreateIssueResult.Offline -> {
                                         errorMessage = "Não é possível criar issues no modo offline."
                                         submitting = false
                                     }
+
                                     is CreateIssueResult.Failure -> {
                                         submitting = false
                                         if (result.error == GitHubHttpError.UNAUTHORIZED) {
@@ -273,15 +369,16 @@ internal fun GitHubCreateIssueScreen(
                             }
                         },
                         enabled = !submitting && !isOffline,
-                        modifier = Modifier.testTag("create_issue_submit_button")
+                        modifier = Modifier.testTag("create_issue_submit_button"),
                     ) {
                         if (submitting) {
                             CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .testTag("create_issue_progress"),
+                                modifier =
+                                    Modifier
+                                        .size(18.dp)
+                                        .testTag("create_issue_progress"),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = MaterialTheme.colorScheme.onPrimary,
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text("Criando...")
@@ -292,5 +389,29 @@ internal fun GitHubCreateIssueScreen(
                 }
             }
         }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Descartar rascunho?") },
+            text = { Text("As alterações não salvas desta nova issue serão descartadas.") },
+            confirmButton = {
+                Button(
+                    onClick = ::confirmDiscardAndExit,
+                    modifier = Modifier.testTag("create_issue_discard_confirm_button"),
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardDialog = false },
+                    modifier = Modifier.testTag("create_issue_discard_cancel_button"),
+                ) {
+                    Text("Continuar editando")
+                }
+            },
+        )
     }
 }

@@ -4,7 +4,9 @@ import kotlinx.coroutines.delay
 
 internal enum class SignInFailure { DENIED, EXPIRED, INVALID_PROFILE, FAILED }
 
-internal class SignInException(val reason: SignInFailure) : Exception()
+internal class SignInException(
+    val reason: SignInFailure,
+) : Exception()
 
 internal suspend fun authorizeDeviceFlow(
     requestCode: suspend () -> DeviceAuthorization,
@@ -12,7 +14,7 @@ internal suspend fun authorizeDeviceFlow(
     loadProfile: suspend (accessToken: String) -> GitHubUser?,
     onAuthorization: (DeviceAuthorization) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis,
-    waitMillis: suspend (Long) -> Unit = { delay(it) }
+    waitMillis: suspend (Long) -> Unit = { delay(it) },
 ): GitHubSession {
     val device = requestCode()
     onAuthorization(device)
@@ -24,13 +26,26 @@ internal suspend fun authorizeDeviceFlow(
         waitMillis(wait)
         if (nowMillis() >= expiresAt) throw SignInException(SignInFailure.EXPIRED)
         when (val result = poll(device.deviceCode, interval)) {
-            is DevicePoll.Pending -> interval = result.intervalSeconds
-            DevicePoll.Denied -> throw SignInException(SignInFailure.DENIED)
-            DevicePoll.Expired -> throw SignInException(SignInFailure.EXPIRED)
-            DevicePoll.Failed -> throw SignInException(SignInFailure.FAILED)
+            is DevicePoll.Pending -> {
+                interval = result.intervalSeconds
+            }
+
+            DevicePoll.Denied -> {
+                throw SignInException(SignInFailure.DENIED)
+            }
+
+            DevicePoll.Expired -> {
+                throw SignInException(SignInFailure.EXPIRED)
+            }
+
+            DevicePoll.Failed -> {
+                throw SignInException(SignInFailure.FAILED)
+            }
+
             is DevicePoll.Authorized -> {
-                val user = loadProfile(result.credentials.accessToken)
-                    ?: throw SignInException(SignInFailure.INVALID_PROFILE)
+                val user =
+                    loadProfile(result.credentials.accessToken)
+                        ?: throw SignInException(SignInFailure.INVALID_PROFILE)
                 return GitHubSession(user, result.credentials)
             }
         }

@@ -1,11 +1,11 @@
 package com.playertwo.controlegithub
 
-import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class GitHubReleasesTest {
     private val json = """[
@@ -68,7 +68,7 @@ class GitHubReleasesTest {
         cache.put(
             "me",
             GitHubReleasePager.firstPagePath(repo),
-            json
+            json,
         )
 
         val foundFromList = findCachedSingleRelease(cache, "me", repo, 9L)
@@ -83,8 +83,10 @@ class GitHubReleasesTest {
     private class InMemoryReleaseCacheStore : GitHubCacheStore {
         private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
 
-        override fun get(accountLogin: String, resourceKey: String): CachedResponse? =
-            entries[accountLogin to resourceKey]
+        override fun get(
+            accountLogin: String,
+            resourceKey: String,
+        ): CachedResponse? = entries[accountLogin to resourceKey]
 
         override fun put(
             accountLogin: String,
@@ -92,11 +94,18 @@ class GitHubReleasesTest {
             payload: String,
             statusCode: Int,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean {
-            entries[accountLogin to resourceKey] = CachedResponse(
-                accountLogin, resourceKey, payload, statusCode, 1000L, Long.MAX_VALUE, etag
-            )
+            entries[accountLogin to resourceKey] =
+                CachedResponse(
+                    accountLogin,
+                    resourceKey,
+                    payload,
+                    statusCode,
+                    1000L,
+                    Long.MAX_VALUE,
+                    etag,
+                )
             return true
         }
 
@@ -105,7 +114,7 @@ class GitHubReleasesTest {
             resourceKey: String,
             revalidatedAtMillis: Long,
             ttlMillis: Long,
-            etag: String?
+            etag: String?,
         ): Boolean = true
 
         override fun clear(accountLogin: String): Boolean {

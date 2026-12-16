@@ -14,7 +14,7 @@ internal data class GitHubPullRequestFile(
     val additions: Int,
     val deletions: Int,
     val changes: Int,
-    val patch: String?
+    val patch: String?,
 )
 
 internal data class GitHubPullRequestCheck(
@@ -23,7 +23,7 @@ internal data class GitHubPullRequestCheck(
     val status: String,
     val conclusion: String?,
     val startedAt: Instant?,
-    val completedAt: Instant?
+    val completedAt: Instant?,
 )
 
 internal data class GitHubCommitStatus(
@@ -31,22 +31,25 @@ internal data class GitHubCommitStatus(
     val context: String,
     val state: String,
     val description: String?,
-    val updatedAt: Instant?
+    val updatedAt: Instant?,
 )
 
-internal data class GitHubCommitStatusSummary(val state: String, val statuses: List<GitHubCommitStatus>)
+internal data class GitHubCommitStatusSummary(
+    val state: String,
+    val statuses: List<GitHubCommitStatus>,
+)
 
 internal data class GitHubPullRequestFilesPage(
     val files: List<GitHubPullRequestFile>,
     val hasNext: Boolean,
-    val limited: Boolean
+    val limited: Boolean,
 )
 
 internal fun limitedFilesPage(
     items: List<GitHubPullRequestFile>,
     hasNext: Boolean,
     pageNumber: Int,
-    maxPages: Int = MAX_FILE_PAGES
+    maxPages: Int = MAX_FILE_PAGES,
 ): GitHubPullRequestFilesPage {
     val capped = items.size >= MAX_FILE_COUNT || pageNumber >= maxPages
     return GitHubPullRequestFilesPage(items.take(MAX_FILE_COUNT), hasNext && !capped, capped)
@@ -64,12 +67,15 @@ internal fun parseGitHubPullRequestFiles(json: String): List<GitHubPullRequestFi
             additions = item.requiredNonNegativeInt("additions"),
             deletions = item.requiredNonNegativeInt("deletions"),
             changes = item.requiredNonNegativeInt("changes"),
-            patch = item.optionalArtifactString("patch")
+            patch = item.optionalArtifactString("patch"),
         )
     }
 }
 
-internal fun parseGitHubPullRequestChecks(json: String, expectedSha: String): List<GitHubPullRequestCheck> {
+internal fun parseGitHubPullRequestChecks(
+    json: String,
+    expectedSha: String,
+): List<GitHubPullRequestCheck> {
     requireValidSha(expectedSha)
     val response = JSONObject(json)
     response.optionalArtifactString("head_sha")?.let { if (!it.equals(expectedSha, true)) throw IOException("Checks pertencem a outro commit") }
@@ -88,14 +94,17 @@ internal fun parseGitHubPullRequestChecks(json: String, expectedSha: String): Li
                     status = status,
                     conclusion = item.optionalArtifactString("conclusion"),
                     startedAt = item.optionalArtifactString("started_at")?.let(::parseArtifactInstant),
-                    completedAt = item.optionalArtifactString("completed_at")?.let(::parseArtifactInstant)
-                )
+                    completedAt = item.optionalArtifactString("completed_at")?.let(::parseArtifactInstant),
+                ),
             )
         }
     }
 }
 
-internal fun parseGitHubCommitStatuses(json: String, expectedSha: String): GitHubCommitStatusSummary {
+internal fun parseGitHubCommitStatuses(
+    json: String,
+    expectedSha: String,
+): GitHubCommitStatusSummary {
     requireValidSha(expectedSha)
     val response = JSONObject(json)
     val sha = response.requiredArtifactString("sha")
@@ -103,53 +112,65 @@ internal fun parseGitHubCommitStatuses(json: String, expectedSha: String): GitHu
     val state = response.requiredArtifactString("state")
     if (state !in COMMIT_STATES) throw IOException("Statuses inválidos")
     val array = response.optJSONArray("statuses") ?: throw IOException("Statuses inválidos")
-    val statuses = buildList {
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val itemState = item.optionalArtifactString("state")?.takeIf { it in STATUS_STATES } ?: continue
-            val context = item.optionalArtifactString("context")?.takeIf(String::isNotBlank) ?: continue
-            add(
-                GitHubCommitStatus(
-                    id = item.requiredPositiveLong("id"),
-                    context = context,
-                    state = itemState,
-                    description = item.optionalArtifactString("description"),
-                    updatedAt = item.optionalArtifactString("updated_at")?.let(::parseArtifactInstant)
+    val statuses =
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val itemState = item.optionalArtifactString("state")?.takeIf { it in STATUS_STATES } ?: continue
+                val context = item.optionalArtifactString("context")?.takeIf(String::isNotBlank) ?: continue
+                add(
+                    GitHubCommitStatus(
+                        id = item.requiredPositiveLong("id"),
+                        context = context,
+                        state = itemState,
+                        description = item.optionalArtifactString("description"),
+                        updatedAt = item.optionalArtifactString("updated_at")?.let(::parseArtifactInstant),
+                    ),
                 )
-            )
+            }
         }
-    }
     return GitHubCommitStatusSummary(state, statuses)
 }
 
 internal object GitHubPullRequestArtifacts {
     fun filesPath(pullRequest: GitHubPullRequest) = "${pullsPath(pullRequest)}/files?per_page=100"
 
-    fun checkRunsPath(pullRequest: GitHubPullRequest, headSha: String) =
-        "${commitPath(pullRequest, headSha)}/check-runs?filter=latest&per_page=100"
+    fun checkRunsPath(
+        pullRequest: GitHubPullRequest,
+        headSha: String,
+    ) = "${commitPath(pullRequest, headSha)}/check-runs?filter=latest&per_page=100"
 
-    fun statusPath(pullRequest: GitHubPullRequest, headSha: String) =
-        "${commitPath(pullRequest, headSha)}/status?per_page=100"
+    fun statusPath(
+        pullRequest: GitHubPullRequest,
+        headSha: String,
+    ) = "${commitPath(pullRequest, headSha)}/status?per_page=100"
 
-    private fun pullsPath(pullRequest: GitHubPullRequest) =
-        "/repos/${pullRequest.repositoryPart(0)}/${pullRequest.repositoryPart(1)}/pulls/${pullRequest.number}"
+    private fun pullsPath(pullRequest: GitHubPullRequest) = "/repos/${pullRequest.repositoryPart(0)}/${pullRequest.repositoryPart(1)}/pulls/${pullRequest.number}"
 
-    private fun commitPath(pullRequest: GitHubPullRequest, headSha: String): String {
+    private fun commitPath(
+        pullRequest: GitHubPullRequest,
+        headSha: String,
+    ): String {
         requireValidSha(headSha)
         return "/repos/${pullRequest.repositoryPart(0)}/${pullRequest.repositoryPart(1)}/commits/${headSha.lowercase(Locale.ROOT)}"
     }
 }
 
-internal class GitHubPullRequestFilesPager(client: GitHubHttpClient, token: String, pullRequest: GitHubPullRequest) {
+internal class GitHubPullRequestFilesPager(
+    client: GitHubHttpClient,
+    token: String,
+    pullRequest: GitHubPullRequest,
+) {
     private var loadedPages = 0
     private var currentFiles = emptyList<GitHubPullRequestFile>()
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = GitHubPullRequestArtifacts.filesPath(pullRequest),
-        accessToken = token,
-        decode = ::parseGitHubPullRequestFiles,
-        itemKey = { it.filename }
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestArtifacts.filesPath(pullRequest),
+            accessToken = token,
+            decode = ::parseGitHubPullRequestFiles,
+            itemKey = { it.filename },
+        )
 
     fun loadNext(): GitHubPullRequestFilesPageResult {
         if (loadedPages >= MAX_FILE_PAGES) return GitHubPullRequestFilesPageResult.Loaded(GitHubPullRequestFilesPage(currentFiles, false, true))
@@ -160,8 +181,14 @@ internal class GitHubPullRequestFilesPager(client: GitHubHttpClient, token: Stri
                 val page = limitedFilesPage(result.items, result.hasNext, loadedPages)
                 GitHubPullRequestFilesPageResult.Loaded(page)
             }
-            is GitHubPageResult.RateLimited -> GitHubPullRequestFilesPageResult.RateLimited(result.items.take(MAX_FILE_COUNT), result.retryAtEpochMillis)
-            is GitHubPageResult.Failed -> GitHubPullRequestFilesPageResult.Failed(result.items.take(MAX_FILE_COUNT), result.message, result.error)
+
+            is GitHubPageResult.RateLimited -> {
+                GitHubPullRequestFilesPageResult.RateLimited(result.items.take(MAX_FILE_COUNT), result.retryAtEpochMillis)
+            }
+
+            is GitHubPageResult.Failed -> {
+                GitHubPullRequestFilesPageResult.Failed(result.items.take(MAX_FILE_COUNT), result.message, result.error)
+            }
         }
     }
 
@@ -169,76 +196,138 @@ internal class GitHubPullRequestFilesPager(client: GitHubHttpClient, token: Stri
 }
 
 internal sealed interface GitHubPullRequestFilesPageResult {
-    data class Loaded(val page: GitHubPullRequestFilesPage) : GitHubPullRequestFilesPageResult
-    data class RateLimited(val items: List<GitHubPullRequestFile>, val retryAtEpochMillis: Long) : GitHubPullRequestFilesPageResult
-    data class Failed(val items: List<GitHubPullRequestFile>, val message: String, val error: GitHubHttpError?) : GitHubPullRequestFilesPageResult
+    data class Loaded(
+        val page: GitHubPullRequestFilesPage,
+    ) : GitHubPullRequestFilesPageResult
+
+    data class RateLimited(
+        val items: List<GitHubPullRequestFile>,
+        val retryAtEpochMillis: Long,
+    ) : GitHubPullRequestFilesPageResult
+
+    data class Failed(
+        val items: List<GitHubPullRequestFile>,
+        val message: String,
+        val error: GitHubHttpError?,
+    ) : GitHubPullRequestFilesPageResult
 }
 
-internal class GitHubPullRequestCheckPager(client: GitHubHttpClient, token: String, pullRequest: GitHubPullRequest, headSha: String) {
+internal class GitHubPullRequestCheckPager(
+    client: GitHubHttpClient,
+    token: String,
+    pullRequest: GitHubPullRequest,
+    headSha: String,
+) {
     private var pages = 0
     private var currentItems = emptyList<GitHubPullRequestCheck>()
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = GitHubPullRequestArtifacts.checkRunsPath(pullRequest, headSha),
-        accessToken = token,
-        decode = { parseGitHubPullRequestChecks(it, headSha) },
-        itemKey = { it.id.toString() }
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestArtifacts.checkRunsPath(pullRequest, headSha),
+            accessToken = token,
+            decode = { parseGitHubPullRequestChecks(it, headSha) },
+            itemKey = { it.id.toString() },
+        )
+
     fun loadNext(): GitHubLimitedPageResult<GitHubPullRequestCheck> {
         if (pages >= MAX_CHECK_PAGES) return GitHubLimitedPageResult.Loaded(GitHubLimitedPage(currentItems, false, true))
         val result = pager.loadNext()
-        if (result is GitHubPageResult.Loaded) { pages++; currentItems = result.items }
+        if (result is GitHubPageResult.Loaded) {
+            pages++
+            currentItems = result.items
+        }
         return result.limitPage(pages)
     }
+
     fun cancel() = pager.cancel()
 }
 
-internal class GitHubCommitStatusPager(client: GitHubHttpClient, token: String, pullRequest: GitHubPullRequest, headSha: String) {
+internal class GitHubCommitStatusPager(
+    client: GitHubHttpClient,
+    token: String,
+    pullRequest: GitHubPullRequest,
+    headSha: String,
+) {
     private var pages = 0
     private var currentItems = emptyList<GitHubCommitStatus>()
+
     @Volatile var summaryState: String? = null
         private set
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = GitHubPullRequestArtifacts.statusPath(pullRequest, headSha),
-        accessToken = token,
-        decode = { json ->
-            parseGitHubCommitStatuses(json, headSha).also { summaryState = it.state }.statuses
-        },
-        itemKey = { it.id.toString() }
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestArtifacts.statusPath(pullRequest, headSha),
+            accessToken = token,
+            decode = { json ->
+                parseGitHubCommitStatuses(json, headSha).also { summaryState = it.state }.statuses
+            },
+            itemKey = { it.id.toString() },
+        )
+
     fun loadNext(): GitHubLimitedPageResult<GitHubCommitStatus> {
         if (pages >= MAX_CHECK_PAGES) return GitHubLimitedPageResult.Loaded(GitHubLimitedPage(currentItems, false, true))
         val result = pager.loadNext()
-        if (result is GitHubPageResult.Loaded) { pages++; currentItems = result.items }
+        if (result is GitHubPageResult.Loaded) {
+            pages++
+            currentItems = result.items
+        }
         return result.limitPage(pages)
     }
+
     fun cancel() = pager.cancel()
 }
 
-internal data class GitHubLimitedPage<T>(val items: List<T>, val hasNext: Boolean, val limited: Boolean)
+internal data class GitHubLimitedPage<T>(
+    val items: List<T>,
+    val hasNext: Boolean,
+    val limited: Boolean,
+)
+
 internal sealed interface GitHubLimitedPageResult<T> {
-    data class Loaded<T>(val page: GitHubLimitedPage<T>) : GitHubLimitedPageResult<T>
-    data class RateLimited<T>(val items: List<T>, val retryAtEpochMillis: Long) : GitHubLimitedPageResult<T>
-    data class Failed<T>(val items: List<T>, val message: String, val error: GitHubHttpError?) : GitHubLimitedPageResult<T>
+    data class Loaded<T>(
+        val page: GitHubLimitedPage<T>,
+    ) : GitHubLimitedPageResult<T>
+
+    data class RateLimited<T>(
+        val items: List<T>,
+        val retryAtEpochMillis: Long,
+    ) : GitHubLimitedPageResult<T>
+
+    data class Failed<T>(
+        val items: List<T>,
+        val message: String,
+        val error: GitHubHttpError?,
+    ) : GitHubLimitedPageResult<T>
 }
 
-internal fun <T> GitHubPageResult<T>.limitPage(pageNumber: Int, maxPages: Int = MAX_CHECK_PAGES): GitHubLimitedPageResult<T> = when (this) {
-    is GitHubPageResult.Loaded -> GitHubLimitedPageResult.Loaded(
-        GitHubLimitedPage(items, hasNext && pageNumber < maxPages, pageNumber >= maxPages)
-    )
-    is GitHubPageResult.RateLimited -> GitHubLimitedPageResult.RateLimited(items, retryAtEpochMillis)
-    is GitHubPageResult.Failed -> GitHubLimitedPageResult.Failed(items, message, error)
-}
+internal fun <T> GitHubPageResult<T>.limitPage(
+    pageNumber: Int,
+    maxPages: Int = MAX_CHECK_PAGES,
+): GitHubLimitedPageResult<T> =
+    when (this) {
+        is GitHubPageResult.Loaded -> {
+            GitHubLimitedPageResult.Loaded(
+                GitHubLimitedPage(items, hasNext && pageNumber < maxPages, pageNumber >= maxPages),
+            )
+        }
 
-private fun JSONObject.requiredArtifactString(key: String): String =
-    optionalArtifactString(key)?.takeIf(String::isNotBlank) ?: throw IOException("Resposta de PR inválida")
+        is GitHubPageResult.RateLimited -> {
+            GitHubLimitedPageResult.RateLimited(items, retryAtEpochMillis)
+        }
 
-private fun JSONObject.optionalArtifactString(key: String): String? = when (val value = opt(key)) {
-    null, JSONObject.NULL -> null
-    is String -> value
-    else -> throw IOException("Resposta de PR inválida")
-}
+        is GitHubPageResult.Failed -> {
+            GitHubLimitedPageResult.Failed(items, message, error)
+        }
+    }
+
+private fun JSONObject.requiredArtifactString(key: String): String = optionalArtifactString(key)?.takeIf(String::isNotBlank) ?: throw IOException("Resposta de PR inválida")
+
+private fun JSONObject.optionalArtifactString(key: String): String? =
+    when (val value = opt(key)) {
+        null, JSONObject.NULL -> null
+        is String -> value
+        else -> throw IOException("Resposta de PR inválida")
+    }
 
 private fun JSONObject.requiredNonNegativeInt(key: String): Int {
     val raw = opt(key) as? Number ?: throw IOException("Resposta de PR inválida")
@@ -254,11 +343,12 @@ private fun JSONObject.requiredPositiveLong(key: String): Long {
     return value
 }
 
-private fun parseArtifactInstant(value: String): Instant = try {
-    Instant.parse(value)
-} catch (_: Exception) {
-    throw IOException("Data de PR inválida")
-}
+private fun parseArtifactInstant(value: String): Instant =
+    try {
+        Instant.parse(value)
+    } catch (_: Exception) {
+        throw IOException("Data de PR inválida")
+    }
 
 private fun requireValidSha(value: String) {
     require(value.matches(Regex("[0-9a-fA-F]{40}"))) { "Commit SHA inválido" }

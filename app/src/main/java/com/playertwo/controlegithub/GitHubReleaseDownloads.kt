@@ -9,14 +9,19 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
-internal data class DownloadedReleaseAsset(val bytes: Long, val sha256Hex: String)
+internal data class DownloadedReleaseAsset(
+    val bytes: Long,
+    val sha256Hex: String,
+)
 
-internal class ReleaseAssetHttpException(val statusCode: Int) : IOException("GitHub asset request failed")
+internal class ReleaseAssetHttpException(
+    val statusCode: Int,
+) : IOException("GitHub asset request failed")
 
 internal class GitHubReleaseAssetClient(
     private val apiBaseUrl: URI = URI("https://api.github.com/"),
     private val connectTimeoutMillis: Int = 15_000,
-    private val readTimeoutMillis: Int = 30_000
+    private val readTimeoutMillis: Int = 30_000,
 ) {
     private val activeConnection = AtomicReference<HttpURLConnection?>(null)
     private val allowLoopbackHttp = apiBaseUrl.scheme == "http" && apiBaseUrl.host == "127.0.0.1"
@@ -25,8 +30,10 @@ internal class GitHubReleaseAssetClient(
         require(connectTimeoutMillis > 0 && readTimeoutMillis > 0)
         require(apiBaseUrl.userInfo == null && apiBaseUrl.query == null && apiBaseUrl.fragment == null)
         require(apiBaseUrl.path == "/")
-        require((apiBaseUrl.scheme == "https" && apiBaseUrl.host == "api.github.com" && apiBaseUrl.port == -1) ||
-            (allowLoopbackHttp && apiBaseUrl.port in 1..65535))
+        require(
+            (apiBaseUrl.scheme == "https" && apiBaseUrl.host == "api.github.com" && apiBaseUrl.port == -1) ||
+                (allowLoopbackHttp && apiBaseUrl.port in 1..65535),
+        )
     }
 
     fun cancel() {
@@ -39,22 +46,27 @@ internal class GitHubReleaseAssetClient(
         accessToken: String,
         output: OutputStream,
         isCancelled: () -> Boolean = { false },
-        onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> }
+        onProgress: (downloaded: Long, total: Long?) -> Unit = { _, _ -> },
     ): DownloadedReleaseAsset {
         require(assetId > 0 && accessToken.isNotBlank() && accessToken.none(Char::isWhitespace))
-        val apiUri = apiBaseUrl.resolve(
-            "repos/${encodePathSegment(repository.owner)}/${encodePathSegment(repository.name)}/releases/assets/$assetId"
-        )
+        val apiUri =
+            apiBaseUrl.resolve(
+                "repos/${encodePathSegment(repository.owner)}/${encodePathSegment(repository.name)}/releases/assets/$assetId",
+            )
         val api = open(apiUri, accessToken)
         try {
             when (val status = api.responseCode) {
-                HttpURLConnection.HTTP_OK -> return copyBody(api, output, isCancelled, onProgress)
+                HttpURLConnection.HTTP_OK -> {
+                    return copyBody(api, output, isCancelled, onProgress)
+                }
+
                 HttpURLConnection.HTTP_MOVED_TEMP -> {
                     if (isCancelled()) throw java.util.concurrent.CancellationException()
                     val location = api.getHeaderField("Location") ?: throw IOException("GitHub asset redirect missing")
                     if (location.length > MAX_REDIRECT_LENGTH) throw IOException("GitHub asset redirect invalid")
-                    val redirect = validateReleaseAssetRedirect(apiUri.resolve(location).toString(), allowLoopbackHttp)
-                        ?: throw IOException("GitHub asset redirect invalid")
+                    val redirect =
+                        validateReleaseAssetRedirect(apiUri.resolve(location).toString(), allowLoopbackHttp)
+                            ?: throw IOException("GitHub asset redirect invalid")
                     api.disconnect()
                     activeConnection.compareAndSet(api, null)
                     val redirected = open(redirect, accessToken = null)
@@ -68,7 +80,10 @@ internal class GitHubReleaseAssetClient(
                         activeConnection.compareAndSet(redirected, null)
                     }
                 }
-                else -> throw ReleaseAssetHttpException(status)
+
+                else -> {
+                    throw ReleaseAssetHttpException(status)
+                }
             }
         } finally {
             api.disconnect()
@@ -81,7 +96,7 @@ internal class GitHubReleaseAssetClient(
         assetId: Long,
         accessToken: String,
         maxBytes: Int = MAX_CHECKSUM_BYTES,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
     ): String {
         require(maxBytes in 1..MAX_CHECKSUM_BYTES)
         val output = LimitedByteArrayOutputStream(maxBytes)
@@ -89,7 +104,10 @@ internal class GitHubReleaseAssetClient(
         return output.toString(Charsets.UTF_8.name())
     }
 
-    private fun open(uri: URI, accessToken: String?): HttpURLConnection {
+    private fun open(
+        uri: URI,
+        accessToken: String?,
+    ): HttpURLConnection {
         val connection = uri.toURL().openConnection() as HttpURLConnection
         activeConnection.set(connection)
         connection.apply {
@@ -107,7 +125,7 @@ internal class GitHubReleaseAssetClient(
         connection: HttpURLConnection,
         output: OutputStream,
         isCancelled: () -> Boolean,
-        onProgress: (Long, Long?) -> Unit
+        onProgress: (Long, Long?) -> Unit,
     ): DownloadedReleaseAsset {
         val digest = MessageDigest.getInstance("SHA-256")
         val total = connection.contentLengthLong.takeIf { it >= 0 }
@@ -129,11 +147,16 @@ internal class GitHubReleaseAssetClient(
         return DownloadedReleaseAsset(downloaded, digest.digest().toHex())
     }
 
-    private fun encodePathSegment(value: String): String =
-        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+    private fun encodePathSegment(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
-    private class LimitedByteArrayOutputStream(private val maxBytes: Int) : java.io.ByteArrayOutputStream() {
-        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+    private class LimitedByteArrayOutputStream(
+        private val maxBytes: Int,
+    ) : java.io.ByteArrayOutputStream() {
+        override fun write(
+            bytes: ByteArray,
+            offset: Int,
+            length: Int,
+        ) {
             if (count + length > maxBytes) throw IOException("Checksum asset is too large")
             super.write(bytes, offset, length)
         }
@@ -152,27 +175,44 @@ internal class GitHubReleaseAssetClient(
     }
 }
 
-internal fun validateReleaseAssetRedirect(raw: String, allowLoopbackHttp: Boolean = false): URI? {
-    val uri = try {
-        URI(raw)
-    } catch (_: Exception) {
-        return null
-    }
+internal fun validateReleaseAssetRedirect(
+    raw: String,
+    allowLoopbackHttp: Boolean = false,
+): URI? {
+    val uri =
+        try {
+            URI(raw)
+        } catch (_: Exception) {
+            return null
+        }
     return uri.takeIf { isAllowedReleaseAssetRedirect(it, allowLoopbackHttp) }
 }
 
-internal fun isAllowedReleaseAssetRedirect(uri: URI, allowLoopbackHttp: Boolean): Boolean =
+internal fun isAllowedReleaseAssetRedirect(
+    uri: URI,
+    allowLoopbackHttp: Boolean,
+): Boolean =
     uri.userInfo == null && uri.fragment == null && !uri.host.isNullOrBlank() &&
-        ((uri.scheme == "https" && uri.port in listOf(-1, 443)) ||
-            (allowLoopbackHttp && uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port in 1..65535))
+        (
+            (uri.scheme == "https" && uri.port in listOf(-1, 443)) ||
+                (allowLoopbackHttp && uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port in 1..65535)
+        )
 
-internal fun parseSha256Sums(text: String, assetName: String): String? {
+internal fun parseSha256Sums(
+    text: String,
+    assetName: String,
+): String? {
     for (line in text.lineSequence()) {
         val separator = line.indexOfFirst(Char::isWhitespace)
         if (separator <= 0) continue
         val hash = line.substring(0, separator)
         if (!SHA256_HEX.matches(hash)) continue
-        val fileName = line.substring(separator).trim().removePrefix("*").trim()
+        val fileName =
+            line
+                .substring(separator)
+                .trim()
+                .removePrefix("*")
+                .trim()
         if (fileName == assetName) return hash.lowercase(Locale.ROOT)
     }
     return null
@@ -188,4 +228,5 @@ internal fun isSha256Hex(value: String): Boolean = SHA256_HEX.matches(value)
 internal fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
 private val SHA256_HEX = Regex("[a-fA-F0-9]{64}")
+
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(Locale.ROOT, it) }

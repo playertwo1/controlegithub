@@ -7,21 +7,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootNavigationStateTest {
-    private val activeSession = GitHubSession(
-        GitHubUser("playertwo1", "https://github.com/playertwo1"),
-        SessionCredentials("fixture-token")
-    )
+    private val activeSession =
+        GitHubSession(
+            GitHubUser("playertwo1", "https://github.com/playertwo1"),
+            SessionCredentials("fixture-token"),
+        )
 
-    private val sampleRepo = GitHubRepository(
-        id = 1L,
-        name = "controlegithub",
-        fullName = "playertwo1/controlegithub",
-        owner = "playertwo1",
-        isPrivate = false,
-        description = "Client",
-        language = "Kotlin",
-        stars = 5
-    )
+    private val sampleRepo =
+        GitHubRepository(
+            id = 1L,
+            name = "controlegithub",
+            fullName = "playertwo1/controlegithub",
+            owner = "playertwo1",
+            isPrivate = false,
+            description = "Client",
+            language = "Kotlin",
+            stars = 5,
+        )
 
     @Test
     fun shouldAutoEnterDashboardOnlyWhenSessionIsActiveAndNotRestoring() {
@@ -37,29 +39,29 @@ class RootNavigationStateTest {
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = null,
-                sessionRestoring = true
-            )
+                sessionRestoring = true,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = false,
                 session = null,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
         assertFalse(
             shouldResetToWelcomeOnSessionChange(
                 hadActiveSession = true,
                 session = activeSession,
-                sessionRestoring = false
-            )
+                sessionRestoring = false,
+            ),
         )
     }
 
@@ -73,8 +75,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasRoutes = false,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
     }
 
@@ -89,8 +91,8 @@ class RootNavigationStateTest {
                     hasDemoSelection = false,
                     page = tab,
                     hasRoutes = false,
-                    hasActiveSession = true
-                )
+                    hasActiveSession = true,
+                ),
             )
             assertEquals(
                 RootBackAction.RETURN_TO_HOME_TAB,
@@ -100,8 +102,8 @@ class RootNavigationStateTest {
                     hasDemoSelection = false,
                     page = tab,
                     hasRoutes = false,
-                    hasActiveSession = false
-                )
+                    hasActiveSession = false,
+                ),
             )
         }
     }
@@ -116,8 +118,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
     }
 
@@ -131,8 +133,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = true,
                 page = 2,
                 hasRoutes = true,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
         assertEquals(
             RootBackAction.NONE,
@@ -142,8 +144,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 2,
                 hasRoutes = true,
-                hasActiveSession = true
-            )
+                hasActiveSession = true,
+            ),
         )
         assertEquals(
             RootBackAction.CLEAR_DEMO_SELECTION,
@@ -153,8 +155,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = true,
                 page = 0,
                 hasRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
         assertEquals(
             RootBackAction.NONE,
@@ -164,8 +166,8 @@ class RootNavigationStateTest {
                 hasDemoSelection = false,
                 page = 0,
                 hasRoutes = false,
-                hasActiveSession = false
-            )
+                hasActiveSession = false,
+            ),
         )
     }
 
@@ -176,40 +178,40 @@ class RootNavigationStateTest {
                 started = true,
                 appearanceOpen = false,
                 hasRoutes = false,
-                keyboardOpen = false
-            )
+                keyboardOpen = false,
+            ),
         )
         assertFalse(
             shouldShowFloatingBottomBar(
                 started = true,
                 appearanceOpen = false,
                 hasRoutes = true,
-                keyboardOpen = false
-            )
+                keyboardOpen = false,
+            ),
         )
         assertFalse(
             shouldShowFloatingBottomBar(
                 started = true,
                 appearanceOpen = true,
                 hasRoutes = false,
-                keyboardOpen = false
-            )
+                keyboardOpen = false,
+            ),
         )
         assertFalse(
             shouldShowFloatingBottomBar(
                 started = false,
                 appearanceOpen = false,
                 hasRoutes = false,
-                keyboardOpen = false
-            )
+                keyboardOpen = false,
+            ),
         )
         assertFalse(
             shouldShowFloatingBottomBar(
                 started = true,
                 appearanceOpen = false,
                 hasRoutes = false,
-                keyboardOpen = true
-            )
+                keyboardOpen = true,
+            ),
         )
     }
 
@@ -235,10 +237,11 @@ class RootNavigationStateTest {
     fun appendMarkdownAppRouteEnforcesDepthLimitAndReusesExistingDestination() {
         var stack = emptyList<AppRoute>()
         repeat(MAX_GITHUB_MARKDOWN_ROUTE_DEPTH) { index ->
-            val updated = appendMarkdownAppRoute(
-                stack,
-                GitHubMarkdownDestination.Repository("owner", "repo-$index")
-            )
+            val updated =
+                appendMarkdownAppRoute(
+                    stack,
+                    GitHubMarkdownDestination.Repository("owner", "repo-$index"),
+                )
             assertTrue("Expected append to succeed at depth $index", updated != null)
             stack = updated!!
         }
@@ -246,13 +249,14 @@ class RootNavigationStateTest {
         assertNull(
             appendMarkdownAppRoute(
                 stack,
-                GitHubMarkdownDestination.Repository("owner", "overflow")
+                GitHubMarkdownDestination.Repository("owner", "overflow"),
+            ),
+        )
+        val reused =
+            appendMarkdownAppRoute(
+                stack,
+                GitHubMarkdownDestination.Repository("owner", "repo-2"),
             )
-        )
-        val reused = appendMarkdownAppRoute(
-            stack,
-            GitHubMarkdownDestination.Repository("owner", "repo-2")
-        )
         assertEquals(3, reused?.size)
     }
 
@@ -263,32 +267,32 @@ class RootNavigationStateTest {
                 previousLogin = "alice",
                 previousToken = "token-1",
                 currentLogin = "alice",
-                currentToken = "token-1"
-            )
+                currentToken = "token-1",
+            ),
         )
         assertTrue(
             shouldClearRoutesOnSessionChange(
                 previousLogin = "alice",
                 previousToken = "token-1",
                 currentLogin = "bob",
-                currentToken = "token-1"
-            )
+                currentToken = "token-1",
+            ),
         )
         assertTrue(
             shouldClearRoutesOnSessionChange(
                 previousLogin = "alice",
                 previousToken = "token-1",
                 currentLogin = "alice",
-                currentToken = "token-2"
-            )
+                currentToken = "token-2",
+            ),
         )
         assertTrue(
             shouldClearRoutesOnSessionChange(
                 previousLogin = "alice",
                 previousToken = "token-1",
                 currentLogin = null,
-                currentToken = null
-            )
+                currentToken = null,
+            ),
         )
     }
 }

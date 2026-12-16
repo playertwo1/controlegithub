@@ -1,19 +1,19 @@
 package com.playertwo.controlegithub
 
 import com.sun.net.httpserver.HttpServer
-import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
-import java.net.URI
-import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.net.URI
+import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class GitHubReleaseDownloadsTest {
     @Test fun parsesChecksumForExactAssetName() {
@@ -54,8 +54,9 @@ class GitHubReleaseDownloadsTest {
         server.start()
         try {
             val output = ByteArrayOutputStream()
-            val result = GitHubReleaseAssetClient(URI("http://127.0.0.1:${server.address.port}/"))
-                .download(repository, 42, "test-token", output)
+            val result =
+                GitHubReleaseAssetClient(URI("http://127.0.0.1:${server.address.port}/"))
+                    .download(repository, 42, "test-token", output)
             assertArrayEquals(bytes, output.toByteArray())
             assertEquals(sha256(bytes), result.sha256Hex)
             assertEquals("Bearer test-token", headers.get()?.getFirst("Authorization"))
@@ -110,11 +111,12 @@ class GitHubReleaseDownloadsTest {
         }
         server.start()
         val client = GitHubReleaseAssetClient(URI("http://127.0.0.1:${server.address.port}/"))
-        val transfer = Thread {
-            runCatching {
-                client.download(repository, 42, "test-token", ByteArrayOutputStream())
-            }
-        }.apply { start() }
+        val transfer =
+            Thread {
+                runCatching {
+                    client.download(repository, 42, "test-token", ByteArrayOutputStream())
+                }
+            }.apply { start() }
         try {
             assertTrue(responseStarted.await(2, TimeUnit.SECONDS))
             client.cancel()
@@ -132,20 +134,23 @@ class GitHubReleaseDownloadsTest {
         assertTrue(isAllowedReleaseAssetRedirect(URI("http://127.0.0.1:8080/file"), allowLoopbackHttp = true))
     }
 
-    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
-        .digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     private companion object {
-        val repository = GitHubRepository(
-            id = 1,
-            name = "Mobile",
-            fullName = "acme/Mobile",
-            owner = "acme",
-            isPrivate = true,
-            description = null,
-            language = null,
-            stars = 0
-        )
+        val repository =
+            GitHubRepository(
+                id = 1,
+                name = "Mobile",
+                fullName = "acme/Mobile",
+                owner = "acme",
+                isPrivate = true,
+                description = null,
+                language = null,
+                stars = 0,
+            )
     }
 }

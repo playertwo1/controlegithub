@@ -8,13 +8,17 @@ internal const val SHORTCUT_PAGE_REPOS = 1
 internal const val SHORTCUT_PAGE_WORK = 2
 internal const val SHORTCUT_PAGE_NOTIFICATIONS = 3
 
-internal fun resolveAppShortcutPage(action: String?, dataUri: String?): Int? {
+internal fun resolveAppShortcutPage(
+    action: String?,
+    dataUri: String?,
+): Int? {
     if (action != Intent.ACTION_VIEW || dataUri.isNullOrBlank()) return null
-    val parsed = try {
-        URI(dataUri.trim())
-    } catch (_: Exception) {
-        return null
-    }
+    val parsed =
+        try {
+            URI(dataUri.trim())
+        } catch (_: Exception) {
+            return null
+        }
     if (!parsed.scheme.equals("controlegithub", ignoreCase = true)) return null
     if (!parsed.host.equals("shortcut", ignoreCase = true)) return null
     return when (parsed.path) {
