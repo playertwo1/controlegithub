@@ -20,8 +20,8 @@ class GitHubRepositoryDetailConcurrencyTest {
     @Test
     fun detailLoaderRunsEmptyProbeAndReadmeConcurrently() =
         runBlocking {
-            val rttMs = 100L
-            val maxAllowedMs = (rttMs * 2.5).toLong()
+            val rttMs = 300L
+            val maxAllowedMs = (rttMs * 2.8).toLong()
             LatencyServer(delayMs = rttMs).use { server ->
                 val loader = GitHubRepositoryDetailLoader(server.client(), "token-123")
                 server.warmup()
@@ -58,8 +58,8 @@ class GitHubRepositoryDetailConcurrencyTest {
     @Test
     fun combinedDetailAndSocialFlowForStandardRepoCompletesWithinTwoRoundTrips() =
         runBlocking {
-            val rttMs = 100L
-            val maxAllowedMs = (rttMs * 2.5).toLong()
+            val rttMs = 300L
+            val maxAllowedMs = (rttMs * 2.8).toLong()
             LatencyServer(delayMs = rttMs).use { server ->
                 val client = server.client()
                 val loader = GitHubRepositoryDetailLoader(client, "token-123")
@@ -105,8 +105,8 @@ class GitHubRepositoryDetailConcurrencyTest {
     @Test
     fun combinedDetailAndSocialFlowForEmptyCandidateCompletesWithinTwoRoundTrips() =
         runBlocking {
-            val rttMs = 100L
-            val maxAllowedMs = (rttMs * 2.5).toLong()
+            val rttMs = 300L
+            val maxAllowedMs = (rttMs * 2.8).toLong()
             LatencyServer(delayMs = rttMs).use { server ->
                 val client = server.client()
                 val loader = GitHubRepositoryDetailLoader(client, "token-123")

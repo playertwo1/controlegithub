@@ -182,8 +182,10 @@ class MainActivity : ComponentActivity() {
                 val callback =
                     object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
-                            if (currentSessionState.value?.isOffline == true) {
-                                scope.launch { revalidateOfflineSession() }
+                            scope.launch(Dispatchers.Main.immediate) {
+                                if (currentSessionState.value?.isOffline == true) {
+                                    revalidateOfflineSession()
+                                }
                             }
                         }
 
@@ -194,8 +196,12 @@ class MainActivity : ComponentActivity() {
                             val validated =
                                 networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                                     networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                            if (validated && currentSessionState.value?.isOffline == true) {
-                                scope.launch { revalidateOfflineSession() }
+                            if (validated) {
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (currentSessionState.value?.isOffline == true) {
+                                        revalidateOfflineSession()
+                                    }
+                                }
                             }
                         }
                     }

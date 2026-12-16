@@ -253,29 +253,34 @@ internal fun GitHubRepositoryDetailScreen(
                 null
             }
         val loadedResult = loader.load(repository)
-        result = loadedResult
-        loading = false
+        withContext(Dispatchers.Main.immediate) {
+            result = loadedResult
+            loading = false
+        }
         if (
             loadedResult is GitHubRepositoryDetailResult.Loaded &&
             !loadedResult.isOfflineCache &&
             loadedResult.readme !is GitHubReadmeResult.Failed
         ) {
-            when (val loadedSocial = socialDeferred?.await()) {
-                is GitHubRepositorySocialResult.Loaded -> {
-                    initialStarred = loadedSocial.state.starred
-                    socialState = loadedSocial.state
-                }
-
-                is GitHubRepositorySocialResult.Failed -> {
-                    if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
-                        onSessionExpired(session)
-                    } else {
-                        socialError = loadedSocial.message
+            val loadedSocial = socialDeferred?.await()
+            withContext(Dispatchers.Main.immediate) {
+                when (loadedSocial) {
+                    is GitHubRepositorySocialResult.Loaded -> {
+                        initialStarred = loadedSocial.state.starred
+                        socialState = loadedSocial.state
                     }
-                }
 
-                null -> {
-                    Unit
+                    is GitHubRepositorySocialResult.Failed -> {
+                        if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
+                            onSessionExpired(session)
+                        } else {
+                            socialError = loadedSocial.message
+                        }
+                    }
+
+                    null -> {
+                        Unit
+                    }
                 }
             }
         } else {
@@ -501,17 +506,19 @@ internal fun GitHubRepositoryDetailScreen(
                                                         currentWatching = activeSocial.watching,
                                                     )
                                                 }
-                                            socialBusy = false
-                                            when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> {
-                                                    socialState = outcome.state
-                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                socialBusy = false
+                                                when (outcome) {
+                                                    is GitHubRepositorySocialResult.Loaded -> {
+                                                        socialState = outcome.state
+                                                    }
 
-                                                is GitHubRepositorySocialResult.Failed -> {
-                                                    if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        onSessionExpired(session)
-                                                    } else {
-                                                        socialError = outcome.message
+                                                    is GitHubRepositorySocialResult.Failed -> {
+                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            onSessionExpired(session)
+                                                        } else {
+                                                            socialError = outcome.message
+                                                        }
                                                     }
                                                 }
                                             }
@@ -549,17 +556,19 @@ internal fun GitHubRepositoryDetailScreen(
                                                         currentStarred = activeSocial.starred,
                                                     )
                                                 }
-                                            socialBusy = false
-                                            when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> {
-                                                    socialState = outcome.state
-                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                socialBusy = false
+                                                when (outcome) {
+                                                    is GitHubRepositorySocialResult.Loaded -> {
+                                                        socialState = outcome.state
+                                                    }
 
-                                                is GitHubRepositorySocialResult.Failed -> {
-                                                    if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        onSessionExpired(session)
-                                                    } else {
-                                                        socialError = outcome.message
+                                                    is GitHubRepositorySocialResult.Failed -> {
+                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            onSessionExpired(session)
+                                                        } else {
+                                                            socialError = outcome.message
+                                                        }
                                                     }
                                                 }
                                             }

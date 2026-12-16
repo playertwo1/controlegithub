@@ -540,11 +540,13 @@ internal fun GitHubPullRequestDetailScreen(
             } else {
                 result
             }
-        detail = resolved
-        if ((resolved as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
-            reportSessionExpiredOnce()
+        withContext(Dispatchers.Main.immediate) {
+            detail = resolved
+            if ((resolved as? GitHubPullRequestDetailResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) {
+                reportSessionExpiredOnce()
+            }
+            loadingDetail = false
         }
-        loadingDetail = false
     }
     LaunchedEffect(detail, commentsPager, reviewsPager) {
         if (detail is GitHubPullRequestDetailResult.Loaded) {
@@ -695,29 +697,31 @@ internal fun GitHubPullRequestDetailScreen(
                                                     isOffline = effectiveOffline,
                                                 )
                                             }
-                                        mergeSubmitting = false
-                                        when (result) {
-                                            is MergePullRequestResult.Success -> {
-                                                detail =
-                                                    GitHubPullRequestDetailResult.Loaded(
-                                                        value.copy(
-                                                            state = GitHubPullRequestState.MERGED,
-                                                            mergeable = false,
-                                                        ),
-                                                    )
-                                                mergeCommitTitle = ""
-                                                mergeCommitMessage = ""
-                                            }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            mergeSubmitting = false
+                                            when (result) {
+                                                is MergePullRequestResult.Success -> {
+                                                    detail =
+                                                        GitHubPullRequestDetailResult.Loaded(
+                                                            value.copy(
+                                                                state = GitHubPullRequestState.MERGED,
+                                                                mergeable = false,
+                                                            ),
+                                                        )
+                                                    mergeCommitTitle = ""
+                                                    mergeCommitMessage = ""
+                                                }
 
-                                            MergePullRequestResult.Offline -> {
-                                                prActionError = "Não é possível mesclar no modo offline."
-                                            }
+                                                MergePullRequestResult.Offline -> {
+                                                    prActionError = "Não é possível mesclar no modo offline."
+                                                }
 
-                                            is MergePullRequestResult.Failure -> {
-                                                prActionError =
-                                                    mergePullRequestErrorMessage(result.error, result.statusCode)
-                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                    reportSessionExpiredOnce()
+                                                is MergePullRequestResult.Failure -> {
+                                                    prActionError =
+                                                        mergePullRequestErrorMessage(result.error, result.statusCode)
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
                                                 }
                                             }
                                         }
@@ -755,22 +759,28 @@ internal fun GitHubPullRequestDetailScreen(
                                                     isOffline = effectiveOffline,
                                                 )
                                             }
-                                        stateChanging = false
-                                        when (result) {
-                                            is MutatePullRequestStateResult.Success -> {
-                                                detail = GitHubPullRequestDetailResult.Loaded(result.detail)
-                                            }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            stateChanging = false
+                                            when (result) {
+                                                is MutatePullRequestStateResult.Success -> {
+                                                    detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                }
 
-                                            MutatePullRequestStateResult.Offline -> {
-                                                prActionError =
-                                                    "Não é possível alterar o estado do pull request no modo offline."
-                                            }
+                                                MutatePullRequestStateResult.Offline -> {
+                                                    prActionError =
+                                                        "Não é possível alterar o estado do pull request " +
+                                                        "no modo offline."
+                                                }
 
-                                            is MutatePullRequestStateResult.Failure -> {
-                                                prActionError =
-                                                    updatePullRequestStateErrorMessage(result.error, result.statusCode)
-                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                    reportSessionExpiredOnce()
+                                                is MutatePullRequestStateResult.Failure -> {
+                                                    prActionError =
+                                                        updatePullRequestStateErrorMessage(
+                                                            result.error,
+                                                            result.statusCode,
+                                                        )
+                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                        reportSessionExpiredOnce()
+                                                    }
                                                 }
                                             }
                                         }
