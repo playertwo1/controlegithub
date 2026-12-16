@@ -170,15 +170,7 @@ private fun parseTrustedReleaseId(item: GitHubNotification): Long? {
     return releaseId
 }
 
-private fun trustedGitHubApiUri(rawUrl: String?): URI? {
-    val uri = rawUrl?.let { runCatching { URI(it) }.getOrNull() } ?: return null
-    if (uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null
-    ) {
-        return null
-    }
-    return uri
-}
+private fun trustedGitHubApiUri(rawUrl: String?): URI? = parseTrustedGitHubHttpsUri(rawUrl, "api.github.com")
 
 internal class GitHubNotificationPager(
     client: GitHubHttpClient,

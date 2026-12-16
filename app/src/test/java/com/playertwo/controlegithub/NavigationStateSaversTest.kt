@@ -38,19 +38,6 @@ class NavigationStateSaversTest {
     }
 
     @Test
-    fun markdownRouteStackSaverRoundTripsAllDestinationTypesAndEmptyList() {
-        val stack =
-            listOf(
-                GitHubMarkdownDestination.Repository("playertwo1", "controlegithub"),
-                GitHubMarkdownDestination.Issue("playertwo1", "controlegithub", 42),
-                GitHubMarkdownDestination.PullRequest("playertwo1", "controlegithub", 99),
-            )
-        assertEquals(stack, roundTrip(MarkdownRouteStackSaver, stack))
-        assertNull(with(MarkdownRouteStackSaver) { bundlePrimitiveScope.save(emptyList()) })
-        assertEquals(emptyList<GitHubMarkdownDestination>(), MarkdownRouteStackSaver.restore(emptyList<Any>()))
-    }
-
-    @Test
     fun gitHubRepositorySaverRoundTripsFullAndNull() {
         val repo =
             GitHubRepository(

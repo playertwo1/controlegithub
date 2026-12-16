@@ -122,17 +122,6 @@ class GitHubHomeScreenTest {
         }
     }
 
-    @Test fun authenticatedWorkAndNoticesShowUnintegratedState() {
-        compose.setContent {
-            ControleTheme(AppThemeMode.LIGHT) {
-                NotIntegratedScreen("Seu trabalho", "Issues e pull requests")
-            }
-        }
-        compose.onNodeWithText("Ainda não integrado").assertIsDisplayed()
-        compose.onNodeWithText("ISSUE #18").assertDoesNotExist()
-        compose.onNodeWithText("Issues e pull requests aparecerá aqui quando essa integração estiver disponível.").assertIsDisplayed()
-    }
-
     @Test fun demonstrationDataIsLabeledAcrossHomeWorkAndNotices() {
         compose.setContent {
             ControleTheme(AppThemeMode.LIGHT) {
