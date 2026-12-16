@@ -1,0 +1,439 @@
+package com.playertwo.controlegithub
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
+
+class PullRequestInlineCommentsUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun fixtureSession() =
+        GitHubSession(
+            GitHubUser("maintainer", "https://github.com/maintainer"),
+            SessionCredentials("fixture-token"),
+        )
+
+    private fun fixturePullRequest() =
+        GitHubPullRequest(
+            number = 142,
+            title = "Adicionar comentários inline no diff",
+            state = GitHubPullRequestState.OPEN,
+            repository = "playertwo1/controlegithub",
+            author = "mariana",
+            labels = listOf("enhancement"),
+            updatedAt = null,
+        )
+
+    @Test
+    fun displaysFileThreadBadgeInlineThreadOutdatedSectionAndPostsCommentAndReply() {
+        InlineCommentsMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_file_thread_count_GitHubPullRequests.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequests.kt"))
+            compose.onNodeWithText("2 comentários").assertIsDisplayed()
+
+            compose.onNodeWithText("GitHubPullRequests.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("inline_thread_701").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Considere usar per_page=100.", substring = true).assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_file_outdated_toggle").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("inline_thread_702").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Comentário antigo após rebase.", substring = true).assertIsDisplayed()
+
+            compose.onNodeWithTag("diff_row_hunk").performClick()
+            compose.waitForIdle()
+            assertTrue(compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty())
+
+            compose.onNodeWithTag("diff_row_addition").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Comentar na linha 712").assertIsDisplayed()
+            compose.onNodeWithText("GitHubPullRequests.kt · Direita (+712)").assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Novo comentário na linha")
+            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Novo comentário na linha", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("inline_thread_reply_701").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Ajustado para 100!")
+            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Ajustado para 100!", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val postRequests = server.requests.filter { it.firstLine.startsWith("POST ") }
+            assertEquals(2, postRequests.size)
+            assertTrue(postRequests[0].firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments "))
+            assertTrue(postRequests[0].body.contains("\"side\":\"RIGHT\""))
+            assertTrue(postRequests[0].body.contains("\"line\":712"))
+            assertTrue(postRequests[1].firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments/701/replies "))
+        }
+    }
+
+    @Test
+    fun offlineModeKeepsCachedInlineThreadsReadableAndBlocksWritesCleanly() {
+        val cache = TestInlineCacheStore()
+        val pr = fixturePullRequest()
+        cache.put(
+            accountLogin = "maintainer",
+            resourceKey = GitHubPullRequestLoader.reviewCommentsPath(pr),
+            payload =
+                """
+                [
+                  {
+                    "id": 701,
+                    "path": "GitHubPullRequests.kt",
+                    "line": 712,
+                    "original_line": 712,
+                    "side": "RIGHT",
+                    "body": "Thread em cache offline.",
+                    "user": { "login": "mariana" },
+                    "created_at": "2026-12-16T10:00:00Z"
+                  }
+                ]
+                """.trimIndent(),
+            statusCode = 200,
+        )
+
+        InlineCommentsMockServer(failReviewComments = true).use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.DARK) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = pr,
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = true,
+                        cacheStore = cache,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                runCatching {
+                    compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequests.kt"))
+                    true
+                }.getOrDefault(false)
+            }
+            compose.onNodeWithText("GitHubPullRequests.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("diff_row_addition").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("diff_row_addition").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_offline_notice").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty())
+            assertTrue(server.requests.none { it.firstLine.startsWith("POST ") })
+        }
+    }
+
+    private data class RecordedRequest(
+        val firstLine: String,
+        val body: String,
+    )
+
+    private class InlineCommentsMockServer(
+        private val failReviewComments: Boolean = false,
+    ) : AutoCloseable {
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val requests = CopyOnWriteArrayList<RecordedRequest>()
+        private val sha = "a".repeat(40)
+
+        @Volatile private var closed = false
+
+        private val thread =
+            Thread {
+                while (!closed) {
+                    val clientSocket =
+                        try {
+                            socket.accept()
+                        } catch (_: Exception) {
+                            break
+                        }
+                    clientSocket.use { handle(it) }
+                }
+            }.apply { isDaemon = true }
+
+        init {
+            thread.start()
+        }
+
+        fun client(): GitHubHttpClient = GitHubHttpClient(URI.create("http://127.0.0.1:${socket.localPort}/"))
+
+        private fun handle(clientSocket: java.net.Socket) {
+            val input = clientSocket.getInputStream()
+            val firstLine = readLine(input) ?: return
+            var contentLength = 0
+            while (true) {
+                val header = readLine(input) ?: break
+                if (header.isEmpty()) break
+                if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                }
+            }
+            val bodyBytes =
+                if (contentLength > 0) {
+                    val buf = ByteArray(contentLength)
+                    var offset = 0
+                    while (offset < contentLength) {
+                        val read = input.read(buf, offset, contentLength - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    buf
+                } else {
+                    ByteArray(0)
+                }
+            val body = String(bodyBytes, StandardCharsets.UTF_8)
+            requests.add(RecordedRequest(firstLine, body))
+
+            val (status, responseBody) = route(firstLine)
+            val payload = responseBody.toByteArray(StandardCharsets.UTF_8)
+            val response =
+                buildString {
+                    append("HTTP/1.1 $status OK\r\n")
+                    append("Content-Type: application/json\r\n")
+                    append("Content-Length: ${payload.size}\r\n")
+                    append("Connection: close\r\n\r\n")
+                }.toByteArray(StandardCharsets.UTF_8)
+            val out = clientSocket.getOutputStream()
+            out.write(response)
+            out.write(payload)
+            out.flush()
+        }
+
+        private fun route(firstLine: String): Pair<Int, String> =
+            when {
+                firstLine.startsWith("GET /repos/playertwo1/controlegithub/pulls/142 ") -> {
+                    200 to
+                        """
+                        {
+                          "number": 142,
+                          "title": "Adicionar comentários inline no diff",
+                          "state": "open",
+                          "merged_at": null,
+                          "draft": false,
+                          "mergeable": true,
+                          "mergeable_state": "clean",
+                          "body": "Descrição do PR",
+                          "user": { "login": "mariana" },
+                          "labels": [],
+                          "head": { "ref": "feat/inline", "sha": "$sha", "repo": { "full_name": "playertwo1/controlegithub" } },
+                          "base": { "ref": "main", "repo": { "full_name": "playertwo1/controlegithub" } }
+                        }
+                        """.trimIndent()
+                }
+
+                firstLine.startsWith("GET /repos/playertwo1/controlegithub/pulls/142/files") -> {
+                    200 to
+                        """
+                        [
+                          {
+                            "filename": "GitHubPullRequests.kt",
+                            "status": "modified",
+                            "additions": 1,
+                            "deletions": 1,
+                            "changes": 2,
+                            "patch": "@@ -711,2 +711,2 @@\n val baseUrl = pr.baseUrl\n-val oldPath = \"/old\"\n+fun reviewCommentsPath(pr: GitHubPullRequest)"
+                          }
+                        ]
+                        """.trimIndent()
+                }
+
+                firstLine.startsWith("GET /repos/playertwo1/controlegithub/pulls/142/comments") -> {
+                    if (failReviewComments) {
+                        500 to """{"message":"Offline"}"""
+                    } else {
+                        200 to
+                            """
+                            [
+                              {
+                                "id": 701,
+                                "path": "GitHubPullRequests.kt",
+                                "line": 712,
+                                "original_line": 712,
+                                "side": "RIGHT",
+                                "body": "Considere usar per_page=100.",
+                                "user": { "login": "mariana" },
+                                "created_at": "2026-12-16T10:00:00Z"
+                              },
+                              {
+                                "id": 702,
+                                "path": "GitHubPullRequests.kt",
+                                "line": null,
+                                "original_line": 690,
+                                "side": "LEFT",
+                                "body": "Comentário antigo após rebase.",
+                                "user": { "login": "ana" },
+                                "created_at": "2026-12-16T09:00:00Z"
+                              }
+                            ]
+                            """.trimIndent()
+                    }
+                }
+
+                firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments/701/replies") -> {
+                    201 to
+                        """
+                        {
+                          "id": 704,
+                          "path": "GitHubPullRequests.kt",
+                          "line": 712,
+                          "original_line": 712,
+                          "side": "RIGHT",
+                          "body": "Ajustado para 100!",
+                          "user": { "login": "maintainer" },
+                          "created_at": "2026-12-16T10:20:00Z",
+                          "in_reply_to_id": 701
+                        }
+                        """.trimIndent()
+                }
+
+                firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments") -> {
+                    201 to
+                        """
+                        {
+                          "id": 703,
+                          "path": "GitHubPullRequests.kt",
+                          "line": 712,
+                          "original_line": 712,
+                          "side": "RIGHT",
+                          "body": "Novo comentário na linha",
+                          "user": { "login": "maintainer" },
+                          "created_at": "2026-12-16T10:15:00Z"
+                        }
+                        """.trimIndent()
+                }
+
+                firstLine.contains("/check-runs") -> {
+                    200 to """{"total_count":0,"check_runs":[]}"""
+                }
+
+                firstLine.contains("/status") -> {
+                    200 to """{"sha":"$sha","state":"success","statuses":[]}"""
+                }
+
+                else -> {
+                    200 to "[]"
+                }
+            }
+
+        private fun readLine(input: InputStream): String? {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b == -1) return if (out.size() == 0) null else out.toString("UTF-8")
+                if (b == '\n'.code) break
+                if (b != '\r'.code) out.write(b)
+            }
+            return out.toString("UTF-8")
+        }
+
+        override fun close() {
+            closed = true
+            runCatching { socket.close() }
+        }
+    }
+
+    private class TestInlineCacheStore : GitHubCacheStore {
+        private val entries = LinkedHashMap<Pair<String, String>, CachedResponse>()
+
+        override fun get(
+            accountLogin: String,
+            resourceKey: String,
+        ): CachedResponse? = entries[accountLogin.lowercase() to resourceKey]
+
+        override fun put(
+            accountLogin: String,
+            resourceKey: String,
+            payload: String,
+            statusCode: Int,
+            ttlMillis: Long,
+            etag: String?,
+        ): Boolean {
+            val now = System.currentTimeMillis()
+            entries[accountLogin.lowercase() to resourceKey] =
+                CachedResponse(
+                    accountLogin = accountLogin.lowercase(),
+                    resourceKey = resourceKey,
+                    payload = payload,
+                    statusCode = statusCode,
+                    createdAtMillis = now,
+                    expiresAtMillis = now + ttlMillis,
+                    etag = etag,
+                )
+            return true
+        }
+
+        override fun updateTimestamp(
+            accountLogin: String,
+            resourceKey: String,
+            revalidatedAtMillis: Long,
+            ttlMillis: Long,
+            etag: String?,
+        ): Boolean = false
+
+        override fun clear(accountLogin: String): Boolean {
+            entries.keys.removeIf { it.first == accountLogin.lowercase() }
+            return true
+        }
+
+        override fun clearAll(): Boolean {
+            entries.clear()
+            return true
+        }
+    }
+}
