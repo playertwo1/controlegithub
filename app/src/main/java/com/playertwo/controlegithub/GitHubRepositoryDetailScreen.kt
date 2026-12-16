@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
@@ -118,6 +119,18 @@ internal fun GitHubRepositoryDetailScreen(
     }
 
     var createIssueOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
+    var createdIssueBanner by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+        stateSaver = GitHubIssueSaver,
+    ) { mutableStateOf<GitHubIssue?>(null) }
+    var selectedCreatedIssue by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+        stateSaver = GitHubIssueSaver,
+    ) { mutableStateOf<GitHubIssue?>(null) }
     if (createIssueOpen) {
         GitHubCreateIssueScreen(
             modifier = modifier,
@@ -126,12 +139,28 @@ internal fun GitHubRepositoryDetailScreen(
             repositoryFullName = repository.fullName,
             accountLogin = session.user.login,
             isOffline = isOffline,
-            onIssueCreated = {
+            onIssueCreated = { created ->
                 createIssueOpen = false
+                createdIssueBanner = created
                 refreshVersion++
             },
             onCancel = { createIssueOpen = false },
             onSessionExpired = { onSessionExpired(session) },
+        )
+        return
+    }
+    val openCreatedIssue = selectedCreatedIssue
+    if (openCreatedIssue != null) {
+        GitHubIssueDetailScreen(
+            modifier = modifier,
+            client = client,
+            session = session,
+            issue = openCreatedIssue,
+            onBack = { selectedCreatedIssue = null },
+            onSessionExpired = onSessionExpired,
+            onAppearance = onAppearance,
+            isOffline = isOffline,
+            isActive = isActive,
         )
         return
     }
@@ -172,10 +201,7 @@ internal fun GitHubRepositoryDetailScreen(
             cacheStore = cacheStore,
             isOffline = isOffline,
             onBack = { workOpen = false },
-            onCreateIssue = {
-                workOpen = false
-                createIssueOpen = true
-            },
+            onIssueCreated = { refreshVersion++ },
             onSessionExpired = onSessionExpired,
             onAppearance = onAppearance,
             isActive = isActive,
@@ -220,45 +246,46 @@ internal fun GitHubRepositoryDetailScreen(
     LaunchedEffect(loader, socialClient, repository.id, refreshVersion, externalRefreshVersion, isOffline) {
         loading = true
         socialError = null
-        val (loadedResult, loadedSocial) =
-            withContext(Dispatchers.IO) {
-                val detailResult = loader.load(repository)
-                val canLoadSocial =
-                    detailResult is GitHubRepositoryDetailResult.Loaded &&
-                        !detailResult.isOfflineCache &&
-                        detailResult.readme !is GitHubReadmeResult.Failed
-                val socialResult =
-                    if (canLoadSocial && !isOffline) {
-                        val loadedDetail = (detailResult as GitHubRepositoryDetailResult.Loaded).detail
-                        val parts = loadedDetail.fullName.split('/')
-                        val owner = if (parts.size == 2) parts[0] else repository.owner
-                        val name = if (parts.size == 2) parts[1] else repository.name
-                        socialClient.loadState(owner, name)
-                    } else {
-                        null
+        val socialDeferred =
+            if (!isOffline) {
+                async { socialClient.loadState(repository.owner, repository.name) }
+            } else {
+                null
+            }
+        val loadedResult = loader.load(repository)
+        withContext(Dispatchers.Main.immediate) {
+            result = loadedResult
+            loading = false
+        }
+        if (
+            loadedResult is GitHubRepositoryDetailResult.Loaded &&
+            !loadedResult.isOfflineCache &&
+            loadedResult.readme !is GitHubReadmeResult.Failed
+        ) {
+            val loadedSocial = socialDeferred?.await()
+            withContext(Dispatchers.Main.immediate) {
+                when (loadedSocial) {
+                    is GitHubRepositorySocialResult.Loaded -> {
+                        initialStarred = loadedSocial.state.starred
+                        socialState = loadedSocial.state
                     }
-                detailResult to socialResult
-            }
-        result = loadedResult
-        when (loadedSocial) {
-            is GitHubRepositorySocialResult.Loaded -> {
-                initialStarred = loadedSocial.state.starred
-                socialState = loadedSocial.state
-            }
 
-            is GitHubRepositorySocialResult.Failed -> {
-                if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
-                    onSessionExpired(session)
-                } else {
-                    socialError = loadedSocial.message
+                    is GitHubRepositorySocialResult.Failed -> {
+                        if (loadedSocial.error == GitHubHttpError.UNAUTHORIZED) {
+                            onSessionExpired(session)
+                        } else {
+                            socialError = loadedSocial.message
+                        }
+                    }
+
+                    null -> {
+                        Unit
+                    }
                 }
             }
-
-            null -> {
-                Unit
-            }
+        } else {
+            socialDeferred?.cancel()
         }
-        loading = false
     }
     LaunchedEffect(result, repository.id, repository.fullName, session.user.login) {
         val expired =
@@ -355,11 +382,34 @@ internal fun GitHubRepositoryDetailScreen(
             }
         }
 
+        val createdIssue = createdIssueBanner
+        if (createdIssue != null) {
+            AccessibleStatusBanner(
+                text = "Issue #${createdIssue.number} criada",
+                modifier = Modifier.testTag("repo_detail_created_issue_banner"),
+                actions = {
+                    TextButton(
+                        onClick = {
+                            createdIssueBanner = null
+                            selectedCreatedIssue = createdIssue
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("repo_detail_created_issue_open_button"),
+                    ) {
+                        Text("Abrir issue")
+                    }
+                },
+            )
+        }
+
         val current = result
         val isFallbackOffline =
             current is GitHubRepositoryDetailResult.Failed &&
                 current.error != GitHubHttpError.UNAUTHORIZED &&
-                (isOffline || current.error == GitHubHttpError.NETWORK)
+                (isOffline || session.isOffline)
         val effectiveOffline =
             isOffline ||
                 (current is GitHubRepositoryDetailResult.Loaded && current.isOfflineCache) ||
@@ -456,17 +506,19 @@ internal fun GitHubRepositoryDetailScreen(
                                                         currentWatching = activeSocial.watching,
                                                     )
                                                 }
-                                            socialBusy = false
-                                            when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> {
-                                                    socialState = outcome.state
-                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                socialBusy = false
+                                                when (outcome) {
+                                                    is GitHubRepositorySocialResult.Loaded -> {
+                                                        socialState = outcome.state
+                                                    }
 
-                                                is GitHubRepositorySocialResult.Failed -> {
-                                                    if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        onSessionExpired(session)
-                                                    } else {
-                                                        socialError = outcome.message
+                                                    is GitHubRepositorySocialResult.Failed -> {
+                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            onSessionExpired(session)
+                                                        } else {
+                                                            socialError = outcome.message
+                                                        }
                                                     }
                                                 }
                                             }
@@ -504,17 +556,19 @@ internal fun GitHubRepositoryDetailScreen(
                                                         currentStarred = activeSocial.starred,
                                                     )
                                                 }
-                                            socialBusy = false
-                                            when (outcome) {
-                                                is GitHubRepositorySocialResult.Loaded -> {
-                                                    socialState = outcome.state
-                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                socialBusy = false
+                                                when (outcome) {
+                                                    is GitHubRepositorySocialResult.Loaded -> {
+                                                        socialState = outcome.state
+                                                    }
 
-                                                is GitHubRepositorySocialResult.Failed -> {
-                                                    if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        onSessionExpired(session)
-                                                    } else {
-                                                        socialError = outcome.message
+                                                    is GitHubRepositorySocialResult.Failed -> {
+                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            onSessionExpired(session)
+                                                        } else {
+                                                            socialError = outcome.message
+                                                        }
                                                     }
                                                 }
                                             }

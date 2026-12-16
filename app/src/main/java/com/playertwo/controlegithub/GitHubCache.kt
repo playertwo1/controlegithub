@@ -138,7 +138,7 @@ internal class SQLiteGitHubCacheStore(
     context: Context,
     dbName: String = "controlegithub_cache.db",
     private val nowMillis: () -> Long = System::currentTimeMillis,
-) : SQLiteOpenHelper(context, dbName, null, DATABASE_VERSION),
+) : SQLiteOpenHelper(context.applicationContext ?: context, dbName, null, DATABASE_VERSION),
     GitHubCacheStore {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(

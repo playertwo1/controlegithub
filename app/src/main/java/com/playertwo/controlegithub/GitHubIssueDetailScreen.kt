@@ -50,6 +50,18 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun hasUnsavedIssueEditChanges(
+    detail: GitHubIssueDetail,
+    editTitle: String,
+    editBody: String,
+    editLabels: String,
+    editAssignees: String,
+): Boolean =
+    editTitle != detail.issue.title ||
+        editBody != detail.body.orEmpty() ||
+        editLabels != detail.issue.labels.joinToString(", ") ||
+        editAssignees != detail.issue.assignees.joinToString(", ")
+
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubIssueDetailScreen(
@@ -87,12 +99,19 @@ internal fun GitHubIssueDetailScreen(
     val offlineReconnect = LocalOfflineReconnect.current
     var detail by remember(issue.identity, session.accessToken) { mutableStateOf<GitHubIssueDetailResult?>(null) }
     var loadingDetail by remember(issue.identity, session.accessToken) { mutableStateOf(false) }
-    var comments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(emptyList<GitHubIssueComment>()) }
-    var commentsLoaded by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var hasMoreComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var loadingComments by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
-    var commentsError by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<String?>(null) }
-    var commentsRetryAt by remember(issue.identity, session.accessToken, refreshVersion) { mutableStateOf<Long?>(null) }
+    val commentsState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = Triple(issue.identity, session.accessToken, refreshVersion),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubIssueCommentPager::cancel,
+        )
+    val comments = commentsState.items
+    val commentsLoaded = commentsState.loaded
+    val hasMoreComments = commentsState.hasNext
+    val loadingComments = commentsState.loading
+    val commentsError = commentsState.errorMessage
+    val commentsRetryAt = commentsState.retryAt
     val sessionExpiryReported = remember(issue.identity, session.accessToken) { AtomicBoolean(false) }
 
     fun reportSessionExpiredOnce() {
@@ -115,6 +134,7 @@ internal fun GitHubIssueDetailScreen(
     var editSubmitting by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var editTitleError by remember { mutableStateOf<String?>(null) }
+    var showDiscardEditDialog by rememberSaveable(issue.identity) { mutableStateOf(false) }
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-comment")
     val editDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-edit")
@@ -143,41 +163,37 @@ internal fun GitHubIssueDetailScreen(
     var stateChangeError by remember { mutableStateOf<String?>(null) }
     var pendingStateChange by rememberSaveable(issue.identity) { mutableStateOf<GitHubIssueState?>(null) }
 
-    suspend fun loadComments() {
-        if (loadingComments || (commentsLoaded && !hasMoreComments && commentsError == null)) return
-        loadingComments = true
-        commentsError = null
-        commentsRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { pager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    comments = result.items
-                    hasMoreComments = result.hasNext
-                    commentsLoaded = true
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    comments = result.items
-                    commentsRetryAt = result.retryAtEpochMillis
-                    commentsError = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPageResult.Failed -> {
-                    comments = result.items
-                    commentsError = result.message
-                }
-            }
-        } finally {
-            loadingComments = false
+    fun exitEditMode() {
+        showDiscardEditDialog = false
+        scope.launch {
+            deleteMarkdownDraft(drafts, editDraftKey)
+            editingIssue = false
+            editError = null
+            editTitleError = null
         }
     }
 
+    fun requestExitEditMode() {
+        val loadedDetail = (detail as? GitHubIssueDetailResult.Loaded)?.detail
+        if (
+            loadedDetail != null &&
+            hasUnsavedIssueEditChanges(
+                detail = loadedDetail,
+                editTitle = editTitle,
+                editBody = editBody,
+                editLabels = editLabels,
+                editAssignees = editAssignees,
+            )
+        ) {
+            showDiscardEditDialog = true
+        } else {
+            exitEditMode()
+        }
+    }
     val handleBack: () -> Unit = {
         if (!commentSubmitting && !editSubmitting && !stateChanging) {
             if (editingIssue) {
-                editingIssue = false
-                editError = null
-                editTitleError = null
+                requestExitEditMode()
             } else {
                 onBack()
             }
@@ -187,11 +203,14 @@ internal fun GitHubIssueDetailScreen(
     BackHandler(enabled = isActive, onBack = handleBack)
     LaunchedEffect(loader, issue.identity, refreshVersion, isOffline) {
         loadingDetail = true
-        detail = withContext(Dispatchers.IO) { loader.load(issue) }
-        loadingDetail = false
+        val loaded = withContext(Dispatchers.IO) { loader.load(issue) }
+        withContext(Dispatchers.Main.immediate) {
+            detail = loaded
+            loadingDetail = false
+        }
     }
     LaunchedEffect(detail, pager, refreshVersion) {
-        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) loadComments()
+        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) commentsState.loadNext()
     }
     LaunchedEffect(detail, commentsError) {
         val expired =
@@ -199,7 +218,6 @@ internal fun GitHubIssueDetailScreen(
                 commentsError == GitHubHttpError.UNAUTHORIZED.userMessage
         if (expired) reportSessionExpiredOnce()
     }
-    DisposableEffect(pager) { onDispose { pager.cancel() } }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
 
     ResponsiveScreenColumn(
@@ -225,7 +243,7 @@ internal fun GitHubIssueDetailScreen(
         val isFallbackOffline =
             current is GitHubIssueDetailResult.Failed &&
                 current.error != GitHubHttpError.UNAUTHORIZED &&
-                (isOffline || current.error == GitHubHttpError.NETWORK)
+                (isOffline || session.isOffline)
         val effectiveOffline =
             isOffline ||
                 (current is GitHubIssueDetailResult.Loaded && current.isOfflineCache) ||
@@ -337,11 +355,7 @@ internal fun GitHubIssueDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
-                            onClick = {
-                                editingIssue = false
-                                editError = null
-                                editTitleError = null
-                            },
+                            onClick = ::requestExitEditMode,
                             enabled = !editSubmitting,
                             modifier = Modifier.testTag("issue_edit_cancel_button"),
                         ) {
@@ -375,31 +389,39 @@ internal fun GitHubIssueDetailScreen(
                                         }
                                     when (result) {
                                         is EditIssueResult.Success -> {
-                                            drafts?.delete(editDraftKey)
-                                            detail = GitHubIssueDetailResult.Loaded(result.detail)
-                                            editingIssue = false
-                                            editSubmitting = false
+                                            deleteMarkdownDraft(drafts, editDraftKey)
+                                            withContext(Dispatchers.Main.immediate) {
+                                                detail = GitHubIssueDetailResult.Loaded(result.detail)
+                                                editingIssue = false
+                                                editSubmitting = false
+                                            }
                                         }
 
                                         EditIssueResult.EmptyTitle -> {
-                                            editTitleError = "O título da issue não pode ficar em branco."
-                                            editSubmitting = false
+                                            withContext(Dispatchers.Main.immediate) {
+                                                editTitleError = "O título da issue não pode ficar em branco."
+                                                editSubmitting = false
+                                            }
                                         }
 
                                         EditIssueResult.Offline -> {
-                                            editError = "Não é possível editar issues no modo offline."
-                                            editSubmitting = false
+                                            withContext(Dispatchers.Main.immediate) {
+                                                editError = "Não é possível editar issues no modo offline."
+                                                editSubmitting = false
+                                            }
                                         }
 
                                         is EditIssueResult.Failure -> {
-                                            editSubmitting = false
-                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                reportSessionExpiredOnce()
-                                            }
-                                            if (result.statusCode == 403) {
-                                                editError = "Você não tem permissão para editar esta issue."
-                                            } else {
-                                                editError = result.error.userMessage
+                                            withContext(Dispatchers.Main.immediate) {
+                                                editSubmitting = false
+                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                    reportSessionExpiredOnce()
+                                                }
+                                                if (result.statusCode == 403) {
+                                                    editError = "Você não tem permissão para editar esta issue."
+                                                } else {
+                                                    editError = result.error.userMessage
+                                                }
                                             }
                                         }
                                     }
@@ -420,6 +442,29 @@ internal fun GitHubIssueDetailScreen(
                                 Text("Salvar alterações")
                             }
                         }
+                    }
+                    if (showDiscardEditDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showDiscardEditDialog = false },
+                            title = { Text("Descartar alterações?") },
+                            text = { Text("As alterações não salvas desta issue serão descartadas.") },
+                            confirmButton = {
+                                Button(
+                                    onClick = ::exitEditMode,
+                                    modifier = Modifier.testTag("issue_edit_discard_confirm_button"),
+                                ) {
+                                    Text("Descartar")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { showDiscardEditDialog = false },
+                                    modifier = Modifier.testTag("issue_edit_discard_cancel_button"),
+                                ) {
+                                    Text("Continuar editando")
+                                }
+                            },
+                        )
                     }
                 } else {
                     Row(
@@ -534,26 +579,28 @@ internal fun GitHubIssueDetailScreen(
                                                                 isOffline = effectiveOffline,
                                                             )
                                                         }
-                                                    stateChanging = false
-                                                    when (result) {
-                                                        is MutateIssueStateResult.Success -> {
-                                                            detail = GitHubIssueDetailResult.Loaded(result.detail)
-                                                        }
-
-                                                        is MutateIssueStateResult.Failure -> {
-                                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                                reportSessionExpiredOnce()
+                                                    withContext(Dispatchers.Main.immediate) {
+                                                        stateChanging = false
+                                                        when (result) {
+                                                            is MutateIssueStateResult.Success -> {
+                                                                detail = GitHubIssueDetailResult.Loaded(result.detail)
                                                             }
-                                                            stateChangeError =
-                                                                if (result.statusCode == 403) {
-                                                                    "Você não tem permissão para alterar o estado desta issue."
-                                                                } else {
-                                                                    result.error.userMessage
-                                                                }
-                                                        }
 
-                                                        MutateIssueStateResult.Offline -> {
-                                                            stateChangeError = "Não é possível alterar o estado da issue no modo offline."
+                                                            is MutateIssueStateResult.Failure -> {
+                                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                                    reportSessionExpiredOnce()
+                                                                }
+                                                                stateChangeError =
+                                                                    if (result.statusCode == 403) {
+                                                                        "Você não tem permissão para alterar o estado desta issue."
+                                                                    } else {
+                                                                        result.error.userMessage
+                                                                    }
+                                                            }
+
+                                                            MutateIssueStateResult.Offline -> {
+                                                                stateChangeError = "Não é possível alterar o estado da issue no modo offline."
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -636,12 +683,12 @@ internal fun GitHubIssueDetailScreen(
                         retryAtEpochMillis = commentsRetryAt,
                         retryEnabled = !loadingComments,
                         retryButtonTag = "issue-comments-retry",
-                        onRetry = { scope.launch { loadComments() } },
+                        onRetry = { scope.launch { commentsState.loadNext() } },
                     )
                 }
                 if (hasMoreComments && commentsError == null) {
                     TextButton(
-                        onClick = { scope.launch { loadComments() } },
+                        onClick = { scope.launch { commentsState.loadNext() } },
                         enabled = !loadingComments,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -657,6 +704,7 @@ internal fun GitHubIssueDetailScreen(
                     AccessibleStatusBanner(
                         text = "Modo offline: Conexão necessária para comentar ou editar issues.",
                         isError = true,
+                        modifier = Modifier.testTag("issue_comment_offline_banner"),
                         actionLabel = if (offlineReconnect != null) "Reconectar" else null,
                         onAction =
                             offlineReconnect?.let { reconnect ->
@@ -719,31 +767,39 @@ internal fun GitHubIssueDetailScreen(
                                         }
                                     when (result) {
                                         is CreateIssueCommentResult.Success -> {
-                                            drafts?.delete(commentDraftKey)
-                                            comments = comments + result.comment
-                                            newCommentText = ""
-                                            commentSubmitting = false
+                                            deleteMarkdownDraft(drafts, commentDraftKey)
+                                            withContext(Dispatchers.Main.immediate) {
+                                                commentsState.updateItems { it + result.comment }
+                                                newCommentText = ""
+                                                commentSubmitting = false
+                                            }
                                         }
 
                                         CreateIssueCommentResult.EmptyBody -> {
-                                            commentFieldError = "O comentário não pode ficar em branco."
-                                            commentSubmitting = false
+                                            withContext(Dispatchers.Main.immediate) {
+                                                commentFieldError = "O comentário não pode ficar em branco."
+                                                commentSubmitting = false
+                                            }
                                         }
 
                                         CreateIssueCommentResult.Offline -> {
-                                            commentError = "Não é possível comentar no modo offline."
-                                            commentSubmitting = false
+                                            withContext(Dispatchers.Main.immediate) {
+                                                commentError = "Não é possível comentar no modo offline."
+                                                commentSubmitting = false
+                                            }
                                         }
 
                                         is CreateIssueCommentResult.Failure -> {
-                                            commentSubmitting = false
-                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                reportSessionExpiredOnce()
-                                            }
-                                            if (result.statusCode == 403) {
-                                                commentError = "Você não tem permissão para comentar nesta issue."
-                                            } else {
-                                                commentError = result.error.userMessage
+                                            withContext(Dispatchers.Main.immediate) {
+                                                commentSubmitting = false
+                                                if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                    reportSessionExpiredOnce()
+                                                }
+                                                if (result.statusCode == 403) {
+                                                    commentError = "Você não tem permissão para comentar nesta issue."
+                                                } else {
+                                                    commentError = result.error.userMessage
+                                                }
                                             }
                                         }
                                     }

@@ -77,6 +77,7 @@ internal fun AccessibleStatusBanner(
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     leadingIcon: ImageVector? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     actionLabel: String? = null,
     actionTestTag: String? = null,
     onAction: (() -> Unit)? = null,
@@ -86,14 +87,22 @@ internal fun AccessibleStatusBanner(
     val contentColor =
         if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
     val hasAction = !actionLabel.isNullOrBlank() && onAction != null
+    val hasInteractiveAction = actions != null || hasAction
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        modifier = modifier.fillMaxWidth().then(if (hasAction) Modifier else Modifier.politeLiveRegion()),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(if (hasInteractiveAction) Modifier else Modifier.politeLiveRegion()),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier =
+                Modifier.padding(
+                    horizontal = 14.dp,
+                    vertical = if (!hasInteractiveAction) 12.dp else 6.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -105,26 +114,55 @@ internal fun AccessibleStatusBanner(
                 color = contentColor,
                 fontSize = 13.sp,
                 fontWeight = if (isError) FontWeight.Normal else FontWeight.Medium,
-                modifier = Modifier.weight(1f).then(if (hasAction) Modifier.politeLiveRegion() else Modifier),
-            )
-            if (hasAction) {
-                TextButton(
-                    onClick = onAction!!,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier =
+                modifier =
+                    if (hasInteractiveAction) {
                         Modifier
-                            .minTouchTargetHeight()
-                            .then(actionTestTag?.let(Modifier::testTag) ?: Modifier),
-                ) {
-                    Text(
-                        text = actionLabel!!,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
-                    )
-                }
+                            .weight(1f)
+                            .politeLiveRegion()
+                    } else {
+                        Modifier
+                    },
+            )
+            if (actions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    content = actions,
+                )
+            }
+            if (hasAction) {
+                StatusBannerActionButton(
+                    label = actionLabel!!,
+                    testTag = actionTestTag,
+                    color = if (isError) contentColor else MaterialTheme.colorScheme.primary,
+                    onClick = onAction!!,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun StatusBannerActionButton(
+    label: String,
+    testTag: String?,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        modifier =
+            Modifier
+                .minTouchTargetHeight()
+                .then(testTag?.let(Modifier::testTag) ?: Modifier),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+        )
     }
 }
 

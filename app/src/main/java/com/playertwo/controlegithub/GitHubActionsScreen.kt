@@ -296,63 +296,29 @@ private fun <T> ActionsPagedList(
     item: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var values by remember(pager) { mutableStateOf(emptyList<T>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var error by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var sessionExpiryReported by remember(pager) { mutableStateOf(false) }
+    val pagedState =
+        rememberPagedListState(
+            pager = pager,
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPaginator<T>::cancel,
+            config =
+                PagedListConfig(
+                    markLoadedOnError = true,
+                    unauthorizedOnceKey = pager,
+                    hooks = PagedListHooks(onUnauthorized = onSessionExpired),
+                ),
+        )
+    val values = pagedState.items
+    val hasNext = pagedState.hasNext
+    val loaded = pagedState.loaded
+    val loading = pagedState.loading
+    val error = pagedState.errorMessage
+    val retryAt = pagedState.retryAt
     val listState = remember(pager) { LazyListState() }
-
-    suspend fun loadNext() {
-        if (loading) return
-        loading = true
-        error = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { pager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        values = result.items
-                        hasNext = result.hasNext
-                        loaded = true
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        values = result.items
-                        loaded = true
-                        retryAt = result.retryAtEpochMillis
-                        error = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        values = result.items
-                        loaded = true
-                        error = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && !sessionExpiryReported) {
-                            sessionExpiryReported = true
-                            onSessionExpired()
-                        }
-                    }
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            withContext(Dispatchers.Main.immediate) {
-                loaded = true
-                error = GitHubHttpError.UNEXPECTED.userMessage
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
 
     LaunchedEffect(pager) {
         listState.scrollToItem(0)
-        loadNext()
+        pagedState.loadNext()
     }
     LaunchedEffect(pager, loading) {
         onLoadingChange(loading)
@@ -360,7 +326,6 @@ private fun <T> ActionsPagedList(
     DisposableEffect(pager) {
         onDispose {
             onLoadingChange(false)
-            pager.cancel()
         }
     }
 
@@ -390,13 +355,13 @@ private fun <T> ActionsPagedList(
                     message = message,
                     retryAtEpochMillis = retryAt,
                     retryEnabled = !loading,
-                    onRetry = { scope.launch { loadNext() } },
+                    onRetry = { scope.launch { pagedState.loadNext() } },
                 )
             }
         }
         if (hasNext && error == null) {
             item {
-                TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
+                TextButton(onClick = { scope.launch { pagedState.loadNext() } }, enabled = !loading) {
                     Text(if (loading) "Carregando…" else "Carregar mais")
                 }
             }

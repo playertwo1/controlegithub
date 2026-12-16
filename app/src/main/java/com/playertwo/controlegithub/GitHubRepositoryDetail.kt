@@ -1,5 +1,9 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
@@ -75,50 +79,63 @@ internal class GitHubRepositoryDetailLoader(
     private val accountLogin: String? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    fun load(repository: GitHubRepository): GitHubRepositoryDetailResult {
-        val route = repositoryRoute(repository.owner, repository.name)
-        val cachedRepo = readCache(route)
-        val repoOutcome = loadMetadata(repository, route, cachedRepo)
-        if (repoOutcome is RepoLoadOutcome.Failed) {
-            return GitHubRepositoryDetailResult.Failed(repoOutcome.error, repoOutcome.retryAtEpochMillis)
-        }
-        val loadedRepo = repoOutcome as RepoLoadOutcome.Success
-        val resolvedMetadata =
-            if (
-                !loadedRepo.isOfflineCache &&
-                isEmptyRepositoryCandidate(loadedRepo.detail.archived, loadedRepo.detail.sizeKb)
-            ) {
-                val empty =
-                    confirmRepositoryEmpty(client, accessToken, repository.owner, repository.name).status ==
-                        RepositoryEmptyStatus.EMPTY
-                if (empty) loadedRepo.detail.copy(confirmedEmpty = true) else loadedRepo.detail
-            } else {
-                loadedRepo.detail
+    suspend fun load(repository: GitHubRepository): GitHubRepositoryDetailResult =
+        withContext(Dispatchers.IO) {
+            val route = repositoryRoute(repository.owner, repository.name)
+            val cachedRepo = readCache(route)
+            val repoOutcome = loadMetadata(repository, route, cachedRepo)
+            if (repoOutcome is RepoLoadOutcome.Failed) {
+                return@withContext GitHubRepositoryDetailResult.Failed(
+                    repoOutcome.error,
+                    repoOutcome.retryAtEpochMillis,
+                )
+            }
+            val loadedRepo = repoOutcome as RepoLoadOutcome.Success
+            val readmePath = readmeRoute(route, loadedRepo.detail.defaultBranch)
+            val cachedReadme = readCache(readmePath) ?: readCache("$route/readme")
+            if (loadedRepo.isOfflineCache) {
+                val offlineReadme =
+                    cachedReadme?.let { entry ->
+                        runCatching { GitHubReadmeResult.Found(parseGitHubReadme(entry.payload)) }.getOrNull()
+                    } ?: GitHubReadmeResult.Failed(GitHubHttpError.NETWORK)
+                return@withContext GitHubRepositoryDetailResult.Loaded(
+                    detail = loadedRepo.detail,
+                    readme = offlineReadme,
+                    isOfflineCache = true,
+                    cachedAtMillis = loadedRepo.cachedAtMillis,
+                )
             }
 
-        val readmePath = readmeRoute(route, resolvedMetadata.defaultBranch)
-        val cachedReadme = readCache(readmePath) ?: readCache("$route/readme")
-        if (loadedRepo.isOfflineCache) {
-            val offlineReadme =
-                cachedReadme?.let { entry ->
-                    runCatching { GitHubReadmeResult.Found(parseGitHubReadme(entry.payload)) }.getOrNull()
-                } ?: GitHubReadmeResult.Failed(GitHubHttpError.NETWORK)
-            return GitHubRepositoryDetailResult.Loaded(
-                detail = resolvedMetadata,
-                readme = offlineReadme,
-                isOfflineCache = true,
-                cachedAtMillis = loadedRepo.cachedAtMillis,
-            )
-        }
+            coroutineScope {
+                val emptyProbeDeferred =
+                    if (isEmptyRepositoryCandidate(loadedRepo.detail.archived, loadedRepo.detail.sizeKb)) {
+                        async {
+                            val probe =
+                                confirmRepositoryEmpty(
+                                    client,
+                                    accessToken,
+                                    repository.owner,
+                                    repository.name,
+                                )
+                            probe.status == RepositoryEmptyStatus.EMPTY
+                        }
+                    } else {
+                        null
+                    }
+                val readmeDeferred = async { loadReadme(readmePath, cachedReadme) }
 
-        val readmeOutcome = loadReadme(readmePath, cachedReadme)
-        return GitHubRepositoryDetailResult.Loaded(
-            detail = resolvedMetadata,
-            readme = readmeOutcome.readme,
-            isOfflineCache = readmeOutcome.isOfflineCache,
-            cachedAtMillis = readmeOutcome.cachedAtMillis,
-        )
-    }
+                val confirmedEmpty = emptyProbeDeferred?.await() ?: false
+                val resolvedMetadata =
+                    if (confirmedEmpty) loadedRepo.detail.copy(confirmedEmpty = true) else loadedRepo.detail
+                val readmeOutcome = readmeDeferred.await()
+                GitHubRepositoryDetailResult.Loaded(
+                    detail = resolvedMetadata,
+                    readme = readmeOutcome.readme,
+                    isOfflineCache = readmeOutcome.isOfflineCache,
+                    cachedAtMillis = readmeOutcome.cachedAtMillis,
+                )
+            }
+        }
 
     private fun loadMetadata(
         repository: GitHubRepository,

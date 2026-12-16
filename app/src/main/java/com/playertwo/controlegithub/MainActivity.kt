@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +59,9 @@ class MainActivity : ComponentActivity() {
             val favoriteOperations = remember { Mutex() }
             val apiClient = remember(context) { GitHubHttpClient() }
             val cacheStore = remember(context) { SQLiteGitHubCacheStore(context) }
+            DisposableEffect(cacheStore) {
+                onDispose { cacheStore.close() }
+            }
             val draftStore = remember(context) { DataStoreMarkdownDraftStore(context) }
             val sessions =
                 remember(context) {
@@ -178,8 +182,10 @@ class MainActivity : ComponentActivity() {
                 val callback =
                     object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
-                            if (currentSessionState.value?.isOffline == true) {
-                                scope.launch { revalidateOfflineSession() }
+                            scope.launch(Dispatchers.Main.immediate) {
+                                if (currentSessionState.value?.isOffline == true) {
+                                    revalidateOfflineSession()
+                                }
                             }
                         }
 
@@ -190,8 +196,12 @@ class MainActivity : ComponentActivity() {
                             val validated =
                                 networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                                     networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                            if (validated && currentSessionState.value?.isOffline == true) {
-                                scope.launch { revalidateOfflineSession() }
+                            if (validated) {
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (currentSessionState.value?.isOffline == true) {
+                                        revalidateOfflineSession()
+                                    }
+                                }
                             }
                         }
                     }
@@ -317,7 +327,7 @@ class MainActivity : ComponentActivity() {
                                         } catch (_: Exception) {
                                         }
                                         try {
-                                            draftStore.clearAccount(login)
+                                            markdownDraftWriter.clearAccount(draftStore, login)
                                         } catch (_: Exception) {
                                         }
                                         try {
@@ -349,7 +359,7 @@ class MainActivity : ComponentActivity() {
                                         } catch (_: Exception) {
                                         }
                                         try {
-                                            draftStore.clearAccount(login)
+                                            markdownDraftWriter.clearAccount(draftStore, login)
                                         } catch (_: Exception) {
                                         }
                                         try {
@@ -634,18 +644,14 @@ internal fun ControleApp(
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.fillMaxSize().then(
-                            if (routeStack.isNotEmpty()) Modifier.clearAndSetSemantics { } else Modifier,
+                            if (routeStack.isNotEmpty() || appearanceOpen) {
+                                Modifier.clearAndSetSemantics { }
+                            } else {
+                                Modifier
+                            },
                         ),
                     ) {
-                        if (appearanceOpen && routeStack.isEmpty()) {
-                            AppearanceScreen(
-                                Modifier.padding(padding),
-                                themeMode,
-                                preferenceError,
-                                onBack = { appearanceOpen = false },
-                                onThemeModeChange = onThemeModeChange,
-                            )
-                        } else if (!started) {
+                        if (!started) {
                             Welcome(
                                 Modifier.padding(padding),
                                 sessionRestoring,
@@ -745,7 +751,14 @@ internal fun ControleApp(
                                 externalReadNotificationIds = readNotificationIds,
                             )
                         } else {
-                            LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            val demoListState = rememberLazyListState()
+                            LaunchedEffect(page, selectedName) { demoListState.scrollToItem(0) }
+                            LazyColumn(
+                                modifier = Modifier.padding(padding).fillMaxSize(),
+                                state = demoListState,
+                                contentPadding = PaddingValues(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
                                 item {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("CONTROLE / GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -811,31 +824,11 @@ internal fun ControleApp(
                                             items(DemoData.repositories.take(2)) { repo -> RepoCard(repo) { selectedName = repo.name } }
                                         }
 
-                                        1 -> {
-                                            Unit
-                                        }
-
-                                        2 -> {
-                                            if (session != null) {
-                                                item { NotIntegratedScreen("Seu trabalho", "Issues e pull requests") }
-                                            } else {
-                                                item { Section("Issues e pull requests") }
-                                                item { WorkCard("ISSUE #18", "Preparar primeira versão Android", "controlegithub · planejamento") }
-                                                item { WorkCard("PR #12", "Adicionar tema e navegação", "controlegithub · em revisão") }
-                                                item { WorkCard("ISSUE #7", "Documentar padrões de projeto", "ideias_standard · documentação") }
-                                                item { Text("Triagem e ações no GitHub estarão disponíveis após a integração da conta.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                            }
-                                        }
-
                                         3 -> {
-                                            if (session != null) {
-                                                item { NotIntegratedScreen("Avisos", "Notificações do GitHub") }
-                                            } else {
-                                                item { Section("Caixa de entrada") }
-                                                item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
-                                                item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
-                                                item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                            }
+                                            item { Section("Caixa de entrada") }
+                                            item { WorkCard("REVISÃO", "Uma revisão está esperando", "controlegithub · PR #12") }
+                                            item { WorkCard("MENÇÃO", "Você foi mencionado em uma issue", "ideias_standard · issue #7") }
+                                            item { Text("Exemplos de notificações. Nenhuma conta está conectada.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                         }
                                     }
                                 }
@@ -916,7 +909,7 @@ internal fun ControleApp(
                                                     isOffline = route.isOffline || activeSession.isOffline,
                                                     onBack = popRoute,
                                                     onCreateIssue = {
-                                                        appNavigator.replaceTop(
+                                                        appNavigator.push(
                                                             AppRoute.RepositoryCreateIssue(
                                                                 repositoryFullName = route.repository.fullName,
                                                                 isOffline = route.isOffline || activeSession.isOffline,
@@ -926,6 +919,7 @@ internal fun ControleApp(
                                                     onSessionExpired = onSessionExpired,
                                                     onAppearance = { appearanceOpen = true },
                                                     isActive = isActive,
+                                                    externalRefreshVersion = repositoryRefreshVersion,
                                                 )
                                             }
 
@@ -1011,19 +1005,24 @@ internal fun ControleApp(
                                     }
                                 }
                             }
-                            if (appearanceOpen) {
-                                Surface(
-                                    modifier = Modifier.fillMaxSize().zIndex((routeStack.size + MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1).toFloat()),
-                                    color = MaterialTheme.colorScheme.background,
-                                ) {
-                                    AppearanceScreen(
-                                        Modifier,
-                                        themeMode,
-                                        preferenceError,
-                                        onBack = { appearanceOpen = false },
-                                        onThemeModeChange = onThemeModeChange,
-                                    )
-                                }
+                        }
+                    }
+                    if (appearanceOpen) {
+                        Surface(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .zIndex((routeStack.size + MAX_GITHUB_MARKDOWN_ROUTE_DEPTH + 1).toFloat()),
+                            color = MaterialTheme.colorScheme.background,
+                        ) {
+                            Box(Modifier.padding(padding).fillMaxSize()) {
+                                AppearanceScreen(
+                                    Modifier,
+                                    themeMode,
+                                    preferenceError,
+                                    onBack = { appearanceOpen = false },
+                                    onThemeModeChange = onThemeModeChange,
+                                )
                             }
                         }
                     }

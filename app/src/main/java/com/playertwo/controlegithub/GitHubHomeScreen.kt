@@ -170,7 +170,7 @@ internal class GitHubHomeState(
     var profileOfflineCache: Boolean by mutableStateOf(false)
     var profileCachedAtMillis: Long? by mutableStateOf(null)
     var profileError: String? by mutableStateOf(null)
-    var profileRetryAt: Long? by mutableStateOf(null)
+    var profileErrorRetryAt: Long? by mutableStateOf(null)
     var summary: DailySummary? by mutableStateOf(null)
     var summaryLoaded: Boolean by mutableStateOf(false)
     var recentRepositories: List<RecentRepositoryEntry> by mutableStateOf(emptyList())
@@ -219,7 +219,7 @@ internal class GitHubHomeState(
         profileOfflineCache = false
         profileCachedAtMillis = null
         profileError = null
-        profileRetryAt = null
+        profileErrorRetryAt = null
         summary = null
         summaryLoaded = false
         recentRepositories = emptyList()
@@ -280,7 +280,6 @@ internal fun GitHubHomeScreen(
         LocalRecentRepositoriesStore.current ?: remember(context) {
             DataStoreRecentRepositoriesStore(context)
         }
-
     LaunchedEffect(homeState, session.user.login, session.accessToken, session.initialProfile) {
         homeState.syncSession(session)
     }
@@ -319,13 +318,14 @@ internal fun GitHubHomeScreen(
         val targetRefresh = homeState.refreshVersion
         homeState.profileLoading = true
         homeState.profileError = null
-        homeState.profileRetryAt = null
+        homeState.profileErrorRetryAt = null
         try {
             val loader = GitHubProfileLoader(client = client, cacheStore = cacheStore)
             when (val result = loader.load(session)) {
                 is GitHubProfileLoadResult.Loaded -> {
                     homeState.profile = result.profile
                     homeState.profileLoaded = true
+                    homeState.profileErrorRetryAt = null
                     homeState.profileOfflineCache = result.isOfflineCache
                     homeState.profileCachedAtMillis = result.cachedAtMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
@@ -334,6 +334,7 @@ internal fun GitHubHomeScreen(
                 GitHubProfileLoadResult.Unauthorized -> {
                     homeState.profile = null
                     homeState.profileLoaded = false
+                    homeState.profileErrorRetryAt = null
                     homeState.profileOfflineCache = false
                     homeState.profileCachedAtMillis = null
                     homeState.handledProfileRefreshVersion = targetRefresh
@@ -342,7 +343,7 @@ internal fun GitHubHomeScreen(
 
                 is GitHubProfileLoadResult.Failed -> {
                     homeState.profileError = result.message
-                    homeState.profileRetryAt = result.retryAtEpochMillis
+                    homeState.profileErrorRetryAt = result.retryAtEpochMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
                 }
             }
@@ -395,6 +396,7 @@ internal fun GitHubHomeScreen(
     val profile = homeState.profile
     val loading = homeState.profileLoading
     val error = homeState.profileError
+    val errorRetryAt = homeState.profileErrorRetryAt
     val summary = providedSummary ?: homeState.summary
     val recentRepositories = homeState.recentRepositories
 
@@ -475,22 +477,17 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
-                onRetry =
-                    if (homeState.profileError == null) {
-                        { homeState.summaryRefreshVersion++ }
-                    } else {
-                        null
-                    },
+                onRetry = { homeState.summaryRefreshVersion++ },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
         if (loading && profile != null) Text("Atualizando perfil…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        homeState.profileError?.let { message ->
+        error?.let { message ->
             GitHubErrorBanner(
                 message = message,
-                retryAtEpochMillis = homeState.profileRetryAt,
-                retryEnabled = !homeState.profileLoading,
+                retryAtEpochMillis = errorRetryAt,
+                retryEnabled = !loading,
                 retryButtonTag = "home_profile_retry_button",
                 onRetry = { homeState.refreshVersion++ },
             )
@@ -784,21 +781,5 @@ private fun AccountMetric(
             Text(value?.toString() ?: "Indisponível", fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
         }
-    }
-}
-
-@Composable
-internal fun NotIntegratedScreen(
-    title: String,
-    feature: String,
-) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Ainda não integrado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        Text("$feature aparecerá aqui quando essa integração estiver disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

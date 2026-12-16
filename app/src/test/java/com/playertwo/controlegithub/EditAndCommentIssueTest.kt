@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
@@ -129,6 +130,68 @@ class EditAndCommentIssueTest {
             assertEquals("PATCH", fixture.requestMethod.get())
             assertEquals("/repos/playertwo1/controlegithub/issues/42", fixture.requestPath.get())
         }
+
+    @Test
+    fun hasUnsavedIssueEditChangesDetectsDirtyTitleBodyLabelsAndAssignees() {
+        val issue =
+            GitHubIssue(
+                number = 42,
+                title = "Issue original",
+                state = GitHubIssueState.OPEN,
+                repository = "playertwo1/controlegithub",
+                author = "playertwo1",
+                assignees = listOf("alice", "bob"),
+                labels = listOf("bug", "ux"),
+                updatedAt = null,
+            )
+        val detail = GitHubIssueDetail(issue = issue, body = "Descrição original")
+
+        assertFalse(
+            hasUnsavedIssueEditChanges(
+                detail = detail,
+                editTitle = "Issue original",
+                editBody = "Descrição original",
+                editLabels = "bug, ux",
+                editAssignees = "alice, bob",
+            ),
+        )
+        assertTrue(
+            hasUnsavedIssueEditChanges(
+                detail = detail,
+                editTitle = "Issue editada",
+                editBody = "Descrição original",
+                editLabels = "bug, ux",
+                editAssignees = "alice, bob",
+            ),
+        )
+        assertTrue(
+            hasUnsavedIssueEditChanges(
+                detail = detail,
+                editTitle = "Issue original",
+                editBody = "Descrição editada",
+                editLabels = "bug, ux",
+                editAssignees = "alice, bob",
+            ),
+        )
+        assertTrue(
+            hasUnsavedIssueEditChanges(
+                detail = detail,
+                editTitle = "Issue original",
+                editBody = "Descrição original",
+                editLabels = "bug",
+                editAssignees = "alice, bob",
+            ),
+        )
+        assertTrue(
+            hasUnsavedIssueEditChanges(
+                detail = detail,
+                editTitle = "Issue original",
+                editBody = "Descrição original",
+                editLabels = "bug, ux",
+                editAssignees = "alice",
+            ),
+        )
+    }
 
     private fun sampleIssue() =
         GitHubIssue(

@@ -138,18 +138,37 @@ internal fun GitHubRepositoriesScreen(
         }
     }
     var recentRepositories by remember(accountLogin) { mutableStateOf(emptyList<RecentRepositoryEntry>()) }
-    var repositories by remember(client, accountLogin) { mutableStateOf(emptyList<GitHubRepository>()) }
+    val repositoriesState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = Pair(client, accountLogin),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubRepositoryPager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    preserveItemsAcrossPagerReset = true,
+                    hooks =
+                        PagedListHooks(
+                            mapErrorMessage = { error, message ->
+                                if (error == GitHubHttpError.UNAUTHORIZED && session != null) null else message
+                            },
+                            onUnauthorized = { session?.let(onSessionExpired) },
+                        ),
+                ),
+        )
+    val repositories = repositoriesState.items
     var emptyProbeResults by remember(client, accountLogin) {
         mutableStateOf<Map<Long, RepositoryEmptyStatus>>(emptyMap())
     }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var retryPending by remember(pager) { mutableStateOf(false) }
-    var isOfflineCache by remember(client, accountLogin) { mutableStateOf(false) }
-    var cachedAtMillis by remember(client, accountLogin) { mutableStateOf<Long?>(null) }
-    var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
+    val hasNext = repositoriesState.hasNext
+    val loaded = repositoriesState.loaded
+    val loading = repositoriesState.loading
+    val retryPending = repositoriesState.retryPending
+    val isOfflineCache = repositoriesState.isOfflineCache
+    val cachedAtMillis = repositoriesState.cachedAtMillis
+    val errorMessage = repositoriesState.errorMessage
+    val retryAt = repositoriesState.retryAt
     var selectedRepository by rememberSaveable(stateSaver = GitHubRepositorySaver) {
         mutableStateOf<GitHubRepository?>(null)
     }
@@ -179,13 +198,31 @@ internal fun GitHubRepositoriesScreen(
     var globalQuery by remember(client, accountLogin) { mutableStateOf("") }
     var globalTrendingPeriod by remember(client, accountLogin) { mutableStateOf(GitHubTrendingPeriod.DAY) }
     var globalPager by remember(client, accessToken) { mutableStateOf<GitHubGlobalRepositorySearchPager?>(null) }
-    var globalResults by remember(client, accountLogin) { mutableStateOf(emptyList<GitHubRepository>()) }
-    var globalHasNext by remember(client, accountLogin) { mutableStateOf(false) }
-    var globalLoaded by remember(client, accountLogin) { mutableStateOf(false) }
-    var globalLoading by remember(client, accountLogin) { mutableStateOf(false) }
-    var globalRetryPending by remember(client, accountLogin) { mutableStateOf(false) }
-    var globalErrorMessage by remember(client, accountLogin) { mutableStateOf<String?>(null) }
-    var globalRetryAt by remember(client, accountLogin) { mutableStateOf<Long?>(null) }
+    val globalState =
+        rememberPagedListState(
+            pager = globalPager,
+            stateKey = Pair(client, accountLogin),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubGlobalRepositorySearchPager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    hooks =
+                        PagedListHooks(
+                            mapErrorMessage = { error, message ->
+                                if (error == GitHubHttpError.UNAUTHORIZED && session != null) null else message
+                            },
+                            onUnauthorized = { session?.let(onSessionExpired) },
+                        ),
+                ),
+        )
+    val globalResults = globalState.items
+    val globalHasNext = globalState.hasNext
+    val globalLoaded = globalState.loaded
+    val globalLoading = globalState.loading
+    val globalRetryPending = globalState.retryPending
+    val globalErrorMessage = globalState.errorMessage
+    val globalRetryAt = globalState.retryAt
     LaunchedEffect(recentStore, accountLogin, selectedRepository) {
         if (accountLogin == null) {
             recentRepositories = emptyList()
@@ -322,105 +359,10 @@ internal fun GitHubRepositoriesScreen(
         }
     }
 
-    suspend fun loadNextPage() {
-        val activePager = pager ?: return
-        if (loading) return
-        loading = true
-        errorMessage = null
-        retryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { activePager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    repositories = result.items
-                    hasNext = result.hasNext
-                    loaded = true
-                    retryPending = false
-                    isOfflineCache = result.isOfflineCache
-                    cachedAtMillis = result.cachedAtMillis
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    if (result.items.isNotEmpty() || repositories.isEmpty()) {
-                        repositories = result.items
-                    }
-                    retryPending = true
-                    retryAt = result.retryAtEpochMillis
-                    errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                }
-
-                is GitHubPageResult.Failed -> {
-                    if (result.items.isNotEmpty() || repositories.isEmpty()) {
-                        repositories = result.items
-                    }
-                    if (result.error == GitHubHttpError.UNAUTHORIZED && session != null) {
-                        retryPending = false
-                        onSessionExpired(session)
-                    } else {
-                        retryPending = true
-                        errorMessage = result.message
-                    }
-                }
-            }
-        } finally {
-            loading = false
-        }
-    }
-
-    suspend fun loadNextGlobalPage(activePager: GitHubGlobalRepositorySearchPager? = globalPager) {
-        val targetPager = activePager ?: return
-        if (globalLoading) return
-        globalLoading = true
-        globalErrorMessage = null
-        globalRetryAt = null
-        try {
-            when (val result = withContext(Dispatchers.IO) { targetPager.loadNext() }) {
-                is GitHubPageResult.Loaded -> {
-                    if (globalPager === targetPager) {
-                        globalResults = result.items
-                        globalHasNext = result.hasNext
-                        globalLoaded = true
-                        globalRetryPending = false
-                    }
-                }
-
-                is GitHubPageResult.RateLimited -> {
-                    if (globalPager === targetPager) {
-                        if (result.items.isNotEmpty() || globalResults.isEmpty()) {
-                            globalResults = result.items
-                        }
-                        globalRetryPending = true
-                        globalRetryAt = result.retryAtEpochMillis
-                        globalErrorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-                }
-
-                is GitHubPageResult.Failed -> {
-                    if (globalPager === targetPager) {
-                        if (result.items.isNotEmpty() || globalResults.isEmpty()) {
-                            globalResults = result.items
-                        }
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && session != null) {
-                            globalRetryPending = false
-                            onSessionExpired(session)
-                        } else {
-                            globalRetryPending = true
-                            globalErrorMessage = result.message
-                        }
-                    }
-                }
-            }
-        } finally {
-            if (globalPager === targetPager) {
-                globalLoading = false
-            }
-        }
-    }
-
     fun submitGlobalSearch(period: GitHubTrendingPeriod = globalTrendingPeriod) {
         val activeSession = session ?: return
         val trimmed = globalQuery.trim()
         if (globalLoading || activeSession.isOffline) return
-        globalPager?.cancel()
         val newPager =
             GitHubGlobalRepositorySearchPager(
                 client = client,
@@ -428,25 +370,14 @@ internal fun GitHubRepositoriesScreen(
                 query = githubTrendingRepositoryQuery(trimmed, period),
             )
         globalPager = newPager
-        globalResults = emptyList()
-        globalHasNext = false
-        globalLoaded = false
-        globalRetryPending = false
-        globalErrorMessage = null
-        globalRetryAt = null
+        globalState.reset(newPager)
         scope.launch {
-            loadNextGlobalPage(newPager)
+            globalState.loadNext()
         }
     }
 
     LaunchedEffect(pager) {
-        if (pager != null) loadNextPage()
-    }
-    DisposableEffect(pager) {
-        onDispose { pager?.cancel() }
-    }
-    DisposableEffect(globalPager) {
-        onDispose { globalPager?.cancel() }
+        if (pager != null) repositoriesState.loadNext()
     }
 
     val appNavigator = LocalAppNavigator.current
@@ -694,7 +625,7 @@ internal fun GitHubRepositoriesScreen(
                                 message = message,
                                 retryAtEpochMillis = globalRetryAt,
                                 retryEnabled = !globalLoading,
-                                onRetry = { scope.launch { loadNextGlobalPage() } },
+                                onRetry = { scope.launch { globalState.loadNext() } },
                             )
                         }
                     }
@@ -723,7 +654,7 @@ internal fun GitHubRepositoriesScreen(
                     if (globalLoaded && globalHasNext) {
                         item(span = fullSpan) {
                             Button(
-                                onClick = { scope.launch { loadNextGlobalPage() } },
+                                onClick = { scope.launch { globalState.loadNext() } },
                                 enabled = !globalLoading && !globalRetryPending,
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
@@ -938,7 +869,7 @@ internal fun GitHubRepositoriesScreen(
                                 message = message,
                                 retryAtEpochMillis = retryAt,
                                 retryEnabled = !loading,
-                                onRetry = { scope.launch { loadNextPage() } },
+                                onRetry = { scope.launch { repositoriesState.loadNext() } },
                             )
                         }
                     }
@@ -987,7 +918,7 @@ internal fun GitHubRepositoriesScreen(
                     if (loaded && hasNext) {
                         item(span = fullSpan) {
                             Button(
-                                onClick = { scope.launch { loadNextPage() } },
+                                onClick = { scope.launch { repositoriesState.loadNext() } },
                                 enabled = !loading && !retryPending,
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
@@ -1001,7 +932,10 @@ internal fun GitHubRepositoriesScreen(
                         }
                     } else if (retryPending && repositories.isNotEmpty() && errorMessage == null) {
                         item(span = fullSpan) {
-                            TextButton(onClick = { scope.launch { loadNextPage() } }, enabled = !loading) {
+                            TextButton(
+                                onClick = { scope.launch { repositoriesState.loadNext() } },
+                                enabled = !loading,
+                            ) {
                                 Text("Tentar carregar a próxima página")
                             }
                         }
