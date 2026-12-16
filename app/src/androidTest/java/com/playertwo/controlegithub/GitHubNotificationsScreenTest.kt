@@ -809,13 +809,13 @@ class GitHubNotificationsScreenTest {
                 compose.onAllNodesWithText("CI finished").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("notification-card-done-t-done").performClick()
+            compose.onNodeWithTag("notification-card-done-t-done").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("DELETE /notifications/threads/t-done") } &&
                     compose.onAllNodesWithText("CI finished").fetchSemanticsNodes().isEmpty()
             }
 
-            compose.onNodeWithTag("notification-card-mute-t-mute").performClick()
+            compose.onNodeWithTag("notification-card-mute-t-mute").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("PUT /notifications/threads/t-mute/subscription") } &&
                     compose.onAllNodesWithTag("notifications-triage-error").fetchSemanticsNodes().isNotEmpty()
@@ -838,6 +838,9 @@ class GitHubNotificationsScreenTest {
             }
 
             compose.onNodeWithTag("notifications-mark-all-read").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notifications-mark-all-confirm").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("notifications-mark-all-confirm").performClick()
 
             compose.waitUntil(10_000) {

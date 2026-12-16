@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -9,8 +10,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,27 +66,40 @@ class PullRequestInlineCommentsUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_file_thread_count_GitHubPullRequests.kt").fetchSemanticsNodes().isNotEmpty()
+                runCatching {
+                    compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequests.kt"))
+                    true
+                }.getOrDefault(false) &&
+                    compose
+                        .onAllNodesWithTag("pr_file_thread_count_GitHubPullRequests.kt", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
-            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequests.kt"))
-            compose.onNodeWithText("2 comentários").assertIsDisplayed()
+            compose.onNodeWithText("2 comentários", useUnmergedTree = true).assertIsDisplayed()
 
             compose.onNodeWithText("GitHubPullRequests.kt").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("inline_thread_701").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("inline_thread_701").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Considere usar per_page=100.", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("inline_thread_701"))
             compose.onNodeWithText("Considere usar per_page=100.", substring = true).assertIsDisplayed()
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_file_outdated_toggle"))
             compose.onNodeWithTag("pr_file_outdated_toggle").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("inline_thread_702").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("inline_thread_702").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Comentário antigo após rebase.", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("inline_thread_702"))
             compose.onNodeWithText("Comentário antigo após rebase.", substring = true).assertIsDisplayed()
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_hunk"))
             compose.onNodeWithTag("diff_row_hunk").performClick()
             compose.waitForIdle()
             assertTrue(compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty())
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_addition"))
             compose.onNodeWithTag("diff_row_addition").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
@@ -91,23 +107,30 @@ class PullRequestInlineCommentsUiTest {
             compose.onNodeWithText("Comentar na linha 712").assertIsDisplayed()
             compose.onNodeWithText("GitHubPullRequests.kt · Direita (+712)").assertIsDisplayed()
 
-            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            compose.onNodeWithTag("pr_inline_comment_submit").performScrollTo().performClick()
             compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
 
             compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Novo comentário na linha")
-            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
+            compose.waitForIdle()
+            compose.onNodeWithTag("pr_inline_comment_submit").performScrollTo().performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Novo comentário na linha", substring = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Novo comentário na linha", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
 
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("inline_thread_reply_701"))
             compose.onNodeWithTag("inline_thread_reply_701").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Ajustado para 100!")
-            compose.onNodeWithTag("pr_inline_comment_submit").performClick()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
+            compose.waitForIdle()
+            compose.onNodeWithTag("pr_inline_comment_submit").performScrollTo().performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Ajustado para 100!", substring = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Ajustado para 100!", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
 
             val postRequests = server.requests.filter { it.firstLine.startsWith("POST ") }
@@ -169,11 +192,17 @@ class PullRequestInlineCommentsUiTest {
             }
             compose.onNodeWithText("GitHubPullRequests.kt").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("diff_row_addition").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("diff_row_addition").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Thread em cache offline.", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_addition"))
             compose.onNodeWithTag("diff_row_addition").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_inline_offline_notice").fetchSemanticsNodes().isNotEmpty()
+                runCatching {
+                    compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_inline_offline_notice"))
+                    true
+                }.getOrDefault(false) &&
+                    compose.onAllNodesWithTag("pr_inline_offline_notice").fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue(compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty())
             assertTrue(server.requests.none { it.firstLine.startsWith("POST ") })
