@@ -13,7 +13,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AndroidMatrixAndLayoutsUiTest {
-
     @get:Rule
     val compose = createAndroidComposeRule<NavigationTestActivity>()
 
@@ -21,14 +20,18 @@ class AndroidMatrixAndLayoutsUiTest {
     fun resetOrientation() {
         try {
             compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 
     /**
      * Gira e só volta quando a Activity recriada estiver no ar. Consultar o Compose durante a
      * recriação encontra a tela antiga e, às vezes, deixa o teste travado.
      */
-    private fun rotate(requested: Int, expected: Int) {
+    private fun rotate(
+        requested: Int,
+        expected: Int,
+    ) {
         val before = compose.activity
         compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }
         val deadline = SystemClock.uptimeMillis() + 15_000
@@ -79,8 +82,10 @@ class AndroidMatrixAndLayoutsUiTest {
         // Recreate Activity (simulating process recreation / config change)
         compose.activityRule.scenario.recreate()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Seu trabalho")
-                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            compose
+                .onAllNodesWithText("Seu trabalho")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                .isNotEmpty()
         }
 
         // Verify state is preserved

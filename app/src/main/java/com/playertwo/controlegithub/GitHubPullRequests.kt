@@ -9,22 +9,30 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Locale
 
-internal enum class GitHubPullRequestFilter(val label: String, internal val query: String) {
+internal enum class GitHubPullRequestFilter(
+    val label: String,
+    internal val query: String,
+) {
     OPEN("Abertas", "is:pr involves:@me state:open"),
     CLOSED("Fechadas", "is:pr involves:@me state:closed -is:merged"),
-    MERGED("Mescladas", "is:pr involves:@me is:merged")
+    MERGED("Mescladas", "is:pr involves:@me is:merged"),
 }
 
-internal enum class GitHubRepositoryPullRequestState(val queryValue: String, val label: String) {
+internal enum class GitHubRepositoryPullRequestState(
+    val queryValue: String,
+    val label: String,
+) {
     OPEN("open", "Abertas"),
     CLOSED("closed", "Fechadas"),
-    ALL("all", "Todas")
+    ALL("all", "Todas"),
 }
 
-internal enum class GitHubPullRequestState(val label: String) {
+internal enum class GitHubPullRequestState(
+    val label: String,
+) {
     OPEN("Aberto"),
     CLOSED("Fechado"),
-    MERGED("Mesclado")
+    MERGED("Mesclado"),
 }
 
 internal data class GitHubPullRequest(
@@ -34,7 +42,7 @@ internal data class GitHubPullRequest(
     val repository: String,
     val author: String?,
     val labels: List<String>,
-    val updatedAt: Instant?
+    val updatedAt: Instant?,
 ) {
     val identity: String get() = "${repository.lowercase(Locale.ROOT)}/$number"
 }
@@ -42,7 +50,7 @@ internal data class GitHubPullRequest(
 internal data class GitHubPullRequestSearch(
     val totalCount: Int,
     val incomplete: Boolean,
-    val items: List<GitHubPullRequest>
+    val items: List<GitHubPullRequest>,
 )
 
 internal data class GitHubPullRequestDetail(
@@ -57,14 +65,17 @@ internal data class GitHubPullRequestDetail(
     val headSha: String,
     val headRepository: String?,
     val baseBranch: String,
-    val baseRepository: String
+    val baseRepository: String,
+    val draft: Boolean = false,
+    val mergeable: Boolean? = null,
+    val mergeableState: String? = null,
 )
 
 internal data class GitHubPullRequestComment(
     val id: Long,
     val author: String?,
     val body: String?,
-    val createdAt: Instant?
+    val createdAt: Instant?,
 )
 
 internal data class GitHubPullRequestReview(
@@ -72,28 +83,105 @@ internal data class GitHubPullRequestReview(
     val author: String?,
     val state: String,
     val body: String?,
-    val submittedAt: Instant?
+    val submittedAt: Instant?,
 )
 
-internal enum class PullRequestReviewEvent(val apiValue: String, val label: String) {
+internal enum class PullRequestReviewEvent(
+    val apiValue: String,
+    val label: String,
+) {
     APPROVE("APPROVE", "Aprovar"),
     REQUEST_CHANGES("REQUEST_CHANGES", "Solicitar alterações"),
-    COMMENT("COMMENT", "Comentar revisão")
+    COMMENT("COMMENT", "Comentar revisão"),
 }
 
 internal sealed interface SubmitPullRequestReviewResult {
-    data class Success(val review: GitHubPullRequestReview) : SubmitPullRequestReviewResult
-    data class Failure(val error: GitHubHttpError, val statusCode: Int? = null) : SubmitPullRequestReviewResult
+    data class Success(
+        val review: GitHubPullRequestReview,
+    ) : SubmitPullRequestReviewResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : SubmitPullRequestReviewResult
+
     data object EmptyChangesBody : SubmitPullRequestReviewResult
+
     data object SelfReviewForbidden : SubmitPullRequestReviewResult
+
     data object Offline : SubmitPullRequestReviewResult
 }
 
 internal sealed interface CreatePullRequestCommentResult {
-    data class Success(val comment: GitHubPullRequestComment) : CreatePullRequestCommentResult
-    data class Failure(val error: GitHubHttpError, val statusCode: Int? = null) : CreatePullRequestCommentResult
+    data class Success(
+        val comment: GitHubPullRequestComment,
+    ) : CreatePullRequestCommentResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : CreatePullRequestCommentResult
+
     data object EmptyBody : CreatePullRequestCommentResult
+
     data object Offline : CreatePullRequestCommentResult
+}
+
+internal enum class PullRequestMergeMethod(
+    val apiValue: String,
+    val label: String,
+    val description: String,
+) {
+    MERGE("merge", "Merge commit", "Mantém todos os commits e cria um commit de merge."),
+    SQUASH("squash", "Squash", "Combina todos os commits em um único commit."),
+    REBASE("rebase", "Rebase", "Reaplica os commits diretamente sobre a branch de destino."),
+}
+
+internal data class PullRequestMergeRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val mergeMethod: PullRequestMergeMethod,
+    val headSha: String? = null,
+    val commitTitle: String? = null,
+    val commitMessage: String? = null,
+)
+
+internal data class GitHubPullRequestMergeConfirmation(
+    val sha: String?,
+    val merged: Boolean,
+    val message: String?,
+)
+
+internal sealed interface MergePullRequestResult {
+    data class Success(
+        val confirmation: GitHubPullRequestMergeConfirmation,
+    ) : MergePullRequestResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : MergePullRequestResult
+
+    data object Offline : MergePullRequestResult
+}
+
+internal data class PullRequestStateUpdateRequest(
+    val repository: String,
+    val pullNumber: Int,
+    val newState: GitHubPullRequestState,
+)
+
+internal sealed interface MutatePullRequestStateResult {
+    data class Success(
+        val detail: GitHubPullRequestDetail,
+    ) : MutatePullRequestStateResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : MutatePullRequestStateResult
+
+    data object Offline : MutatePullRequestStateResult
 }
 
 internal data class GitHubPullRequestPage(
@@ -102,20 +190,56 @@ internal data class GitHubPullRequestPage(
     val totalCount: Int,
     val incomplete: Boolean,
     val isOfflineCache: Boolean = false,
-    val cachedAtMillis: Long? = null
+    val cachedAtMillis: Long? = null,
 )
 
 internal sealed interface GitHubPullRequestPageResult {
-    data class Loaded(val page: GitHubPullRequestPage) : GitHubPullRequestPageResult
-    data class RateLimited(val page: GitHubPullRequestPage, val retryAtEpochMillis: Long) : GitHubPullRequestPageResult
-    data class Failed(val page: GitHubPullRequestPage, val message: String, val error: GitHubHttpError?) : GitHubPullRequestPageResult
+    data class Loaded(
+        val page: GitHubPullRequestPage,
+    ) : GitHubPullRequestPageResult
+
+    data class RateLimited(
+        val page: GitHubPullRequestPage,
+        val retryAtEpochMillis: Long,
+    ) : GitHubPullRequestPageResult
+
+    data class Failed(
+        val page: GitHubPullRequestPage,
+        val message: String,
+        val error: GitHubHttpError?,
+    ) : GitHubPullRequestPageResult
 }
 
 internal sealed interface GitHubPullRequestDetailResult {
-    data class Loaded(val detail: GitHubPullRequestDetail) : GitHubPullRequestDetailResult
+    data class Loaded(
+        val detail: GitHubPullRequestDetail,
+        val isOfflineCache: Boolean = false,
+        val cachedAtMillis: Long? = null,
+    ) : GitHubPullRequestDetailResult
+
     data object Unavailable : GitHubPullRequestDetailResult
-    data class Failed(val error: GitHubHttpError, val retryAtEpochMillis: Long? = null) : GitHubPullRequestDetailResult
+
+    data class Failed(
+        val error: GitHubHttpError,
+        val retryAtEpochMillis: Long? = null,
+    ) : GitHubPullRequestDetailResult
 }
+
+internal fun GitHubPullRequest.toFallbackDetail(): GitHubPullRequestDetail =
+    GitHubPullRequestDetail(
+        number = number,
+        title = title,
+        state = state,
+        repository = repository,
+        author = author,
+        body = null,
+        labels = labels,
+        headBranch = "Indisponível",
+        headSha = "",
+        headRepository = null,
+        baseBranch = "Indisponível",
+        baseRepository = repository,
+    )
 
 internal fun githubPullRequestsPath(filter: GitHubPullRequestFilter): String {
     val encodedQuery = URLEncoder.encode(filter.query, StandardCharsets.UTF_8.name())
@@ -124,7 +248,7 @@ internal fun githubPullRequestsPath(filter: GitHubPullRequestFilter): String {
 
 internal fun githubRepositoryPullRequestsPath(
     repository: String,
-    state: GitHubRepositoryPullRequestState
+    state: GitHubRepositoryPullRequestState,
 ): String {
     val parts = repository.split('/')
     require(parts.size == 2 && parts.none { it.isBlank() || it == "." || it == ".." })
@@ -133,7 +257,7 @@ internal fun githubRepositoryPullRequestsPath(
 
 internal fun parseGitHubRepositoryPullRequests(
     json: String,
-    repository: String
+    repository: String,
 ): List<GitHubPullRequest> {
     val repoParts = repository.split('/')
     if (repoParts.size != 2 || repoParts.any { it.isBlank() || it == "." || it == ".." || it.any(Char::isWhitespace) }) {
@@ -156,26 +280,37 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
     val number = requiredPositiveInt("number")
     val title = requiredNonBlankString("title")
     val rawState = requiredNonBlankString("state")
-    val mergedAt = when (val raw = opt("merged_at")) {
-        null, JSONObject.NULL -> null
-        is String -> raw.takeIf(String::isNotBlank)?.let {
-            try { Instant.parse(it) } catch (_: Exception) { throw IOException("Pull request inválido") }
+    val mergedAt =
+        when (val raw = opt("merged_at")) {
+            null, JSONObject.NULL -> {
+                null
+            }
+
+            is String -> {
+                raw.takeIf(String::isNotBlank)?.let {
+                    try {
+                        Instant.parse(it)
+                    } catch (_: Exception) {
+                        throw IOException("Pull request inválido")
+                    }
+                }
+            }
+
+            else -> {
+                throw IOException("Pull request inválido")
+            }
         }
-        else -> throw IOException("Pull request inválido")
-    }
-    val state = when {
-        mergedAt != null -> GitHubPullRequestState.MERGED
-        rawState == "open" -> GitHubPullRequestState.OPEN
-        rawState == "closed" -> GitHubPullRequestState.CLOSED
-        else -> throw IOException("Pull request inválido")
-    }
+    val state =
+        when {
+            mergedAt != null -> GitHubPullRequestState.MERGED
+            rawState == "open" -> GitHubPullRequestState.OPEN
+            rawState == "closed" -> GitHubPullRequestState.CLOSED
+            else -> throw IOException("Pull request inválido")
+        }
     val htmlUrl = requiredNonBlankString("html_url")
-    val uri = try { URI(htmlUrl) } catch (_: Exception) { throw IOException("Pull request inválido") }
-    val expectedPath = "/$repository/pull/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null ||
-        !uri.path.equals(expectedPath, ignoreCase = true)
-    ) throw IOException("Pull request inválido")
+    if (parseTrustedGitHubHttpsUri(htmlUrl, "github.com", "/$repository/pull/$number") == null) {
+        throw IOException("Pull request inválido")
+    }
 
     return GitHubPullRequest(
         number = number,
@@ -184,21 +319,28 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
         repository = repository,
         author = optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank),
         labels = optionalLabels("labels"),
-        updatedAt = optionalString("updated_at")?.let { raw ->
-            try { Instant.parse(raw) } catch (_: Exception) { null }
-        }
+        updatedAt =
+            optionalString("updated_at")?.let { raw ->
+                try {
+                    Instant.parse(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            },
     )
 }
 
 internal fun parseGitHubPullRequestSearch(
     json: String,
-    filter: GitHubPullRequestFilter
+    filter: GitHubPullRequestFilter,
 ): GitHubPullRequestSearch {
     val response = JSONObject(json)
-    val totalCount = response.optionalNonNegativeInt("total_count")
-        ?: throw IOException("Busca de pull requests inválida")
-    val incomplete = response.opt("incomplete_results") as? Boolean
-        ?: throw IOException("Busca de pull requests inválida")
+    val totalCount =
+        response.optionalNonNegativeInt("total_count")
+            ?: throw IOException("Busca de pull requests inválida")
+    val incomplete =
+        response.opt("incomplete_results") as? Boolean
+            ?: throw IOException("Busca de pull requests inválida")
     val items = response.optJSONArray("items") ?: throw IOException("Busca de pull requests inválida")
     val unique = LinkedHashMap<String, GitHubPullRequest>()
     for (index in 0 until items.length()) {
@@ -216,30 +358,45 @@ internal fun parseGitHubPullRequestSearch(
 internal fun parseGitHubPullRequestDetail(
     json: String,
     repository: String,
-    expectedNumber: Int
+    expectedNumber: Int,
 ): GitHubPullRequestDetail {
     val item = JSONObject(json)
     val number = item.requiredPositiveInt("number")
     if (number != expectedNumber) throw IOException("Pull request inválido")
     val title = item.requiredNonBlankString("title")
     val rawState = item.requiredNonBlankString("state")
-    val mergedAt = when (val raw = item.opt("merged_at")) {
-        null, JSONObject.NULL -> null
-        is String -> try { Instant.parse(raw) } catch (_: Exception) { throw IOException("Pull request inválido") }
-        else -> throw IOException("Pull request inválido")
-    }
-    val state = when {
-        rawState == "closed" && mergedAt != null -> GitHubPullRequestState.MERGED
-        rawState == "closed" -> GitHubPullRequestState.CLOSED
-        rawState == "open" && mergedAt == null -> GitHubPullRequestState.OPEN
-        else -> throw IOException("Pull request inválido")
-    }
+    val mergedAt =
+        when (val raw = item.opt("merged_at")) {
+            null, JSONObject.NULL -> {
+                null
+            }
+
+            is String -> {
+                try {
+                    Instant.parse(raw)
+                } catch (_: Exception) {
+                    throw IOException("Pull request inválido")
+                }
+            }
+
+            else -> {
+                throw IOException("Pull request inválido")
+            }
+        }
+    val state =
+        when {
+            rawState == "closed" && mergedAt != null -> GitHubPullRequestState.MERGED
+            rawState == "closed" -> GitHubPullRequestState.CLOSED
+            rawState == "open" && mergedAt == null -> GitHubPullRequestState.OPEN
+            else -> throw IOException("Pull request inválido")
+        }
     val head = item.optJSONObject("head") ?: throw IOException("Pull request inválido")
     val headSha = head.requiredNonBlankString("sha")
     if (!headSha.matches(Regex("[0-9a-fA-F]{40}"))) throw IOException("Pull request inválido")
     val base = item.optJSONObject("base") ?: throw IOException("Pull request inválido")
-    val baseRepository = base.optJSONObject("repo")?.requiredRepositoryName()
-        ?: throw IOException("Pull request inválido")
+    val baseRepository =
+        base.optJSONObject("repo")?.requiredRepositoryName()
+            ?: throw IOException("Pull request inválido")
     if (!baseRepository.equals(repository, ignoreCase = true)) throw IOException("Pull request inválido")
     return GitHubPullRequestDetail(
         number = number,
@@ -253,7 +410,10 @@ internal fun parseGitHubPullRequestDetail(
         headSha = headSha.lowercase(Locale.ROOT),
         headRepository = head.optJSONObject("repo")?.optionalRepositoryName(),
         baseBranch = base.requiredNonBlankString("ref"),
-        baseRepository = baseRepository
+        baseRepository = baseRepository,
+        draft = item.optionalBoolean("draft") ?: false,
+        mergeable = item.optionalBoolean("mergeable"),
+        mergeableState = item.optionalString("mergeable_state")?.takeIf(String::isNotBlank),
     )
 }
 
@@ -268,8 +428,8 @@ internal fun parseGitHubPullRequestComments(json: String): List<GitHubPullReques
                     id = id,
                     author = runCatching { item.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank) }.getOrNull(),
                     body = runCatching { item.optionalString("body") }.getOrNull(),
-                    createdAt = runCatching { item.optionalString("created_at")?.let(Instant::parse) }.getOrNull()
-                )
+                    createdAt = runCatching { item.optionalString("created_at")?.let(Instant::parse) }.getOrNull(),
+                ),
             )
         }
     }.sortedWith(compareBy<GitHubPullRequestComment> { it.createdAt }.thenBy { it.id })
@@ -281,16 +441,18 @@ internal fun parseGitHubPullRequestReviews(json: String): List<GitHubPullRequest
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val id = runCatching { item.requiredPositiveLong("id") }.getOrNull() ?: continue
-            val state = runCatching { item.requiredNonBlankString("state") }.getOrNull()
-                ?.takeIf { it in REVIEW_STATES } ?: continue
+            val state =
+                runCatching { item.requiredNonBlankString("state") }
+                    .getOrNull()
+                    ?.takeIf { it in REVIEW_STATES } ?: continue
             add(
                 GitHubPullRequestReview(
                     id = id,
                     author = runCatching { item.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank) }.getOrNull(),
                     state = state,
                     body = runCatching { item.optionalString("body") }.getOrNull(),
-                    submittedAt = runCatching { item.optionalString("submitted_at")?.let(Instant::parse) }.getOrNull()
-                )
+                    submittedAt = runCatching { item.optionalString("submitted_at")?.let(Instant::parse) }.getOrNull(),
+                ),
             )
         }
     }.sortedWith(compareBy<GitHubPullRequestReview> { it.submittedAt }.thenBy { it.id })
@@ -301,22 +463,24 @@ internal class GitHubPullRequestPager(
     accessToken: String,
     filter: GitHubPullRequestFilter,
     cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null
+    accountLogin: String? = null,
 ) {
     @Volatile private var metadata = GitHubPullRequestSearch(0, false, emptyList())
+
     @Volatile private var currentItems = emptyList<GitHubPullRequest>()
     private var loadedPages = 0
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = githubPullRequestsPath(filter),
-        accessToken = accessToken,
-        decode = { json ->
-            parseGitHubPullRequestSearch(json, filter).also { metadata = it }.items
-        },
-        itemKey = GitHubPullRequest::identity,
-        cacheStore = cacheStore,
-        accountLogin = accountLogin
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = githubPullRequestsPath(filter),
+            accessToken = accessToken,
+            decode = { json ->
+                parseGitHubPullRequestSearch(json, filter).also { metadata = it }.items
+            },
+            itemKey = GitHubPullRequest::identity,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
 
     fun loadNext(): GitHubPullRequestPageResult {
         if (loadedPages >= 20) {
@@ -326,30 +490,35 @@ internal class GitHubPullRequestPager(
                     items = currentItems,
                     hasNext = false,
                     totalCount = current.totalCount,
-                    incomplete = current.incomplete
-                )
+                    incomplete = current.incomplete,
+                ),
             )
         }
         val result = pager.loadNext()
         val current = metadata
-        val hasNext = when (result) {
-            is GitHubPageResult.Loaded -> {
-                loadedPages++
-                currentItems = result.items
-                result.hasNext && result.items.size < 1_000 && loadedPages < 20
+        val hasNext =
+            when (result) {
+                is GitHubPageResult.Loaded -> {
+                    loadedPages++
+                    currentItems = result.items
+                    result.hasNext && result.items.size < 1_000 && loadedPages < 20
+                }
+
+                else -> {
+                    false
+                }
             }
-            else -> false
-        }
         val isOffline = (result as? GitHubPageResult.Loaded)?.isOfflineCache ?: false
         val cachedAt = (result as? GitHubPageResult.Loaded)?.cachedAtMillis
-        val page = GitHubPullRequestPage(
-            items = result.items,
-            hasNext = hasNext,
-            totalCount = current.totalCount,
-            incomplete = current.incomplete,
-            isOfflineCache = isOffline,
-            cachedAtMillis = cachedAt
-        )
+        val page =
+            GitHubPullRequestPage(
+                items = result.items,
+                hasNext = hasNext,
+                totalCount = current.totalCount,
+                incomplete = current.incomplete,
+                isOfflineCache = isOffline,
+                cachedAtMillis = cachedAt,
+            )
         return when (result) {
             is GitHubPageResult.Loaded -> GitHubPullRequestPageResult.Loaded(page)
             is GitHubPageResult.RateLimited -> GitHubPullRequestPageResult.RateLimited(page, result.retryAtEpochMillis)
@@ -367,25 +536,30 @@ internal class GitHubRepositoryPullRequestPager(
     state: GitHubRepositoryPullRequestState,
     cacheStore: GitHubCacheStore? = null,
     accountLogin: String? = null,
-    decode: (String) -> List<GitHubPullRequest> = { parseGitHubRepositoryPullRequests(it, repository) }
+    decode: (String) -> List<GitHubPullRequest> = { parseGitHubRepositoryPullRequests(it, repository) },
 ) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = githubRepositoryPullRequestsPath(repository, state),
-        accessToken = accessToken,
-        decode = decode,
-        itemKey = GitHubPullRequest::identity,
-        cacheStore = cacheStore,
-        accountLogin = accountLogin
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = githubRepositoryPullRequestsPath(repository, state),
+            accessToken = accessToken,
+            decode = decode,
+            itemKey = GitHubPullRequest::identity,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
 
     fun loadNext(): GitHubPageResult<GitHubPullRequest> = pager.loadNext()
+
     fun cancel() = pager.cancel()
 }
 
 internal class GitHubPullRequestLoader(
     private val client: GitHubHttpClient,
-    private val accessToken: String
+    private val accessToken: String,
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
     private var activeCall: GitHubHttpCall? = null
@@ -400,22 +574,20 @@ internal class GitHubPullRequestLoader(
 
     fun load(pullRequest: GitHubPullRequest): GitHubPullRequestDetailResult {
         val path = detailPath(pullRequest)
-        val call = synchronized(lock) {
-            if (cancelled) return GitHubPullRequestDetailResult.Failed(GitHubHttpError.CANCELLED)
-            client.get(path, accessToken).also { activeCall = it }
-        }
+        val cached = cacheStore?.let { store -> accountLogin?.let { login -> store.get(login, path) } }
+        val call =
+            synchronized(lock) {
+                if (cancelled) return GitHubPullRequestDetailResult.Failed(GitHubHttpError.CANCELLED)
+                client.get(path, accessToken, ifNoneMatch = cached?.etag).also { activeCall = it }
+            }
         return try {
             when (val result = call.execute()) {
-                is GitHubHttpResult.Failure -> when (result.statusCode) {
-                    404, 410 -> GitHubPullRequestDetailResult.Unavailable
-                    else -> GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
+                is GitHubHttpResult.Failure -> {
+                    handleFailure(pullRequest, cached, result)
                 }
-                is GitHubHttpResult.Success -> try {
-                    GitHubPullRequestDetailResult.Loaded(
-                        parseGitHubPullRequestDetail(result.body, pullRequest.repository, pullRequest.number)
-                    )
-                } catch (_: Exception) {
-                    GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+
+                is GitHubHttpResult.Success -> {
+                    handleSuccess(path, pullRequest, cached, result, allowUnconditionalRetry = true)
                 }
             }
         } finally {
@@ -423,39 +595,170 @@ internal class GitHubPullRequestLoader(
         }
     }
 
+    private fun handleFailure(
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        result: GitHubHttpResult.Failure,
+    ): GitHubPullRequestDetailResult =
+        when {
+            result.statusCode == HTTP_NOT_FOUND || result.statusCode == HTTP_GONE -> {
+                GitHubPullRequestDetailResult.Unavailable
+            }
+
+            result.error == GitHubHttpError.NETWORK && cached != null -> {
+                val parsed =
+                    runCatching {
+                        parseGitHubPullRequestDetail(
+                            cached.payload,
+                            pullRequest.repository,
+                            pullRequest.number,
+                        )
+                    }.getOrNull()
+                if (parsed != null) {
+                    GitHubPullRequestDetailResult.Loaded(
+                        detail = parsed,
+                        isOfflineCache = true,
+                        cachedAtMillis = cached.createdAtMillis,
+                    )
+                } else {
+                    GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
+                }
+            }
+
+            else -> {
+                GitHubPullRequestDetailResult.Failed(result.error, result.retryAtEpochMillis)
+            }
+        }
+
+    private fun handleSuccess(
+        path: String,
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubPullRequestDetailResult =
+        if (response.statusCode == HTTP_NOT_MODIFIED) {
+            handleNotModified(path, pullRequest, cached, response, allowUnconditionalRetry)
+        } else {
+            val parsed =
+                runCatching {
+                    parseGitHubPullRequestDetail(response.body, pullRequest.repository, pullRequest.number)
+                }.getOrNull()
+            if (parsed == null) {
+                GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            } else {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)
+                }
+                GitHubPullRequestDetailResult.Loaded(parsed)
+            }
+        }
+
+    private fun handleNotModified(
+        path: String,
+        pullRequest: GitHubPullRequest,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubPullRequestDetailResult {
+        val cachedDetail =
+            cached?.let { entry ->
+                runCatching {
+                    parseGitHubPullRequestDetail(entry.payload, pullRequest.repository, pullRequest.number)
+                }.getOrNull()
+            }
+        return when {
+            cached != null && cachedDetail != null -> {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.updateTimestamp(
+                        accountLogin,
+                        path,
+                        nowMillis(),
+                        etag = response.headers.etag ?: cached.etag,
+                    )
+                }
+                GitHubPullRequestDetailResult.Loaded(cachedDetail)
+            }
+
+            allowUnconditionalRetry -> {
+                val freshCall =
+                    synchronized(lock) {
+                        if (cancelled) return GitHubPullRequestDetailResult.Failed(GitHubHttpError.CANCELLED)
+                        client.get(path, accessToken, ifNoneMatch = null).also { activeCall = it }
+                    }
+                when (val fresh = freshCall.execute()) {
+                    is GitHubHttpResult.Success -> {
+                        handleSuccess(path, pullRequest, cached, fresh, allowUnconditionalRetry = false)
+                    }
+
+                    is GitHubHttpResult.Failure -> {
+                        GitHubPullRequestDetailResult.Failed(fresh.error, fresh.retryAtEpochMillis)
+                    }
+                }
+            }
+
+            else -> {
+                GitHubPullRequestDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            }
+        }
+    }
+
     companion object {
-        fun detailPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"
+        private const val HTTP_NOT_MODIFIED = 304
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_GONE = 410
 
-        fun commentsPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
+        fun detailPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}"
 
-        fun reviewsPath(pullRequest: GitHubPullRequest): String =
-            "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"
+        fun commentsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/issues/${pullRequest.number}/comments?per_page=50"
+
+        fun reviewsPath(pullRequest: GitHubPullRequest): String = "/repos/${encodePullRequestSegment(pullRequest.repositoryPart(0))}/${encodePullRequestSegment(pullRequest.repositoryPart(1))}/pulls/${pullRequest.number}/reviews?per_page=50"
     }
 }
 
-internal class GitHubPullRequestCommentPager(client: GitHubHttpClient, accessToken: String, pullRequest: GitHubPullRequest) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = GitHubPullRequestLoader.commentsPath(pullRequest),
-        accessToken = accessToken,
-        decode = ::parseGitHubPullRequestComments,
-        itemKey = { it.id.toString() }
-    )
+internal class GitHubPullRequestCommentPager(
+    client: GitHubHttpClient,
+    accessToken: String,
+    pullRequest: GitHubPullRequest,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
+) {
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestLoader.commentsPath(pullRequest),
+            accessToken = accessToken,
+            decode = ::parseGitHubPullRequestComments,
+            itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
+
     fun loadNext() = pager.loadNext()
+
     fun cancel() = pager.cancel()
 }
 
-internal class GitHubPullRequestReviewPager(client: GitHubHttpClient, accessToken: String, pullRequest: GitHubPullRequest) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = GitHubPullRequestLoader.reviewsPath(pullRequest),
-        accessToken = accessToken,
-        decode = ::parseGitHubPullRequestReviews,
-        itemKey = { it.id.toString() }
-    )
+internal class GitHubPullRequestReviewPager(
+    client: GitHubHttpClient,
+    accessToken: String,
+    pullRequest: GitHubPullRequest,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
+) {
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = GitHubPullRequestLoader.reviewsPath(pullRequest),
+            accessToken = accessToken,
+            decode = ::parseGitHubPullRequestReviews,
+            itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
+
     fun loadNext() = pager.loadNext()
+
     fun cancel() = pager.cancel()
 }
 
@@ -464,20 +767,23 @@ private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): Git
     val number = requiredPositiveInt("number")
     val title = requiredNonBlankString("title")
     val rawState = requiredNonBlankString("state")
-    val state = when (filter) {
-        GitHubPullRequestFilter.OPEN -> {
-            if (rawState != "open") throw IOException("Pull request inválido")
-            GitHubPullRequestState.OPEN
+    val state =
+        when (filter) {
+            GitHubPullRequestFilter.OPEN -> {
+                if (rawState != "open") throw IOException("Pull request inválido")
+                GitHubPullRequestState.OPEN
+            }
+
+            GitHubPullRequestFilter.CLOSED -> {
+                if (rawState != "closed") throw IOException("Pull request inválido")
+                GitHubPullRequestState.CLOSED
+            }
+
+            GitHubPullRequestFilter.MERGED -> {
+                if (rawState != "closed") throw IOException("Pull request inválido")
+                GitHubPullRequestState.MERGED
+            }
         }
-        GitHubPullRequestFilter.CLOSED -> {
-            if (rawState != "closed") throw IOException("Pull request inválido")
-            GitHubPullRequestState.CLOSED
-        }
-        GitHubPullRequestFilter.MERGED -> {
-            if (rawState != "closed") throw IOException("Pull request inválido")
-            GitHubPullRequestState.MERGED
-        }
-    }
     val repository = requiredRepositoryUrl("repository_url")
     return GitHubPullRequest(
         number = number,
@@ -486,27 +792,40 @@ private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): Git
         repository = repository,
         author = optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank),
         labels = optionalLabels("labels"),
-        updatedAt = optionalString("updated_at")?.let { raw ->
-            try { Instant.parse(raw) } catch (_: Exception) { null }
-        }
+        updatedAt =
+            optionalString("updated_at")?.let { raw ->
+                try {
+                    Instant.parse(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            },
     )
 }
 
 private fun JSONObject.requiredRepositoryUrl(key: String): String {
-    val uri = try { URI(requiredNonBlankString(key)) } catch (_: Exception) { throw IOException("Pull request inválido") }
+    val uri =
+        try {
+            URI(requiredNonBlankString(key))
+        } catch (_: Exception) {
+            throw IOException("Pull request inválido")
+        }
     if (uri.scheme != "https" || !uri.host.equals("api.github.com", ignoreCase = true) ||
         uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null
-    ) throw IOException("Pull request inválido")
+    ) {
+        throw IOException("Pull request inválido")
+    }
     val segments = uri.path.split('/').drop(1)
     if (segments.size != 3 || segments[0] != "repos" ||
         segments[1].isBlank() || segments[2].isBlank() ||
         segments.drop(1).any { it == "." || it == ".." || it.contains('/') || it.any(Char::isWhitespace) }
-    ) throw IOException("Pull request inválido")
+    ) {
+        throw IOException("Pull request inválido")
+    }
     return "${segments[1]}/${segments[2]}"
 }
 
-private fun JSONObject.requiredRepositoryName(): String =
-    optionalRepositoryName() ?: throw IOException("Pull request inválido")
+private fun JSONObject.requiredRepositoryName(): String = optionalRepositoryName() ?: throw IOException("Pull request inválido")
 
 private fun JSONObject.optionalRepositoryName(): String? =
     optionalString("full_name")?.takeIf { value ->
@@ -532,14 +851,21 @@ private fun JSONObject.optionalNonNegativeInt(key: String): Int? {
     return long.toInt()
 }
 
-private fun JSONObject.requiredNonBlankString(key: String): String =
-    optionalString(key)?.takeIf(String::isNotBlank) ?: throw IOException("Pull request inválido")
+private fun JSONObject.requiredNonBlankString(key: String): String = optionalString(key)?.takeIf(String::isNotBlank) ?: throw IOException("Pull request inválido")
 
-private fun JSONObject.optionalString(key: String): String? = when (val value = opt(key)) {
-    null, JSONObject.NULL -> null
-    is String -> value
-    else -> throw IOException("Pull request inválido")
-}
+private fun JSONObject.optionalString(key: String): String? =
+    when (val value = opt(key)) {
+        null, JSONObject.NULL -> null
+        is String -> value
+        else -> throw IOException("Pull request inválido")
+    }
+
+private fun JSONObject.optionalBoolean(key: String): Boolean? =
+    when (val value = opt(key)) {
+        null, JSONObject.NULL -> null
+        is Boolean -> value
+        else -> throw IOException("Pull request inválido")
+    }
 
 private fun JSONObject.optionalLabels(key: String): List<String> {
     val raw = opt(key)
@@ -547,7 +873,11 @@ private fun JSONObject.optionalLabels(key: String): List<String> {
     val array = raw as? JSONArray ?: throw IOException("Pull request inválido")
     return buildList {
         for (index in 0 until array.length()) {
-            array.optJSONObject(index)?.optionalString("name")?.takeIf(String::isNotBlank)?.let(::add)
+            array
+                .optJSONObject(index)
+                ?.optionalString("name")
+                ?.takeIf(String::isNotBlank)
+                ?.let(::add)
         }
     }
 }
@@ -558,21 +888,22 @@ private fun GitHubPullRequest.repositoryPart(index: Int): String {
     return parts[index]
 }
 
-private fun encodePullRequestSegment(value: String) =
-    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodePullRequestSegment(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
 private val REVIEW_STATES = setOf("APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED", "PENDING")
 
 internal fun parseCreatedPullRequestComment(json: String): GitHubPullRequestComment {
     val obj = JSONObject(json)
     val id = obj.requiredPositiveLong("id")
-    val author = runCatching {
-        obj.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank)
-    }.getOrNull()
+    val author =
+        runCatching {
+            obj.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank)
+        }.getOrNull()
     val body = obj.optionalString("body")
-    val createdAt = runCatching {
-        obj.optionalString("created_at")?.let(Instant::parse)
-    }.getOrNull()
+    val createdAt =
+        runCatching {
+            obj.optionalString("created_at")?.let(Instant::parse)
+        }.getOrNull()
     return GitHubPullRequestComment(id, author, body, createdAt)
 }
 
@@ -582,7 +913,7 @@ internal fun createPullRequestComment(
     repository: String,
     pullNumber: Int,
     body: String,
-    isOffline: Boolean = false
+    isOffline: Boolean = false,
 ): CreatePullRequestCommentResult {
     if (isOffline) return CreatePullRequestCommentResult.Offline
     val trimmed = body.trim()
@@ -605,6 +936,7 @@ internal fun createPullRequestComment(
                 CreatePullRequestCommentResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
             }
         }
+
         is GitHubHttpResult.Failure -> {
             CreatePullRequestCommentResult.Failure(result.error, result.statusCode)
         }
@@ -614,15 +946,19 @@ internal fun createPullRequestComment(
 internal fun parseCreatedPullRequestReview(json: String): GitHubPullRequestReview {
     val obj = JSONObject(json)
     val id = obj.requiredPositiveLong("id")
-    val author = runCatching {
-        obj.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank)
-    }.getOrNull()
-    val state = runCatching { obj.requiredNonBlankString("state") }.getOrNull()
-        ?.takeIf { it in REVIEW_STATES } ?: "COMMENTED"
+    val author =
+        runCatching {
+            obj.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank)
+        }.getOrNull()
+    val state =
+        runCatching { obj.requiredNonBlankString("state") }
+            .getOrNull()
+            ?.takeIf { it in REVIEW_STATES } ?: "COMMENTED"
     val body = obj.optionalString("body")
-    val submittedAt = runCatching {
-        obj.optionalString("submitted_at")?.let(Instant::parse)
-    }.getOrNull() ?: Instant.now()
+    val submittedAt =
+        runCatching {
+            obj.optionalString("submitted_at")?.let(Instant::parse)
+        }.getOrNull() ?: Instant.now()
     return GitHubPullRequestReview(id, author, state, body, submittedAt)
 }
 
@@ -634,7 +970,7 @@ internal fun submitPullRequestReview(
     event: PullRequestReviewEvent,
     body: String?,
     commitId: String? = null,
-    isOffline: Boolean = false
+    isOffline: Boolean = false,
 ): SubmitPullRequestReviewResult {
     if (isOffline) return SubmitPullRequestReviewResult.Offline
     val trimmedBody = body?.trim().orEmpty()
@@ -647,16 +983,17 @@ internal fun submitPullRequestReview(
         return SubmitPullRequestReviewResult.Failure(GitHubHttpError.UNEXPECTED)
     }
 
-    val payload = buildString {
-        append("{\"event\":\"").append(event.apiValue).append("\"")
-        if (trimmedBody.isNotEmpty()) {
-            append(",\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+    val payload =
+        buildString {
+            append("{\"event\":\"").append(event.apiValue).append("\"")
+            if (trimmedBody.isNotEmpty()) {
+                append(",\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+            }
+            if (!commitId.isNullOrBlank()) {
+                append(",\"commit_id\":\"").append(escapeJson(commitId.trim())).append("\"")
+            }
+            append("}")
         }
-        if (!commitId.isNullOrBlank()) {
-            append(",\"commit_id\":\"").append(escapeJson(commitId.trim())).append("\"")
-        }
-        append("}")
-    }
 
     val path = "/repos/${parts[0]}/${parts[1]}/pulls/$pullNumber/reviews"
     val call = client.post(path, accessToken = accessToken, jsonBody = payload)
@@ -669,6 +1006,7 @@ internal fun submitPullRequestReview(
                 SubmitPullRequestReviewResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
             }
         }
+
         is GitHubHttpResult.Failure -> {
             if (result.statusCode == 422) {
                 SubmitPullRequestReviewResult.SelfReviewForbidden
@@ -678,3 +1016,182 @@ internal fun submitPullRequestReview(
         }
     }
 }
+
+private fun validRepositorySegments(repository: String): Pair<String, String>? {
+    val parts = repository.trim().split('/')
+    val valid =
+        parts.size == 2 &&
+            parts.none { it.isBlank() || it == "." || it == ".." || it.any(Char::isWhitespace) }
+    return if (valid) parts[0] to parts[1] else null
+}
+
+internal fun parseMergedPullRequestConfirmation(json: String): GitHubPullRequestMergeConfirmation {
+    val obj = JSONObject(json)
+    val merged = obj.optionalBoolean("merged") ?: throw IOException("Resposta de merge inválida")
+    val sha = obj.optionalString("sha")?.takeIf(String::isNotBlank)
+    val message = obj.optionalString("message")?.takeIf(String::isNotBlank)
+    return GitHubPullRequestMergeConfirmation(sha = sha, merged = merged, message = message)
+}
+
+internal fun mergePullRequest(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: PullRequestMergeRequest,
+    isOffline: Boolean = false,
+): MergePullRequestResult {
+    val segments = validRepositorySegments(request.repository)
+    return when {
+        isOffline -> MergePullRequestResult.Offline
+        segments == null || request.pullNumber <= 0 -> MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED)
+        else -> executeMergePullRequest(client, accessToken, segments, request)
+    }
+}
+
+private fun executeMergePullRequest(
+    client: GitHubHttpClient,
+    accessToken: String,
+    segments: Pair<String, String>,
+    request: PullRequestMergeRequest,
+): MergePullRequestResult {
+    val (owner, repo) = segments
+    val trimmedTitle = request.commitTitle?.trim().orEmpty()
+    val trimmedMessage = request.commitMessage?.trim().orEmpty()
+    val trimmedSha = request.headSha?.trim().orEmpty()
+    val payload =
+        buildString {
+            append("{\"merge_method\":\"").append(request.mergeMethod.apiValue).append("\"")
+            if (trimmedSha.isNotEmpty()) {
+                append(",\"sha\":\"").append(escapeJson(trimmedSha)).append("\"")
+            }
+            if (trimmedTitle.isNotEmpty()) {
+                append(",\"commit_title\":\"").append(escapeJson(trimmedTitle)).append("\"")
+            }
+            if (trimmedMessage.isNotEmpty()) {
+                append(",\"commit_message\":\"").append(escapeJson(trimmedMessage)).append("\"")
+            }
+            append("}")
+        }
+
+    val encodedOwner = encodePullRequestSegment(owner)
+    val encodedRepo = encodePullRequestSegment(repo)
+    val path = "/repos/$encodedOwner/$encodedRepo/pulls/${request.pullNumber}/merge"
+    val call = client.put(path, accessToken = accessToken, jsonBody = payload)
+    return when (val result = call.execute()) {
+        is GitHubHttpResult.Success -> {
+            try {
+                val confirmation = parseMergedPullRequestConfirmation(result.body)
+                if (confirmation.merged) {
+                    MergePullRequestResult.Success(confirmation)
+                } else {
+                    MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+                }
+            } catch (_: Exception) {
+                MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            MergePullRequestResult.Failure(result.error, result.statusCode)
+        }
+    }
+}
+
+internal fun updatePullRequestState(
+    client: GitHubHttpClient,
+    accessToken: String,
+    request: PullRequestStateUpdateRequest,
+    isOffline: Boolean = false,
+): MutatePullRequestStateResult {
+    val segments = validRepositorySegments(request.repository)
+    val stateString =
+        when (request.newState) {
+            GitHubPullRequestState.OPEN -> "open"
+            GitHubPullRequestState.CLOSED -> "closed"
+            GitHubPullRequestState.MERGED -> null
+        }
+    return when {
+        isOffline -> {
+            MutatePullRequestStateResult.Offline
+        }
+
+        segments == null || request.pullNumber <= 0 || stateString == null -> {
+            MutatePullRequestStateResult.Failure(GitHubHttpError.UNEXPECTED)
+        }
+
+        else -> {
+            executeUpdatePullRequestState(client, accessToken, segments, request, stateString)
+        }
+    }
+}
+
+private fun executeUpdatePullRequestState(
+    client: GitHubHttpClient,
+    accessToken: String,
+    segments: Pair<String, String>,
+    request: PullRequestStateUpdateRequest,
+    stateString: String,
+): MutatePullRequestStateResult {
+    val (owner, repo) = segments
+    val payload = "{\"state\":\"$stateString\"}"
+    val encodedOwner = encodePullRequestSegment(owner)
+    val encodedRepo = encodePullRequestSegment(repo)
+    val path = "/repos/$encodedOwner/$encodedRepo/pulls/${request.pullNumber}"
+    val call = client.patch(path, accessToken = accessToken, jsonBody = payload)
+    return when (val result = call.execute()) {
+        is GitHubHttpResult.Success -> {
+            try {
+                val updated = parseGitHubPullRequestDetail(result.body, request.repository.trim(), request.pullNumber)
+                MutatePullRequestStateResult.Success(updated)
+            } catch (_: Exception) {
+                MutatePullRequestStateResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+            }
+        }
+
+        is GitHubHttpResult.Failure -> {
+            MutatePullRequestStateResult.Failure(result.error, result.statusCode)
+        }
+    }
+}
+
+internal fun mergePullRequestErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String =
+    when (statusCode) {
+        HTTP_FORBIDDEN -> {
+            "Você não tem permissão para mesclar este pull request."
+        }
+
+        HTTP_METHOD_NOT_ALLOWED -> {
+            "Este pull request não pode ser mesclado no estado atual " +
+                "(rascunho, bloqueado por regras ou método indisponível)."
+        }
+
+        HTTP_CONFLICT -> {
+            "Não foi possível mesclar porque há conflitos ou o commit mais recente mudou. " +
+                "Atualize e tente novamente."
+        }
+
+        HTTP_UNPROCESSABLE_ENTITY -> {
+            "O GitHub rejeitou o merge. Verifique se o método é permitido ou se há requisitos pendentes."
+        }
+
+        else -> {
+            error.userMessage
+        }
+    }
+
+internal fun updatePullRequestStateErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String =
+    when (statusCode) {
+        HTTP_FORBIDDEN -> "Você não tem permissão para alterar o estado deste pull request."
+        HTTP_UNPROCESSABLE_ENTITY -> "Não foi possível alterar o estado deste pull request no momento."
+        else -> error.userMessage
+    }
+
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_METHOD_NOT_ALLOWED = 405
+private const val HTTP_CONFLICT = 409
+private const val HTTP_UNPROCESSABLE_ENTITY = 422

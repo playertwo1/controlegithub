@@ -1,19 +1,30 @@
 package com.playertwo.controlegithub
 
+import android.graphics.Bitmap
 import android.util.Base64
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
+import java.net.URL
 import java.nio.charset.StandardCharsets
-import org.junit.Rule
-import org.junit.Test
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class GitHubCodeBrowserUiTest {
     @get:Rule
@@ -29,7 +40,7 @@ class GitHubCodeBrowserUiTest {
                     name = "app",
                     defaultBranch = "main",
                     onBack = {},
-                    onSessionExpired = {}
+                    onSessionExpired = {},
                 )
             }
             compose.waitUntil(10_000) {
@@ -42,31 +53,191 @@ class GitHubCodeBrowserUiTest {
             }
         }
     }
+
+    @Test fun longMarkdownScrollsToBottomWithPinnedHeaderAndResetsOnFileSwitch() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_README.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_README.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_markdown_scroll").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Seção Final").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithText("Código").assertIsDisplayed()
+            compose.onNodeWithTag("code_breadcrumb_root").assertIsDisplayed()
+
+            compose.onNodeWithText("Seção Final").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Parágrafo final da documentação.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Código").assertIsDisplayed()
+            compose.onNodeWithTag("code_breadcrumb_root").assertIsDisplayed()
+
+            compose.onNodeWithTag("code_breadcrumb_root").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_NOTES.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_NOTES.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Notas iniciais").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Notas iniciais").assertIsDisplayed()
+        }
+    }
+
+    @Test fun nestedMarkdownResolvesRelativeImagesForActiveBranchAndOpensPreview() {
+        CodeMock().use { server ->
+            val (imageLoader, requestedUrls) = testImageLoader()
+            compose.setContent {
+                CompositionLocalProvider(LocalGitHubMarkdownImageLoader provides imageLoader) {
+                    GitHubCodeBrowserScreen(
+                        client = server.client(),
+                        accessToken = "fixture-token",
+                        owner = "acme",
+                        name = "app",
+                        defaultBranch = "main",
+                        onBack = {},
+                        onSessionExpired = {},
+                    )
+                }
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_docs").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_docs").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_guide.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_guide.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Guia de Arquitetura").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithContentDescription("Diagrama").performScrollTo()
+            compose.waitUntil(10_000) {
+                requestedUrls.contains("https://raw.githubusercontent.com/acme/app/main/docs/images/diagram.png")
+            }
+            compose.onNodeWithContentDescription("Logo").performScrollTo()
+            compose.waitUntil(10_000) {
+                requestedUrls.contains("https://raw.githubusercontent.com/acme/app/main/assets/logo.png") &&
+                    compose.onAllNodesWithTag("markdown_loaded_image").fetchSemanticsNodes().size >= 2
+            }
+
+            compose.onNodeWithContentDescription("Diagrama").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("markdown_image_preview_dialog").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Fechar").performClick()
+            compose.onNodeWithTag("markdown_image_preview_dialog").assertDoesNotExist()
+
+            compose.onNodeWithTag("code_ref_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_release").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_docs").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_docs").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_guide.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_guide.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Guia de Arquitetura").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Diagrama").performScrollTo()
+            compose.waitUntil(10_000) {
+                requestedUrls.contains("https://raw.githubusercontent.com/acme/app/release/docs/images/diagram.png")
+            }
+            assertTrue(requestedUrls.none { it.contains("secret.png") })
+        }
+    }
 }
 
 private class CodeMock : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
-    private val encoded = Base64.encodeToString("fun main()".toByteArray(), Base64.NO_WRAP)
-    private val worker = Thread {
-        while (!server.isClosed) runCatching {
-            server.accept().use { socket ->
-                val input = socket.getInputStream()
-                val first = readLine(input)
-                while (readLine(input).isNotEmpty()) Unit
-                val body = when {
-                    first.contains("/branches") || first.contains("/tags") -> """[{"name":"main"}]"""
-                    first.contains("App.kt") -> """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encoded"}"""
-                    else -> """[{"name":"App.kt","path":"App.kt","type":"file","size":11}]"""
+    private val encodedKotlin = encode("fun main()")
+    private val encodedLongReadme =
+        encode(
+            buildString {
+                appendLine("# Documentação Principal")
+                appendLine()
+                repeat(45) { index ->
+                    appendLine("Parágrafo de documentação número ${index + 1} com detalhes sobre o módulo e fluxo de dados.")
+                    appendLine()
                 }
-                val bytes = body.toByteArray()
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                    write(bytes)
-                    flush()
+                appendLine("## Seção Final")
+                appendLine()
+                appendLine("Parágrafo final da documentação.")
+            },
+        )
+    private val encodedNotes =
+        encode(
+            buildString {
+                appendLine("# Notas iniciais")
+                appendLine()
+                repeat(30) { index ->
+                    appendLine("Nota complementar ${index + 1}.")
+                    appendLine()
+                }
+            },
+        )
+    private val encodedGuide =
+        encode(
+            """
+            # Guia de Arquitetura
+
+            ![Diagrama](./images/diagram.png)
+
+            ![Logo](../assets/logo.png)
+
+            ![Escapado](../../secret.png)
+            """.trimIndent(),
+        )
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val input = socket.getInputStream()
+                        val first = readLine(input)
+                        while (readLine(input).isNotEmpty()) Unit
+                        val body =
+                            when {
+                                first.contains("/branches") -> """[{"name":"main"},{"name":"release"}]"""
+                                first.contains("/tags") -> """[]"""
+                                first.contains("App.kt") -> """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin"}"""
+                                first.contains("README.md") -> """{"name":"README.md","path":"README.md","type":"file","size":3000,"encoding":"base64","content":"$encodedLongReadme"}"""
+                                first.contains("NOTES.md") -> """{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000,"encoding":"base64","content":"$encodedNotes"}"""
+                                first.contains("docs/guide.md") -> """{"name":"guide.md","path":"docs/guide.md","type":"file","size":200,"encoding":"base64","content":"$encodedGuide"}"""
+                                first.contains("/contents/docs") -> """[{"name":"guide.md","path":"docs/guide.md","type":"file","size":200}]"""
+                                else -> """[{"name":"docs","path":"docs","type":"dir","size":0},{"name":"App.kt","path":"App.kt","type":"file","size":11},{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000},{"name":"README.md","path":"README.md","type":"file","size":3000}]"""
+                            }
+                        val bytes = body.toByteArray()
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write(bytes)
+                            flush()
+                        }
+                    }
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     fun client() = GitHubHttpClient(URI.create("http://127.0.0.1:${server.localPort}/"), 5_000, 5_000)
 
@@ -74,6 +245,42 @@ private class CodeMock : AutoCloseable {
         server.close()
         worker.join(1_000)
     }
+
+    private fun encode(text: String) = Base64.encodeToString(text.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+}
+
+private fun testImageLoader(): Pair<GitHubMarkdownImageLoader, ConcurrentLinkedQueue<String>> {
+    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    val bytes =
+        ByteArrayOutputStream()
+            .use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                output.toByteArray()
+            }.also { bitmap.recycle() }
+    val requestedUrls = ConcurrentLinkedQueue<String>()
+    val loader =
+        GitHubMarkdownImageLoader { url ->
+            requestedUrls.add(url.toString())
+            CodeBrowserTestImageConnection(url, bytes)
+        }
+    return loader to requestedUrls
+}
+
+private class CodeBrowserTestImageConnection(
+    url: URL,
+    private val bytes: ByteArray,
+) : HttpURLConnection(url) {
+    override fun connect() = Unit
+
+    override fun disconnect() = Unit
+
+    override fun usingProxy() = false
+
+    override fun getResponseCode() = HTTP_OK
+
+    override fun getContentType() = "image/png"
+
+    override fun getInputStream(): InputStream = ByteArrayInputStream(bytes)
 }
 
 private fun readLine(input: InputStream): String {

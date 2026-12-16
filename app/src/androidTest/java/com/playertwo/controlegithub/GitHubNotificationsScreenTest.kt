@@ -13,16 +13,16 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.BufferedReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class GitHubNotificationsScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -35,8 +35,10 @@ class GitHubNotificationsScreenTest {
 
             compose.waitUntil(10_000) {
                 api.requests.isNotEmpty() &&
-                    compose.onAllNodesWithText("O GitHub não aceitou o acesso OAuth às notificações.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("O GitHub não aceitou o acesso OAuth às notificações.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
 
             compose.onNodeWithText("Nenhuma notificação.").assertDoesNotExist()
@@ -62,20 +64,23 @@ class GitHubNotificationsScreenTest {
         val threadPath = "/notifications/threads/thread-1"
         NotificationsScreenApi(
             notificationsJson = "[]",
-            originResponses = mapOf(threadPath to NOTIFICATION.trim().removeSurrounding("[", "]"))
+            originResponses = mapOf(threadPath to NOTIFICATION.trim().removeSurrounding("[", "]")),
         ).use { api ->
-            var alert by mutableStateOf<Intent?>(Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-1")
-            })
+            var alert by mutableStateOf<Intent?>(
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-1")
+                },
+            )
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     ControleApp(
                         themeMode = AppThemeMode.LIGHT,
                         preferenceError = false,
-                        favoritesStore = DataStoreRepositoryFavoritesStore(
-                            InstrumentationRegistry.getInstrumentation().targetContext
-                        ),
+                        favoritesStore =
+                            DataStoreRepositoryFavoritesStore(
+                                InstrumentationRegistry.getInstrumentation().targetContext,
+                            ),
                         favoriteOperations = kotlinx.coroutines.sync.Mutex(),
                         favoriteCleanupError = false,
                         apiClient = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
@@ -90,7 +95,7 @@ class GitHubNotificationsScreenTest {
                         onLogout = {},
                         onThemeModeChange = {},
                         alertIntent = alert,
-                        onAlertConsumed = { alert = null }
+                        onAlertConsumed = { alert = null },
                     )
                 }
             }
@@ -114,9 +119,10 @@ class GitHubNotificationsScreenTest {
     @Test
     fun missingAlertOpensInboxWithWarningAndDoesNotMarkRead() {
         NotificationsScreenApi(notificationsJson = "[]").use { api ->
-            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing")
-            }
+            val alertIntent =
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing")
+                }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -127,7 +133,7 @@ class GitHubNotificationsScreenTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         alertIntent = alertIntent,
-                        onAlertConsumed = {}
+                        onAlertConsumed = {},
                     )
                 }
             }
@@ -262,7 +268,7 @@ class GitHubNotificationsScreenTest {
     fun releaseNotificationOpensSelectedRepositoryAndPreservesInbox() {
         NotificationsScreenApi(
             notificationsJson = releaseNotification(),
-            originResponses = otherRepoResponses()
+            originResponses = otherRepoResponses(),
         ).use { api ->
             showNotifications(api)
             compose.waitUntil(10_000) {
@@ -275,8 +281,10 @@ class GitHubNotificationsScreenTest {
 
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/other-owner/other-repo ") } &&
-                    compose.onAllNodesWithText("Fixture readme", useUnmergedTree = true)
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Fixture readme", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithText("other-owner/other-repo").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar à notificação").assertIsDisplayed()
@@ -293,8 +301,10 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithText("GitHub Actions", useUnmergedTree = true).performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/other-owner/other-repo/actions/workflows?per_page=50") } &&
-                    compose.onAllNodesWithText("Este repositório não tem workflows do GitHub Actions.")
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Este repositório não tem workflows do GitHub Actions.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithContentDescription("Voltar").performClick()
 
@@ -350,19 +360,19 @@ class GitHubNotificationsScreenTest {
     fun loadedPagesAndScrollSurviveReturnFromRepository() {
         NotificationsScreenApi(
             notificationsJson = notificationPage(1, 3),
-            secondPageJson = notificationPage(4, 18)
+            secondPageJson = notificationPage(4, 18),
         ).use { api ->
-        showNotifications(api)
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Aviso 01").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasText("Outro") and isSelectable()).performScrollTo().performClick()
-        compose.onNodeWithText("Carregar mais notificações").performScrollTo().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Aviso 04").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 18"))
-        compose.onNodeWithText("Aviso 18").performClick()
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Aviso 01").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText("Outro") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithText("Carregar mais notificações").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Aviso 04").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 18"))
+            compose.onNodeWithText("Aviso 18").performClick()
             compose.onNodeWithText("Abrir item de origem").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithContentDescription("Voltar à notificação").fetchSemanticsNodes().isNotEmpty()
@@ -388,7 +398,7 @@ class GitHubNotificationsScreenTest {
         try {
             NotificationsScreenApi(
                 notificationsJson = releaseNotification(),
-                originResponses = otherRepoResponses(assetId)
+                originResponses = otherRepoResponses(assetId),
             ).use { api ->
                 showNotifications(api)
                 openReleaseOrigin()
@@ -405,32 +415,38 @@ class GitHubNotificationsScreenTest {
                 compose.onNodeWithText("Instalar").assertDoesNotExist()
                 compose.onNodeWithText("Permitir instalação manual").assertDoesNotExist()
 
-                val preparing = OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>()
-                    .setInitialDelay(10, TimeUnit.MINUTES)
-                    .build()
+                compose.waitForIdle()
+                val preparing =
+                    OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>()
+                        .setInitialDelay(10, TimeUnit.MINUTES)
+                        .build()
                 manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, preparing).result.get()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("Preparando download…").fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNodeWithText("Cancelar").assertIsDisplayed()
                 compose.onNodeWithText("Instalar").assertDoesNotExist()
+                compose.waitForIdle()
                 manager.cancelUniqueWork(workName).result.get()
 
-                val done = OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>().setInputData(
-                    workDataOf(
-                        ReleaseDownloadKeys.OUTPUT_URI to "content://media/external/downloads/1",
-                        ReleaseDownloadKeys.HASH_STATUS to "verified",
-                        ReleaseDownloadKeys.HASH_SOURCE to "GitHub"
-                    )
-                ).build()
+                val done =
+                    OneTimeWorkRequestBuilder<CompletedReleaseDownloadWorkerForUiTest>()
+                        .setInputData(
+                            workDataOf(
+                                ReleaseDownloadKeys.OUTPUT_URI to "content://media/external/downloads/1",
+                                ReleaseDownloadKeys.HASH_STATUS to "verified",
+                                ReleaseDownloadKeys.HASH_SOURCE to "GitHub",
+                            ),
+                        ).build()
                 manager.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, done).result.get()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("Instalar").fetchSemanticsNodes().isNotEmpty()
                 }
+                compose.waitForIdle()
                 compose.onNodeWithText("SHA-256 confere (GitHub)", substring = true).assertIsDisplayed()
                 assertTrue(
                     "O teste requer permissão de instalação manual negada no AVD",
-                    !context.packageManager.canRequestPackageInstalls()
+                    !context.packageManager.canRequestPackageInstalls(),
                 )
                 compose.onNodeWithText("Instalar").performClick()
                 compose.onNodeWithText("Permitir instalação manual").assertIsDisplayed()
@@ -451,7 +467,7 @@ class GitHubNotificationsScreenTest {
                   "subject":{"title":"Issue notice with repo","type":"Issue","url":"https://api.github.com/repos/other-owner/other-repo/issues/18"},
                   "repository":{"id":42,"full_name":"other-owner/other-repo"}}]
             """,
-            originResponses = otherRepoResponses()
+            originResponses = otherRepoResponses(),
         ).use { api ->
             showNotifications(api)
             compose.waitUntil(10_000) {
@@ -461,8 +477,10 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithTag("notification-card-open-repo-thread-issue").performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/other-owner/other-repo ") } &&
-                    compose.onAllNodesWithText("Fixture readme", useUnmergedTree = true)
-                        .fetchSemanticsNodes().isNotEmpty()
+                    compose
+                        .onAllNodesWithText("Fixture readme", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
             }
             compose.onNodeWithContentDescription("Voltar à notificação").performClick()
             compose.onNodeWithText("Issue notice with repo").assertIsDisplayed()
@@ -482,25 +500,30 @@ class GitHubNotificationsScreenTest {
     fun alertOpensExactOlderReleaseOnColdStartAndWhenAppIsAlreadyOpen() {
         val oldThread = """{"id":"thread-rel-old","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
         val newThread = """{"id":"thread-rel-new","unread":true,"reason":"subscribed","updated_at":"2026-10-18T12:00:00Z","subject":{"title":"Release v1","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/9"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
-        val responses = otherRepoResponses() + mapOf(
-            "/notifications/threads/thread-rel-old" to oldThread,
-            "/notifications/threads/thread-rel-new" to newThread
-        )
+        val responses =
+            otherRepoResponses() +
+                mapOf(
+                    "/notifications/threads/thread-rel-old" to oldThread,
+                    "/notifications/threads/thread-rel-new" to newThread,
+                )
         NotificationsScreenApi(
             notificationsJson = "[$oldThread,$newThread]",
-            originResponses = responses
+            originResponses = responses,
         ).use { api ->
-            var alert by mutableStateOf<Intent?>(Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-old")
-            })
+            var alert by mutableStateOf<Intent?>(
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-old")
+                },
+            )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     ControleApp(
                         themeMode = AppThemeMode.LIGHT,
                         preferenceError = false,
-                        favoritesStore = DataStoreRepositoryFavoritesStore(
-                            InstrumentationRegistry.getInstrumentation().targetContext
-                        ),
+                        favoritesStore =
+                            DataStoreRepositoryFavoritesStore(
+                                InstrumentationRegistry.getInstrumentation().targetContext,
+                            ),
                         favoriteOperations = kotlinx.coroutines.sync.Mutex(),
                         favoriteCleanupError = false,
                         apiClient = androidx.compose.runtime.remember { GitHubHttpClient(api.baseUri) },
@@ -515,7 +538,7 @@ class GitHubNotificationsScreenTest {
                         onLogout = {},
                         onThemeModeChange = {},
                         alertIntent = alert,
-                        onAlertConsumed = { alert = null }
+                        onAlertConsumed = { alert = null },
                     )
                 }
             }
@@ -528,9 +551,10 @@ class GitHubNotificationsScreenTest {
             assertTrue(api.requests.none { it.startsWith("PATCH ") })
 
             compose.runOnIdle {
-                alert = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-new")
-                }
+                alert =
+                    Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                        putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-new")
+                    }
             }
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("app-release.apk", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -543,9 +567,15 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithText("Sem pacote").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Releases e APKs", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithTag("notification-card-open-releases-thread-rel-old")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
-            compose.onNodeWithText("Releases e APKs", useUnmergedTree = true).performScrollTo().performClick()
+            compose
+                .onNodeWithTag("notification-card-open-releases-thread-rel-old")
+                .performScrollTo()
+                .performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().isNotEmpty()
             }
@@ -558,19 +588,22 @@ class GitHubNotificationsScreenTest {
         val thread = """{"id":"thread-rel-p2","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
         val page1 = """[{"id":9,"tag_name":"v1","name":"Com APK","draft":false,"prerelease":false,"published_at":"2026-10-18T00:00:00Z","assets":[{"id":250251,"name":"app-release.apk","size":128,"download_count":1,"content_type":"application/vnd.android.package-archive","browser_download_url":"https://github.com/other-owner/other-repo/releases/download/v1/app-release.apk"}]}]"""
         val page2 = """[{"id":8,"tag_name":"v0","name":"Sem pacote","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"id":3,"name":"notes.txt","size":12,"download_count":0,"content_type":"text/plain"}]}]"""
-        val responses = otherRepoResponses() + mapOf(
-            "/notifications/threads/thread-rel-p2" to thread,
-            "/repos/other-owner/other-repo/releases?per_page=30" to page1,
-            "/repos/other-owner/other-repo/releases?per_page=30&page=2" to page2
-        )
+        val responses =
+            otherRepoResponses() +
+                mapOf(
+                    "/notifications/threads/thread-rel-p2" to thread,
+                    "/repos/other-owner/other-repo/releases?per_page=30" to page1,
+                    "/repos/other-owner/other-repo/releases?per_page=30&page=2" to page2,
+                )
         NotificationsScreenApi(
             notificationsJson = "[$thread]",
             originResponses = responses,
-            nextReleasePagePath = "/repos/other-owner/other-repo/releases?per_page=30&page=2"
+            nextReleasePagePath = "/repos/other-owner/other-repo/releases?per_page=30&page=2",
         ).use { api ->
-            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-p2")
-            }
+            val alertIntent =
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-p2")
+                }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -581,7 +614,7 @@ class GitHubNotificationsScreenTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         alertIntent = alertIntent,
-                        onAlertConsumed = {}
+                        onAlertConsumed = {},
                     )
                 }
             }
@@ -597,17 +630,21 @@ class GitHubNotificationsScreenTest {
     fun releaseAlertMissingIdAndDivergentRepoFallBackExplicitlyWithoutLatest() {
         val missingIdThread = """{"id":"thread-missing-rel","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release sem id","type":"Release","url":null},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
         val divergentThread = """{"id":"thread-div-rel","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release divergente","type":"Release","url":"https://api.github.com/repos/captured/name/releases/9"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
-        val responses = otherRepoResponses() + mapOf(
-            "/notifications/threads/thread-missing-rel" to missingIdThread,
-            "/notifications/threads/thread-div-rel" to divergentThread
-        )
+        val responses =
+            otherRepoResponses() +
+                mapOf(
+                    "/notifications/threads/thread-missing-rel" to missingIdThread,
+                    "/notifications/threads/thread-div-rel" to divergentThread,
+                )
         NotificationsScreenApi(
             notificationsJson = "[$missingIdThread,$divergentThread]",
-            originResponses = responses
+            originResponses = responses,
         ).use { api ->
-            var alert by mutableStateOf<Intent?>(Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing-rel")
-            })
+            var alert by mutableStateOf<Intent?>(
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-missing-rel")
+                },
+            )
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -618,7 +655,7 @@ class GitHubNotificationsScreenTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         alertIntent = alert,
-                        onAlertConsumed = { alert = null }
+                        onAlertConsumed = { alert = null },
                     )
                 }
             }
@@ -629,9 +666,10 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithText("app-release.apk").assertDoesNotExist()
 
             compose.runOnIdle {
-                alert = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-div-rel")
-                }
+                alert =
+                    Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                        putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-div-rel")
+                    }
             }
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("outro repositório", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -645,18 +683,20 @@ class GitHubNotificationsScreenTest {
     fun releaseAlertOfflineUsesCacheWhenPresent() {
         val threadJson = """{"id":"thread-rel-cache","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
         val repo = GitHubRepository(42L, "other-repo", "other-owner/other-repo", "other-owner", false, null, null, 0)
-        val populatedCache = MemoryCacheStoreForNotificationsTest().apply {
-            put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
-            put("fixture-user", GitHubReleasePager.firstPagePath(repo), otherRepoResponses()["/repos/other-owner/other-repo/releases?per_page=30"]!!)
-        }
+        val populatedCache =
+            MemoryCacheStoreForNotificationsTest().apply {
+                put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
+                put("fixture-user", GitHubReleasePager.firstPagePath(repo), otherRepoResponses()["/repos/other-owner/other-repo/releases?per_page=30"]!!)
+            }
         NotificationsScreenApi(
             notificationsJson = "[]",
             dropRepository = true,
-            dropAllRequests = true
+            dropAllRequests = true,
         ).use { api ->
-            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
-            }
+            val alertIntent =
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+                }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -668,7 +708,7 @@ class GitHubNotificationsScreenTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         alertIntent = alertIntent,
-                        onAlertConsumed = {}
+                        onAlertConsumed = {},
                     )
                 }
             }
@@ -682,16 +722,18 @@ class GitHubNotificationsScreenTest {
     @Test
     fun releaseAlertOfflineFallsBackExplicitlyWhenAbsent() {
         val threadJson = """{"id":"thread-rel-cache","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
-        val noReleaseCache = MemoryCacheStoreForNotificationsTest().apply {
-            put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
-        }
+        val noReleaseCache =
+            MemoryCacheStoreForNotificationsTest().apply {
+                put("fixture-user", "/notifications/threads/thread-rel-cache", threadJson)
+            }
         NotificationsScreenApi(
             notificationsJson = "[]",
-            dropAllRequests = true
+            dropAllRequests = true,
         ).use { api ->
-            val alertIntent = Intent(LocalNotificationManager.OPEN_ALERT).apply {
-                putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
-            }
+            val alertIntent =
+                Intent(LocalNotificationManager.OPEN_ALERT).apply {
+                    putExtra(LocalNotificationManager.EXTRA_THREAD_ID, "thread-rel-cache")
+                }
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubNotificationsScreen(
@@ -703,7 +745,7 @@ class GitHubNotificationsScreenTest {
                         onSessionExpired = {},
                         onAppearance = {},
                         alertIntent = alertIntent,
-                        onAlertConsumed = {}
+                        onAlertConsumed = {},
                     )
                 }
             }
@@ -726,7 +768,7 @@ class GitHubNotificationsScreenTest {
     private fun showNotifications(
         api: NotificationsScreenApi,
         session: GitHubSession = notificationFixtureSession(),
-        onSessionExpired: (GitHubSession) -> Unit = {}
+        onSessionExpired: (GitHubSession) -> Unit = {},
     ) {
         val client = GitHubHttpClient(api.baseUri)
         compose.setContent {
@@ -737,7 +779,7 @@ class GitHubNotificationsScreenTest {
                     session = session,
                     sessionRestoring = false,
                     onSessionExpired = onSessionExpired,
-                    onAppearance = {}
+                    onAppearance = {},
                 )
             }
         }
@@ -752,19 +794,24 @@ class GitHubNotificationsScreenTest {
     }
 }
 
-private fun notificationFixtureSession(login: String = "fixture-user") = GitHubSession(
-    GitHubUser(login, "https://github.com/$login"),
-    SessionCredentials("notification-fixture-token")
-)
+private fun notificationFixtureSession(login: String = "fixture-user") =
+    GitHubSession(
+        GitHubUser(login, "https://github.com/$login"),
+        SessionCredentials("notification-fixture-token"),
+    )
 
-private fun releaseNotification() = """
+private fun releaseNotification() =
+    """
     [{"id":"thread-release","unread":true,"reason":"ci_activity","updated_at":"2026-10-01T12:00:00Z",
       "subject":{"title":"Fixture release notice","type":"Release","url":"https://api.github.com/repos/captured/name/releases/1"},
       "repository":{"id":42,"full_name":"other-owner/other-repo"}}]
 """
 
 private fun otherRepoResponses(apkAssetId: Long = 250251): Map<String, String> {
-    val readme = java.util.Base64.getEncoder().encodeToString("Fixture readme".toByteArray())
+    val readme =
+        java.util.Base64
+            .getEncoder()
+            .encodeToString("Fixture readme".toByteArray())
     val root = "/repos/other-owner/other-repo"
     val detail = """{"id":42,"name":"other-repo","full_name":"other-owner/other-repo","owner":{"login":"other-owner"},"private":false,"description":"Fixture detail","stargazers_count":0,"forks_count":0,"open_issues_count":0,"default_branch":"main","visibility":"public"}"""
     val releases = """[{"id":8,"tag_name":"v0","name":"Sem pacote","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"id":3,"name":"notes.txt","size":12,"download_count":0,"content_type":"text/plain"}]},{"id":9,"tag_name":"v1","name":"Com APK","draft":false,"prerelease":false,"published_at":"2026-10-18T00:00:00Z","assets":[{"id":$apkAssetId,"name":"app-release.apk","size":128,"download_count":1,"content_type":"application/vnd.android.package-archive","browser_download_url":"https://github.com/other-owner/other-repo/releases/download/v1/app-release.apk"}]}]"""
@@ -775,39 +822,57 @@ private fun otherRepoResponses(apkAssetId: Long = 250251): Map<String, String> {
         "$root/branches?per_page=100" to "[]",
         "$root/tags?per_page=100" to "[]",
         "$root/actions/workflows?per_page=50" to """{"workflows":[]}""",
-        "$root/releases?per_page=30" to releases
+        "$root/releases?per_page=30" to releases,
     )
 }
 
-private fun notificationPage(start: Int, end: Int) = (start..end).joinToString(prefix = "[", postfix = "]") { number ->
+private fun notificationPage(
+    start: Int,
+    end: Int,
+) = (start..end).joinToString(prefix = "[", postfix = "]") { number ->
     val label = "%02d".format(number)
     """{"id":"aviso-$label","unread":true,"reason":"ci_activity","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Aviso $label","type":"Release","url":null},"repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}}"""
 }
 
 private class MemoryCacheStoreForNotificationsTest : GitHubCacheStore {
     private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
-    override fun get(accountLogin: String, resourceKey: String): CachedResponse? = entries[accountLogin to resourceKey]
+
+    override fun get(
+        accountLogin: String,
+        resourceKey: String,
+    ): CachedResponse? = entries[accountLogin to resourceKey]
+
     override fun put(
         accountLogin: String,
         resourceKey: String,
         payload: String,
         statusCode: Int,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean {
-        entries[accountLogin to resourceKey] = CachedResponse(
-            accountLogin, resourceKey, payload, statusCode, 1000L, Long.MAX_VALUE, etag
-        )
+        entries[accountLogin to resourceKey] =
+            CachedResponse(
+                accountLogin,
+                resourceKey,
+                payload,
+                statusCode,
+                1000L,
+                Long.MAX_VALUE,
+                etag,
+            )
         return true
     }
+
     override fun updateTimestamp(
         accountLogin: String,
         resourceKey: String,
         revalidatedAtMillis: Long,
         ttlMillis: Long,
-        etag: String?
+        etag: String?,
     ): Boolean = true
+
     override fun clear(accountLogin: String): Boolean = true
+
     override fun clearAll(): Boolean = true
 }
 
@@ -820,92 +885,121 @@ private class NotificationsScreenApi(
     private val dropRepository: Boolean = false,
     private val dropAllRequests: Boolean = false,
     private val secondPageJson: String? = null,
-    private val nextReleasePagePath: String? = null
+    private val nextReleasePagePath: String? = null,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI.create("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
     val authorizations = CopyOnWriteArrayList<String?>()
-    private val worker = Thread {
-        while (!server.isClosed) runCatching {
-            server.accept().use { socket ->
-                val input = BufferedReader(socket.getInputStream().reader(StandardCharsets.US_ASCII))
-                val request = input.readLine().orEmpty()
-                requests += request
-                val headers = buildList {
-                    while (true) {
-                        val line = input.readLine() ?: break
-                        if (line.isEmpty()) break
-                        add(line)
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val input = BufferedReader(socket.getInputStream().reader(StandardCharsets.US_ASCII))
+                        val request = input.readLine().orEmpty()
+                        requests += request
+                        val headers =
+                            buildList {
+                                while (true) {
+                                    val line = input.readLine() ?: break
+                                    if (line.isEmpty()) break
+                                    add(line)
+                                }
+                            }
+                        authorizations +=
+                            headers
+                                .firstOrNull { it.startsWith("Authorization:", ignoreCase = true) }
+                                ?.substringAfter(':')
+                                ?.trim()
+                        if (request.startsWith("PATCH /notifications/threads/")) {
+                            val status = patchStatus
+                            val statusText =
+                                when (status) {
+                                    205 -> "Reset Content"
+                                    304 -> "Not Modified"
+                                    401 -> "Unauthorized"
+                                    403 -> "Forbidden"
+                                    404 -> "Not Found"
+                                    429 -> "Too Many Requests"
+                                    else -> "Server Error"
+                                }
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 $status $statusText\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                flush()
+                            }
+                            return@use
+                        }
+                        val path = request.substringAfter("GET ").substringBefore(" HTTP")
+                        if (dropAllRequests) {
+                            socket.close()
+                            return@use
+                        }
+                        val exactRepository = path.matches(Regex("/repos/[^/]+/[^/]+"))
+                        if (dropRepository && exactRepository) {
+                            socket.close()
+                            return@use
+                        }
+                        val status =
+                            when {
+                                path.startsWith("/notifications") -> initialStatus
+                                exactRepository && repositoryStatus != 200 -> repositoryStatus
+                                else -> 200
+                            }
+                        val body =
+                            when {
+                                secondPageJson != null && path.contains("page=2") -> {
+                                    secondPageJson
+                                }
+
+                                path.startsWith("/notifications") -> {
+                                    originResponses[path] ?: notificationsJson
+                                }
+
+                                else -> {
+                                    originResponses[path] ?: when {
+                                        path.matches(Regex("/repos/[^/]+/[^/]+/issues/[0-9]+")) -> ISSUE_DETAIL
+                                        path.contains("/comments?") -> "[]"
+                                        path.startsWith("/repos/") -> REPOSITORY_DETAIL
+                                        else -> "{}"
+                                    }
+                                }
+                            }
+                        val statusText =
+                            when (status) {
+                                200 -> "OK"
+                                401 -> "Unauthorized"
+                                403 -> "Forbidden"
+                                429 -> "Too Many Requests"
+                                else -> "Server Error"
+                            }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        val link =
+                            when {
+                                secondPageJson != null && path.startsWith("/notifications") && !path.contains("&page=") && !path.contains("?page=") -> {
+                                    "Link: <http://127.0.0.1:${server.localPort}/notifications?all=true&per_page=50&page=2>; rel=next\r\n"
+                                }
+
+                                nextReleasePagePath != null && path.endsWith("/releases?per_page=30") -> {
+                                    "Link: <http://127.0.0.1:${server.localPort}$nextReleasePagePath>; rel=next\r\n"
+                                }
+
+                                else -> {
+                                    ""
+                                }
+                            }
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status $statusText\r\n${link}Content-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
                     }
-                }
-                authorizations += headers.firstOrNull { it.startsWith("Authorization:", ignoreCase = true) }
-                    ?.substringAfter(':')?.trim()
-                if (request.startsWith("PATCH /notifications/threads/")) {
-                    val status = patchStatus
-                    val statusText = when (status) {
-                        205 -> "Reset Content"
-                        304 -> "Not Modified"
-                        401 -> "Unauthorized"
-                        403 -> "Forbidden"
-                        404 -> "Not Found"
-                        429 -> "Too Many Requests"
-                        else -> "Server Error"
-                    }
-                    socket.getOutputStream().apply {
-                        write("HTTP/1.1 $status $statusText\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                        flush()
-                    }
-                    return@use
-                }
-                val path = request.substringAfter("GET ").substringBefore(" HTTP")
-                if (dropAllRequests) {
-                    socket.close()
-                    return@use
-                }
-                val exactRepository = path.matches(Regex("/repos/[^/]+/[^/]+"))
-                if (dropRepository && exactRepository) {
-                    socket.close()
-                    return@use
-                }
-                val status = when {
-                    path.startsWith("/notifications") -> initialStatus
-                    exactRepository && repositoryStatus != 200 -> repositoryStatus
-                    else -> 200
-                }
-                val body = when {
-                    secondPageJson != null && path.contains("page=2") -> secondPageJson
-                    path.startsWith("/notifications") -> originResponses[path] ?: notificationsJson
-                    else -> originResponses[path] ?: when {
-                        path.matches(Regex("/repos/[^/]+/[^/]+/issues/[0-9]+")) -> ISSUE_DETAIL
-                        path.contains("/comments?") -> "[]"
-                        path.startsWith("/repos/") -> REPOSITORY_DETAIL
-                        else -> "{}"
-                    }
-                }
-                val statusText = when (status) {
-                    200 -> "OK"
-                    401 -> "Unauthorized"
-                    403 -> "Forbidden"
-                    429 -> "Too Many Requests"
-                    else -> "Server Error"
-                }
-                val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                val link = when {
-                    secondPageJson != null && path.startsWith("/notifications") && !path.contains("&page=") && !path.contains("?page=") ->
-                        "Link: <http://127.0.0.1:${server.localPort}/notifications?all=true&per_page=50&page=2>; rel=next\r\n"
-                    nextReleasePagePath != null && path.endsWith("/releases?per_page=30") ->
-                        "Link: <http://127.0.0.1:${server.localPort}$nextReleasePagePath>; rel=next\r\n"
-                    else -> ""
-                }
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 $status $statusText\r\n${link}Content-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                    write(bytes)
-                    flush()
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()

@@ -1,9 +1,9 @@
 # Notas de Lançamento — ControleGitHub v1.0.0
 
-**Versão:** 1.0.0 (`versionCode = 100`)  
-**Data de Lançamento:** 18 de Outubro de 2026  
-**Canal de Distribuição Oficial:** [GitHub Releases](https://github.com/playertwo1/controlegithub/releases)  
-**Licença:** MIT ([LICENSE](file:///c:/Users/notefael/projetos/controlegithub/LICENSE))  
+**Versão:** 1.0.0 (`versionCode = 100`)
+**Data de Lançamento:** 18 de Outubro de 2026
+**Canal de Distribuição Oficial:** [GitHub Releases](https://github.com/playertwo1/controlegithub/releases)
+**Licença:** MIT ([LICENSE](file:///c:/Users/notefael/projetos/controlegithub/LICENSE))
 
 ---
 

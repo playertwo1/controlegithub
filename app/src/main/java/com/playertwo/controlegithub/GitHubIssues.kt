@@ -3,22 +3,27 @@ package com.playertwo.controlegithub
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Locale
 
-internal enum class GitHubIssueScope(val queryValue: String, val label: String) {
+internal enum class GitHubIssueScope(
+    val queryValue: String,
+    val label: String,
+) {
     ASSIGNED("assigned", "Atribuídas a mim"),
     CREATED("created", "Criadas por mim"),
-    ALL("all", "Todas visíveis")
+    ALL("all", "Todas visíveis"),
 }
 
-internal enum class GitHubIssueState(val queryValue: String, val label: String) {
+internal enum class GitHubIssueState(
+    val queryValue: String,
+    val label: String,
+) {
     OPEN("open", "Abertas"),
     CLOSED("closed", "Fechadas"),
-    ALL("all", "Todas")
+    ALL("all", "Todas"),
 }
 
 internal data class GitHubIssue(
@@ -29,24 +34,31 @@ internal data class GitHubIssue(
     val author: String?,
     val assignees: List<String>,
     val labels: List<String>,
-    val updatedAt: Instant?
+    val updatedAt: Instant?,
 ) {
     val identity: String get() = "${repository.lowercase(Locale.ROOT)}/$number"
 }
 
-internal fun githubIssuesPath(scope: GitHubIssueScope, state: GitHubIssueState): String =
-    "/issues?filter=${scope.queryValue}&state=${state.queryValue}&pulls=false&per_page=50"
+internal fun githubIssuesPath(
+    scope: GitHubIssueScope,
+    state: GitHubIssueState,
+): String = "/issues?filter=${scope.queryValue}&state=${state.queryValue}&pulls=false&per_page=50"
 
-internal fun githubRepositoryIssuesPath(repository: String, state: GitHubIssueState): String {
+internal fun githubRepositoryIssuesPath(
+    repository: String,
+    state: GitHubIssueState,
+): String {
     val parts = repository.split('/')
     require(parts.size == 2 && parts.none { it.isBlank() || it == "." || it == ".." })
     return "/repos/${encodeIssueSegment(parts[0])}/${encodeIssueSegment(parts[1])}/issues?state=${state.queryValue}&per_page=50"
 }
 
-private fun encodeIssueSegment(value: String): String =
-    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodeIssueSegment(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-internal fun parseGitHubIssues(json: String, fallbackRepository: String? = null): List<GitHubIssue> {
+internal fun parseGitHubIssues(
+    json: String,
+    fallbackRepository: String? = null,
+): List<GitHubIssue> {
     val array = JSONArray(json)
     return buildList {
         for (index in 0 until array.length()) {
@@ -70,11 +82,12 @@ private fun JSONObject.toGitHubIssue(fallbackRepository: String? = null): GitHub
     }
     val number = longNumber.toInt()
     val title = requiredIssueString("title")
-    val state = when (requiredIssueString("state")) {
-        "open" -> GitHubIssueState.OPEN
-        "closed" -> GitHubIssueState.CLOSED
-        else -> throw IOException("Issue inválida")
-    }
+    val state =
+        when (requiredIssueString("state")) {
+            "open" -> GitHubIssueState.OPEN
+            "closed" -> GitHubIssueState.CLOSED
+            else -> throw IOException("Issue inválida")
+        }
     val rawRepository = optJSONObject("repository")?.optionalIssueString("full_name")?.takeIf(String::isNotBlank)
     val repository = rawRepository ?: fallbackRepository ?: throw IOException("Issue inválida")
     if (fallbackRepository != null && !repository.equals(fallbackRepository, ignoreCase = true)) {
@@ -87,50 +100,75 @@ private fun JSONObject.toGitHubIssue(fallbackRepository: String? = null): GitHub
     validateIssueUrl(requiredIssueString("html_url"), repository, number)
 
     val author = optJSONObject("user")?.optionalIssueString("login")?.takeIf(String::isNotBlank)
-    val assignees: List<String> = when (val raw = opt("assignees")) {
-        null, JSONObject.NULL -> emptyList()
-        is JSONArray -> buildList<String> {
-            for (index in 0 until raw.length()) {
-                val login = raw.optJSONObject(index)?.optionalIssueString("login")?.takeIf(String::isNotBlank)
-                if (login != null) add(login)
+    val assignees: List<String> =
+        when (val raw = opt("assignees")) {
+            null, JSONObject.NULL -> {
+                emptyList()
+            }
+
+            is JSONArray -> {
+                buildList<String> {
+                    for (index in 0 until raw.length()) {
+                        val login = raw.optJSONObject(index)?.optionalIssueString("login")?.takeIf(String::isNotBlank)
+                        if (login != null) add(login)
+                    }
+                }
+            }
+
+            else -> {
+                throw IOException("Issue inválida")
             }
         }
-        else -> throw IOException("Issue inválida")
-    }
-    val labels: List<String> = when (val raw = opt("labels")) {
-        null, JSONObject.NULL -> emptyList()
-        is JSONArray -> buildList<String> {
-            for (index in 0 until raw.length()) {
-                val label = raw.optJSONObject(index)?.optionalIssueString("name")
-                if (!label.isNullOrBlank()) add(label)
+    val labels: List<String> =
+        when (val raw = opt("labels")) {
+            null, JSONObject.NULL -> {
+                emptyList()
+            }
+
+            is JSONArray -> {
+                buildList<String> {
+                    for (index in 0 until raw.length()) {
+                        val label = raw.optJSONObject(index)?.optionalIssueString("name")
+                        if (!label.isNullOrBlank()) add(label)
+                    }
+                }
+            }
+
+            else -> {
+                throw IOException("Issue inválida")
             }
         }
-        else -> throw IOException("Issue inválida")
-    }
-    val updatedAt = optionalIssueString("updated_at")?.let { value ->
-        try { Instant.parse(value) } catch (_: Exception) { null }
-    }
+    val updatedAt =
+        optionalIssueString("updated_at")?.let { value ->
+            try {
+                Instant.parse(value)
+            } catch (_: Exception) {
+                null
+            }
+        }
     return GitHubIssue(number, title, state, repository, author, assignees, labels, updatedAt)
 }
 
-private fun validateIssueUrl(value: String, repository: String, number: Int) {
-    val uri = try { URI(value) } catch (_: Exception) { throw IOException("Issue inválida") }
-    val expectedPath = "/$repository/issues/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", ignoreCase = true) ||
-        uri.port != -1 || uri.userInfo != null || uri.query != null || uri.fragment != null ||
-        !uri.path.equals(expectedPath, ignoreCase = true)
-    ) throw IOException("Issue inválida")
+private fun validateIssueUrl(
+    value: String,
+    repository: String,
+    number: Int,
+) {
+    if (parseTrustedGitHubHttpsUri(value, "github.com", "/$repository/issues/$number") == null) {
+        throw IOException("Issue inválida")
+    }
 }
 
 private fun JSONObject.requiredIssueString(key: String): String =
     optionalIssueString(key)?.takeIf(String::isNotBlank)
         ?: throw IOException("Issue inválida")
 
-private fun JSONObject.optionalIssueString(key: String): String? = when (val value = opt(key)) {
-    null, JSONObject.NULL -> null
-    is String -> value
-    else -> throw IOException("Issue inválida")
-}
+private fun JSONObject.optionalIssueString(key: String): String? =
+    when (val value = opt(key)) {
+        null, JSONObject.NULL -> null
+        is String -> value
+        else -> throw IOException("Issue inválida")
+    }
 
 internal class GitHubIssuePager(
     client: GitHubHttpClient,
@@ -139,19 +177,21 @@ internal class GitHubIssuePager(
     state: GitHubIssueState,
     cacheStore: GitHubCacheStore? = null,
     accountLogin: String? = null,
-    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it) }
+    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it) },
 ) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = githubIssuesPath(scope, state),
-        accessToken = accessToken,
-        decode = decode,
-        itemKey = GitHubIssue::identity,
-        cacheStore = cacheStore,
-        accountLogin = accountLogin
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = githubIssuesPath(scope, state),
+            accessToken = accessToken,
+            decode = decode,
+            itemKey = GitHubIssue::identity,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
 
     fun loadNext(): GitHubPageResult<GitHubIssue> = pager.loadNext()
+
     fun cancel() = pager.cancel()
 }
 
@@ -162,92 +202,152 @@ internal class GitHubRepositoryIssuePager(
     state: GitHubIssueState,
     cacheStore: GitHubCacheStore? = null,
     accountLogin: String? = null,
-    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it, fallbackRepository = repository) }
+    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it, fallbackRepository = repository) },
 ) {
-    private val pager = GitHubPaginator(
-        client = client,
-        firstPath = githubRepositoryIssuesPath(repository, state),
-        accessToken = accessToken,
-        decode = decode,
-        itemKey = GitHubIssue::identity,
-        cacheStore = cacheStore,
-        accountLogin = accountLogin
-    )
+    private val pager =
+        GitHubPaginator(
+            client = client,
+            firstPath = githubRepositoryIssuesPath(repository, state),
+            accessToken = accessToken,
+            decode = decode,
+            itemKey = GitHubIssue::identity,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
 
     fun loadNext(): GitHubPageResult<GitHubIssue> = pager.loadNext()
+
     fun cancel() = pager.cancel()
 }
 
 internal sealed interface CreateIssueResult {
-    data class Success(val issue: GitHubIssue) : CreateIssueResult
-    data class Failure(val error: GitHubHttpError, val statusCode: Int? = null) : CreateIssueResult
+    data class Success(
+        val issue: GitHubIssue,
+    ) : CreateIssueResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+    ) : CreateIssueResult
+
     data object EmptyTitle : CreateIssueResult
+
     data object Offline : CreateIssueResult
 }
 
-internal fun parseCreatedIssue(json: String, fallbackRepository: String): GitHubIssue {
+internal fun parseCreatedIssue(
+    json: String,
+    fallbackRepository: String,
+): GitHubIssue {
     val obj = JSONObject(json)
     val rawNumber = obj.opt("number") as? Number ?: throw IOException("Issue criada inválida")
     val number = rawNumber.toInt()
     val title = obj.requiredIssueString("title")
-    val state = when (obj.requiredIssueString("state")) {
-        "open" -> GitHubIssueState.OPEN
-        "closed" -> GitHubIssueState.CLOSED
-        else -> GitHubIssueState.OPEN
-    }
-    val repository = obj.optJSONObject("repository")?.optionalIssueString("full_name")?.takeIf(String::isNotBlank)
-        ?: fallbackRepository
+    val state =
+        when (obj.requiredIssueString("state")) {
+            "open" -> GitHubIssueState.OPEN
+            "closed" -> GitHubIssueState.CLOSED
+            else -> GitHubIssueState.OPEN
+        }
+    val repository =
+        obj.optJSONObject("repository")?.optionalIssueString("full_name")?.takeIf(String::isNotBlank)
+            ?: fallbackRepository
     val repositoryParts = repository.split('/')
     if (repositoryParts.size != 2 || repositoryParts.any { it.isBlank() || it.any(Char::isWhitespace) }) {
         throw IOException("Repositório da issue inválido")
     }
     val author = obj.optJSONObject("user")?.optionalIssueString("login")?.takeIf(String::isNotBlank)
-    val assignees: List<String> = when (val raw = obj.opt("assignees")) {
-        null, JSONObject.NULL -> emptyList()
-        is JSONArray -> buildList<String> {
-            for (index in 0 until raw.length()) {
-                val login = raw.optJSONObject(index)?.optionalIssueString("login")?.takeIf(String::isNotBlank)
-                if (login != null) add(login)
+    val assignees: List<String> =
+        when (val raw = obj.opt("assignees")) {
+            null, JSONObject.NULL -> {
+                emptyList()
+            }
+
+            is JSONArray -> {
+                buildList<String> {
+                    for (index in 0 until raw.length()) {
+                        val login = raw.optJSONObject(index)?.optionalIssueString("login")?.takeIf(String::isNotBlank)
+                        if (login != null) add(login)
+                    }
+                }
+            }
+
+            else -> {
+                emptyList()
             }
         }
-        else -> emptyList()
-    }
-    val labels: List<String> = when (val raw = obj.opt("labels")) {
-        null, JSONObject.NULL -> emptyList()
-        is JSONArray -> buildList<String> {
-            for (index in 0 until raw.length()) {
-                val label = raw.optJSONObject(index)?.optionalIssueString("name")
-                if (!label.isNullOrBlank()) add(label)
+    val labels: List<String> =
+        when (val raw = obj.opt("labels")) {
+            null, JSONObject.NULL -> {
+                emptyList()
+            }
+
+            is JSONArray -> {
+                buildList<String> {
+                    for (index in 0 until raw.length()) {
+                        val label = raw.optJSONObject(index)?.optionalIssueString("name")
+                        if (!label.isNullOrBlank()) add(label)
+                    }
+                }
+            }
+
+            else -> {
+                emptyList()
             }
         }
-        else -> emptyList()
-    }
-    val updatedAt = obj.optionalIssueString("updated_at")?.let { value ->
-        try { Instant.parse(value) } catch (_: Exception) { null }
-    }
+    val updatedAt =
+        obj.optionalIssueString("updated_at")?.let { value ->
+            try {
+                Instant.parse(value)
+            } catch (_: Exception) {
+                null
+            }
+        }
     return GitHubIssue(number, title, state, repository, author, assignees, labels, updatedAt)
 }
 
-internal fun escapeJson(value: String): String = buildString(value.length + 8) {
-    for (char in value) {
-        when (char) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '\b' -> append("\\b")
-            '\u000C' -> append("\\f")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> {
-                if (char < ' ') {
-                    append(String.format("\\u%04x", char.code))
-                } else {
-                    append(char)
+internal fun escapeJson(value: String): String =
+    buildString(value.length + 8) {
+        for (char in value) {
+            when (char) {
+                '\\' -> {
+                    append("\\\\")
+                }
+
+                '"' -> {
+                    append("\\\"")
+                }
+
+                '\b' -> {
+                    append("\\b")
+                }
+
+                '\u000C' -> {
+                    append("\\f")
+                }
+
+                '\n' -> {
+                    append("\\n")
+                }
+
+                '\r' -> {
+                    append("\\r")
+                }
+
+                '\t' -> {
+                    append("\\t")
+                }
+
+                else -> {
+                    if (char < ' ') {
+                        append(String.format("\\u%04x", char.code))
+                    } else {
+                        append(char)
+                    }
                 }
             }
         }
     }
-}
 
 internal fun createGitHubIssue(
     client: GitHubHttpClient,
@@ -255,7 +355,7 @@ internal fun createGitHubIssue(
     repository: String,
     title: String,
     body: String?,
-    isOffline: Boolean = false
+    isOffline: Boolean = false,
 ): CreateIssueResult {
     if (isOffline) return CreateIssueResult.Offline
 
@@ -267,14 +367,15 @@ internal fun createGitHubIssue(
         return CreateIssueResult.Failure(GitHubHttpError.UNEXPECTED)
     }
 
-    val payload = buildString {
-        append("{\"title\":\"").append(escapeJson(trimmedTitle)).append("\"")
-        val trimmedBody = body?.trim()
-        if (!trimmedBody.isNullOrBlank()) {
-            append(",\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+    val payload =
+        buildString {
+            append("{\"title\":\"").append(escapeJson(trimmedTitle)).append("\"")
+            val trimmedBody = body?.trim()
+            if (!trimmedBody.isNullOrBlank()) {
+                append(",\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+            }
+            append("}")
         }
-        append("}")
-    }
 
     val path = "/repos/$repository/issues"
     val call = client.post(path, accessToken = accessToken, jsonBody = payload)
@@ -287,6 +388,7 @@ internal fun createGitHubIssue(
                 CreateIssueResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
             }
         }
+
         is GitHubHttpResult.Failure -> {
             CreateIssueResult.Failure(result.error, result.statusCode)
         }

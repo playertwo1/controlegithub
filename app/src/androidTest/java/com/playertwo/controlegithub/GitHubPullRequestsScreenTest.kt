@@ -3,6 +3,10 @@ package com.playertwo.controlegithub
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -11,10 +15,6 @@ import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class GitHubPullRequestsScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -32,7 +32,7 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
@@ -45,7 +45,10 @@ class GitHubPullRequestsScreenTest {
             compose.onNodeWithText("Fixture issue").assertDoesNotExist()
             assertTrue(api.requests[0].startsWith("GET /search/issues?q=is%3Apr+involves%3A%40me+state%3Aopen"))
 
-            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
+            if (androidx.test.platform.app.InstrumentationRegistry
+                    .getArguments()
+                    .getString("maestroPreview") == "true"
+            ) {
                 Thread.sleep(60_000)
             }
 
@@ -73,7 +76,7 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
@@ -110,7 +113,10 @@ class GitHubPullRequestsScreenTest {
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") })
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/status") })
             assertTrue(api.requests.all { it.startsWith("GET ") })
-            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maestroPreview") == "true") {
+            if (androidx.test.platform.app.InstrumentationRegistry
+                    .getArguments()
+                    .getString("maestroPreview") == "true"
+            ) {
                 Thread.sleep(60_000)
             }
         }
@@ -129,15 +135,18 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.")
-                    .fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithText("A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
-            compose.onNodeWithText("A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.")
+            compose
+                .onNodeWithText("A busca do GitHub retornou resultados parciais ou atingiu o limite de 1.000 itens.")
                 .assertIsDisplayed()
         }
     }
@@ -145,10 +154,11 @@ class GitHubPullRequestsScreenTest {
     @Test fun doesNotRevealWhetherMissingOrGonePullRequestWasAccessible() {
         for (statusCode in listOf(404, 410)) {
             PullRequestApi(detailStatusCode = statusCode).use { api ->
-                val result = GitHubPullRequestLoader(
-                    GitHubHttpClient(api.baseUri),
-                    "fixture-token"
-                ).load(fixturePullRequest())
+                val result =
+                    GitHubPullRequestLoader(
+                        GitHubHttpClient(api.baseUri),
+                        "fixture-token",
+                    ).load(fixturePullRequest())
                 assertTrue("HTTP $statusCode should be indistinguishable", result is GitHubPullRequestDetailResult.Unavailable)
             }
         }
@@ -167,7 +177,7 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
@@ -212,7 +222,7 @@ class GitHubPullRequestsScreenTest {
                     onConnected = { true },
                     onSessionExpired = {},
                     onAppearance = {},
-                    onShowIssues = {}
+                    onShowIssues = {},
                 )
             }
         }
@@ -242,7 +252,7 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
@@ -283,7 +293,7 @@ class GitHubPullRequestsScreenTest {
                         onConnected = { true },
                         onSessionExpired = {},
                         onAppearance = {},
-                        onShowIssues = {}
+                        onShowIssues = {},
                     )
                 }
             }
@@ -315,17 +325,18 @@ class GitHubPullRequestsScreenTest {
             compose.onNodeWithText("Resultado combinado: Falha").assertExists()
             assertEquals(
                 requestsBeforeRetry,
-                api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") }
+                api.requests.filterNot { it.contains("/commits/${"a".repeat(40)}/status") },
             )
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("build-fixture"))
             compose.onNodeWithText("build-fixture").assertExists()
         }
     }
 
-    private fun fixtureSession() = GitHubSession(
-        GitHubUser("fixture-user", "https://github.com/fixture-user"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession() =
+        GitHubSession(
+            GitHubUser("fixture-user", "https://github.com/fixture-user"),
+            SessionCredentials("fixture-token"),
+        )
 }
 
 private class PullRequestApi(
@@ -335,57 +346,94 @@ private class PullRequestApi(
     private val paginatedFiles: Boolean = false,
     private val failFirstStatus: Boolean = false,
     private val missingFilePatch: Boolean = false,
-    private val longFilePatchLength: Int? = null
+    private val longFilePatchLength: Int? = null,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI.create("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
     val statusRequests = AtomicInteger()
-    private val worker = Thread {
-        while (!server.isClosed) runCatching {
-            server.accept().use { socket ->
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                val request = reader.readLine()
-                requests += request
-                while (reader.readLine()?.isNotEmpty() == true) Unit
-                val isStatusRequest = request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/status")
-                val statusAttempt = if (isStatusRequest) statusRequests.incrementAndGet() else 0
-                val statusCode = when {
-                    request.startsWith("GET /repos/owner/project/pulls/27 ") -> detailStatusCode ?: 200
-                    isStatusRequest && failFirstStatus && statusAttempt == 1 -> 500
-                    else -> 200
-                }
-                val body = when {
-                    statusCode != 200 -> ""
-                    request.startsWith("GET /search/issues") -> """{"total_count":$totalCount,"incomplete_results":false,"items":[{"number":27,"title":"Fixture pull request","state":"open","repository_url":"https://api.github.com/repos/owner/project","user":{"login":"fixture-author"},"pull_request":{},"labels":[{"name":"ready"}]}]}"""
-                    request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
-                    request.startsWith("GET /repos/owner/project/issues/27/comments") -> """[{"id":66,"body":"Fixture PR comment","created_at":"2026-10-01T09:00:00Z","user":{"login":"commenter"}}]"""
-                    request.startsWith("GET /repos/owner/project/pulls/27/files") -> when {
-                        emptyArtifacts -> "[]"
-                        paginatedFiles && request.contains("page=2") -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"},{"filename":"src/Bar.kt","status":"added","additions":1,"deletions":0,"changes":1,"patch":"+new"}]"""
-                        paginatedFiles -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
-                        missingFilePatch -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2}]"""
-                        longFilePatchLength != null -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"${"x".repeat(longFilePatchLength)}"}]"""
-                        else -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val request = reader.readLine()
+                        requests += request
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val isStatusRequest = request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/status")
+                        val statusAttempt = if (isStatusRequest) statusRequests.incrementAndGet() else 0
+                        val statusCode =
+                            when {
+                                request.startsWith("GET /repos/owner/project/pulls/27 ") -> detailStatusCode ?: 200
+                                isStatusRequest && failFirstStatus && statusAttempt == 1 -> 500
+                                else -> 200
+                            }
+                        val body =
+                            when {
+                                statusCode != 200 -> {
+                                    ""
+                                }
+
+                                request.startsWith("GET /search/issues") -> {
+                                    """{"total_count":$totalCount,"incomplete_results":false,"items":[{"number":27,"title":"Fixture pull request","state":"open","repository_url":"https://api.github.com/repos/owner/project","user":{"login":"fixture-author"},"pull_request":{},"labels":[{"name":"ready"}]}]}"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> {
+                                    """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/issues/27/comments") -> {
+                                    """[{"id":66,"body":"Fixture PR comment","created_at":"2026-10-01T09:00:00Z","user":{"login":"commenter"}}]"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/pulls/27/files") -> {
+                                    when {
+                                        emptyArtifacts -> "[]"
+                                        paginatedFiles && request.contains("page=2") -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"},{"filename":"src/Bar.kt","status":"added","additions":1,"deletions":0,"changes":1,"patch":"+new"}]"""
+                                        paginatedFiles -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
+                                        missingFilePatch -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2}]"""
+                                        longFilePatchLength != null -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"${"x".repeat(longFilePatchLength)}"}]"""
+                                        else -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
+                                    }
+                                }
+
+                                request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/check-runs") -> {
+                                    if (emptyArtifacts) """{"total_count":0,"check_runs":[]}""" else """{"total_count":1,"check_runs":[{"id":1,"name":"build-fixture","status":"completed","conclusion":"success","head_sha":"${"a".repeat(40)}"}]}"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/status") -> {
+                                    if (emptyArtifacts) """{"state":"success","sha":"${"a".repeat(40)}","statuses":[]}""" else """{"state":"failure","sha":"${"a".repeat(40)}","statuses":[{"id":2,"context":"lint-fixture","state":"failure","description":"Fixture failure"}]}"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/pulls/27") -> {
+                                    """{"number":27,"title":"Fixture pull request","state":"open","merged_at":null,"body":"Fixture PR description","user":{"login":"fixture-author"},"labels":[{"name":"ready"}],"head":{"ref":"feature-branch","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/project"}},"base":{"ref":"main","repo":{"full_name":"owner/project"}}}"""
+                                }
+
+                                else -> {
+                                    "{}"
+                                }
+                            }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            val reason = if (statusCode == 200) "OK" else "Error"
+                            val nextLink =
+                                if (paginatedFiles && request.startsWith("GET /repos/owner/project/pulls/27/files?per_page=100 ") && !request.contains("page=2")) {
+                                    "Link: <${baseUri}repos/owner/project/pulls/27/files?per_page=100&page=2>; rel=\"next\"\r\n"
+                                } else {
+                                    ""
+                                }
+                            write("HTTP/1.1 $statusCode $reason\r\nContent-Type: application/json\r\n${nextLink}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
                     }
-                    request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/check-runs") -> if (emptyArtifacts) """{"total_count":0,"check_runs":[]}""" else """{"total_count":1,"check_runs":[{"id":1,"name":"build-fixture","status":"completed","conclusion":"success","head_sha":"${"a".repeat(40)}"}]}"""
-                    request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/status") -> if (emptyArtifacts) """{"state":"success","sha":"${"a".repeat(40)}","statuses":[]}""" else """{"state":"failure","sha":"${"a".repeat(40)}","statuses":[{"id":2,"context":"lint-fixture","state":"failure","description":"Fixture failure"}]}"""
-                    request.startsWith("GET /repos/owner/project/pulls/27") -> """{"number":27,"title":"Fixture pull request","state":"open","merged_at":null,"body":"Fixture PR description","user":{"login":"fixture-author"},"labels":[{"name":"ready"}],"head":{"ref":"feature-branch","sha":"${"a".repeat(40)}","repo":{"full_name":"owner/project"}},"base":{"ref":"main","repo":{"full_name":"owner/project"}}}"""
-                    else -> "{}"
-                }
-                val bytes = body.toByteArray(StandardCharsets.UTF_8)
-                socket.getOutputStream().apply {
-                    val reason = if (statusCode == 200) "OK" else "Error"
-                    val nextLink = if (paginatedFiles && request.startsWith("GET /repos/owner/project/pulls/27/files?per_page=100 ") && !request.contains("page=2")) {
-                        "Link: <${baseUri}repos/owner/project/pulls/27/files?per_page=100&page=2>; rel=\"next\"\r\n"
-                    } else ""
-                    write("HTTP/1.1 $statusCode $reason\r\nContent-Type: application/json\r\n${nextLink}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                    write(bytes)
-                    flush()
                 }
             }
+        }.apply {
+            isDaemon = true
+            start()
         }
-    }.apply { isDaemon = true; start() }
 
     override fun close() {
         server.close()
@@ -393,12 +441,13 @@ private class PullRequestApi(
     }
 }
 
-private fun fixturePullRequest() = GitHubPullRequest(
-    number = 27,
-    title = "Fixture pull request",
-    state = GitHubPullRequestState.OPEN,
-    repository = "owner/project",
-    author = "fixture-author",
-    labels = listOf("ready"),
-    updatedAt = null
-)
+private fun fixturePullRequest() =
+    GitHubPullRequest(
+        number = 27,
+        title = "Fixture pull request",
+        state = GitHubPullRequestState.OPEN,
+        repository = "owner/project",
+        author = "fixture-author",
+        labels = listOf("ready"),
+        updatedAt = null,
+    )

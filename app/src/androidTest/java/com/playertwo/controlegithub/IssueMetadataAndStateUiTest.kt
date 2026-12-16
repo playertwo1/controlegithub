@@ -3,6 +3,10 @@ package com.playertwo.controlegithub
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -10,30 +14,28 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
 
 class IssueMetadataAndStateUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession() = GitHubSession(
-        GitHubUser("fixture-user", "https://github.com/fixture-user"),
-        SessionCredentials("fixture-token")
-    )
+    private fun fixtureSession() =
+        GitHubSession(
+            GitHubUser("fixture-user", "https://github.com/fixture-user"),
+            SessionCredentials("fixture-token"),
+        )
 
-    private fun fixtureIssue(state: GitHubIssueState = GitHubIssueState.OPEN) = GitHubIssue(
-        number = 18,
-        title = "Fixture issue one",
-        state = state,
-        repository = "fixture-owner/fixture-repo",
-        author = "fixture-author",
-        assignees = listOf("dev1"),
-        labels = listOf("bug"),
-        updatedAt = null
-    )
+    private fun fixtureIssue(state: GitHubIssueState = GitHubIssueState.OPEN) =
+        GitHubIssue(
+            number = 18,
+            title = "Fixture issue one",
+            state = state,
+            repository = "fixture-owner/fixture-repo",
+            author = "fixture-author",
+            assignees = listOf("dev1"),
+            labels = listOf("bug"),
+            updatedAt = null,
+        )
 
     @Test
     fun closeIssueSuccessSendsPatchAndUpdatesUiToClosed() {
@@ -49,7 +51,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -88,7 +90,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -126,7 +128,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -176,7 +178,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -210,7 +212,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = false
+                    isOffline = false,
                 )
             }
 
@@ -223,7 +225,11 @@ class IssueMetadataAndStateUiTest {
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("issue_state_progress").fetchSemanticsNodes().isNotEmpty() ||
-                    !compose.onNodeWithTag("issue_close_button").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    !compose
+                        .onNodeWithTag("issue_close_button")
+                        .fetchSemanticsNode()
+                        .config
+                        .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
 
             compose.waitUntil(10_000) {
@@ -249,7 +255,7 @@ class IssueMetadataAndStateUiTest {
                     onBack = {},
                     onSessionExpired = {},
                     onAppearance = {},
-                    isOffline = true
+                    isOffline = true,
                 )
             }
 
@@ -267,13 +273,13 @@ class IssueMetadataAndStateUiTest {
     private data class RecordedRequest(
         val firstLine: String,
         val authHeader: String?,
-        val body: String
+        val body: String,
     )
 
     private class StateMockServer(
         private val patchStatus: Int = 200,
         private val patchDelayMillis: Long = 0,
-        private val initialState: GitHubIssueState = GitHubIssueState.OPEN
+        private val initialState: GitHubIssueState = GitHubIssueState.OPEN,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -283,116 +289,132 @@ class IssueMetadataAndStateUiTest {
         private var currentTitle = "Fixture issue one"
         private var currentBody = "Descricao inicial da issue"
 
-        private val worker = Thread {
-            while (!server.isClosed) runCatching {
-                server.accept().use { socket ->
-                    val input = socket.getInputStream()
-                    val firstLine = readAsciiLine(input)
-                    if (firstLine.isEmpty()) return@use
+        private val worker =
+            Thread {
+                while (!server.isClosed) {
+                    runCatching {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream()
+                            val firstLine = readAsciiLine(input)
+                            if (firstLine.isEmpty()) return@use
 
-                    var authHeader: String? = null
-                    var contentLength = 0
+                            var authHeader: String? = null
+                            var contentLength = 0
 
-                    while (true) {
-                        val header = readAsciiLine(input)
-                        if (header.isEmpty()) break
-                        if (header.startsWith("Authorization:", ignoreCase = true)) {
-                            authHeader = header.substringAfter(':').trim()
-                        } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                            contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
-                        }
-                    }
-
-                    val bodyBytes = ByteArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val count = input.read(bodyBytes, read, contentLength - read)
-                        if (count == -1) break
-                        read += count
-                    }
-                    val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
-
-                    requests += RecordedRequest(firstLine, authHeader, body)
-
-                    val responseBody: String
-                    val status: Int
-                    val statusText: String
-
-                    when {
-                        firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = "[]"
-                        }
-                        firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18") -> {
-                            status = 200
-                            statusText = "OK"
-                            responseBody = buildIssueDetailJson()
-                        }
-                        firstLine.startsWith("PATCH /repos/fixture-owner/fixture-repo/issues/18") -> {
-                            if (patchDelayMillis > 0) Thread.sleep(patchDelayMillis)
-                            status = patchStatus
-                            statusText = if (patchStatus == 200) "OK" else "Forbidden"
-                            if (patchStatus == 200) {
-                                if (body.contains("\"state\":\"closed\"")) currentState = GitHubIssueState.CLOSED
-                                if (body.contains("\"state\":\"open\"")) currentState = GitHubIssueState.OPEN
-                                if (body.contains("\"labels\":[")) {
-                                    val labelsJson = body.substringAfter("\"labels\":[").substringBefore("]")
-                                    currentLabels = labelsJson.split(',')
-                                        .map { it.trim().removeSurrounding("\"") }
-                                        .filter(String::isNotBlank)
+                            while (true) {
+                                val header = readAsciiLine(input)
+                                if (header.isEmpty()) break
+                                if (header.startsWith("Authorization:", ignoreCase = true)) {
+                                    authHeader = header.substringAfter(':').trim()
+                                } else if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
                                 }
-                                if (body.contains("\"assignees\":[")) {
-                                    val assigneesJson = body.substringAfter("\"assignees\":[").substringBefore("]")
-                                    currentAssignees = assigneesJson.split(',')
-                                        .map { it.trim().removeSurrounding("\"") }
-                                        .filter(String::isNotBlank)
+                            }
+
+                            val bodyBytes = ByteArray(contentLength)
+                            var read = 0
+                            while (read < contentLength) {
+                                val count = input.read(bodyBytes, read, contentLength - read)
+                                if (count == -1) break
+                                read += count
+                            }
+                            val body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
+
+                            requests += RecordedRequest(firstLine, authHeader, body)
+
+                            val responseBody: String
+                            val status: Int
+                            val statusText: String
+
+                            when {
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = "[]"
                                 }
-                                responseBody = buildIssueDetailJson()
-                            } else {
-                                responseBody = """{"message":"Forbidden"}"""
+
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = buildIssueDetailJson()
+                                }
+
+                                firstLine.startsWith("PATCH /repos/fixture-owner/fixture-repo/issues/18") -> {
+                                    if (patchDelayMillis > 0) Thread.sleep(patchDelayMillis)
+                                    status = patchStatus
+                                    statusText = if (patchStatus == 200) "OK" else "Forbidden"
+                                    if (patchStatus == 200) {
+                                        if (body.contains("\"state\":\"closed\"")) currentState = GitHubIssueState.CLOSED
+                                        if (body.contains("\"state\":\"open\"")) currentState = GitHubIssueState.OPEN
+                                        if (body.contains("\"labels\":[")) {
+                                            val labelsJson = body.substringAfter("\"labels\":[").substringBefore("]")
+                                            currentLabels =
+                                                labelsJson
+                                                    .split(',')
+                                                    .map { it.trim().removeSurrounding("\"") }
+                                                    .filter(String::isNotBlank)
+                                        }
+                                        if (body.contains("\"assignees\":[")) {
+                                            val assigneesJson = body.substringAfter("\"assignees\":[").substringBefore("]")
+                                            currentAssignees =
+                                                assigneesJson
+                                                    .split(',')
+                                                    .map { it.trim().removeSurrounding("\"") }
+                                                    .filter(String::isNotBlank)
+                                        }
+                                        responseBody = buildIssueDetailJson()
+                                    } else {
+                                        responseBody = """{"message":"Forbidden"}"""
+                                    }
+                                }
+
+                                else -> {
+                                    status = 404
+                                    statusText = "Not Found"
+                                    responseBody = "{}"
+                                }
+                            }
+
+                            val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write(bytes)
+                                flush()
                             }
                         }
-                        else -> {
-                            status = 404
-                            statusText = "Not Found"
-                            responseBody = "{}"
-                        }
-                    }
-
-                    val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
-                    socket.getOutputStream().apply {
-                        write("HTTP/1.1 $status $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-                        write(bytes)
-                        flush()
                     }
                 }
+            }.apply {
+                isDaemon = true
+                start()
             }
-        }.apply { isDaemon = true; start() }
 
         private fun buildIssueDetailJson(): String {
             val stateStr = if (currentState == GitHubIssueState.OPEN) "open" else "closed"
             val labelsJson = currentLabels.joinToString(",") { """{"name":"$it"}""" }
             val assigneesJson = currentAssignees.joinToString(",") { """{"login":"$it"}""" }
-            return """{
-                "number": 18,
-                "title": "$currentTitle",
-                "state": "$stateStr",
-                "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
-                "body": "$currentBody",
-                "user": {"login": "fixture-author"},
-                "assignees": [$assigneesJson],
-                "labels": [$labelsJson],
-                "updated_at": "2026-10-17T20:00:00Z",
-                "repository": {"full_name": "fixture-owner/fixture-repo"}
-            }""".trimIndent()
+            return """
+                {
+                    "number": 18,
+                    "title": "$currentTitle",
+                    "state": "$stateStr",
+                    "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
+                    "body": "$currentBody",
+                    "user": {"login": "fixture-author"},
+                    "assignees": [$assigneesJson],
+                    "labels": [$labelsJson],
+                    "updated_at": "2026-10-17T20:00:00Z",
+                    "repository": {"full_name": "fixture-owner/fixture-repo"}
+                }
+                """.trimIndent()
         }
 
-        fun client() = GitHubHttpClient(
-            baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
-            connectTimeoutMillis = 5_000,
-            readTimeoutMillis = 5_000
-        )
+        fun client() =
+            GitHubHttpClient(
+                baseUrl = URI.create("http://127.0.0.1:${server.localPort}/"),
+                connectTimeoutMillis = 5_000,
+                readTimeoutMillis = 5_000,
+            )
 
         override fun close() {
             server.close()

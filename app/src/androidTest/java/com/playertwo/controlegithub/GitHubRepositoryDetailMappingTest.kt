@@ -1,15 +1,16 @@
 package com.playertwo.controlegithub
 
-import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.util.Base64
 
 class GitHubRepositoryDetailMappingTest {
     @Test fun mapsDetailCountsVisibilityBranchAndLastPush() {
-        val detail = parseGitHubRepositoryDetail(
-            """{
+        val detail =
+            parseGitHubRepositoryDetail(
+                """{
                 "id": 9,
                 "name": "Mobile",
                 "full_name": "acme/Mobile",
@@ -22,8 +23,8 @@ class GitHubRepositoryDetailMappingTest {
                 "forks_count": 2,
                 "open_issues_count": 4,
                 "pushed_at": "2026-09-30T10:20:30Z"
-            }"""
-        )
+            }""",
+            )
 
         assertEquals(9L, detail.id)
         assertEquals("acme/Mobile", detail.fullName)
@@ -37,9 +38,10 @@ class GitHubRepositoryDetailMappingTest {
     }
 
     @Test fun absentCountsAndInvalidTimestampStayUnavailable() {
-        val detail = parseGitHubRepositoryDetail(
-            """{"id":9,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},"private":false,"forks_count":null,"pushed_at":"not-a-date"}"""
-        )
+        val detail =
+            parseGitHubRepositoryDetail(
+                """{"id":9,"name":"Mobile","full_name":"acme/Mobile","owner":{"login":"acme"},"private":false,"forks_count":null,"pushed_at":"not-a-date"}""",
+            )
 
         assertEquals("public", detail.visibility)
         assertNull(detail.stars)

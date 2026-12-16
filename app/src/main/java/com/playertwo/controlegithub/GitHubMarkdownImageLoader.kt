@@ -12,7 +12,7 @@ internal const val MAX_MARKDOWN_IMAGE_BYTES = 5 * 1024 * 1024
 internal sealed interface MarkdownImageLoadResult {
     data class Loaded(
         val bytes: ByteArray,
-        val contentType: String?
+        val contentType: String?,
     ) : MarkdownImageLoadResult {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -27,13 +27,15 @@ internal sealed interface MarkdownImageLoadResult {
         }
     }
 
-    data class Failed(val message: String) : MarkdownImageLoadResult
+    data class Failed(
+        val message: String,
+    ) : MarkdownImageLoadResult
 }
 
 internal class GitHubMarkdownImageLoader(
     private val openConnection: (URL) -> HttpURLConnection = { url ->
         url.openConnection() as HttpURLConnection
-    }
+    },
 ) {
     fun load(url: String): MarkdownImageLoadResult {
         val trimmed = url.trim()
@@ -41,11 +43,12 @@ internal class GitHubMarkdownImageLoader(
             return MarkdownImageLoadResult.Failed("Apenas imagens com endereço HTTPS seguro podem ser carregadas.")
         }
 
-        val uri = try {
-            URI(trimmed)
-        } catch (_: Exception) {
-            null
-        }
+        val uri =
+            try {
+                URI(trimmed)
+            } catch (_: Exception) {
+                null
+            }
         if (
             uri == null ||
             !uri.isAbsolute ||
@@ -58,17 +61,19 @@ internal class GitHubMarkdownImageLoader(
             return MarkdownImageLoadResult.Failed("Apenas imagens com endereço HTTPS seguro podem ser carregadas.")
         }
 
-        val targetUrl = try {
-            URL(uri.toASCIIString())
-        } catch (_: Exception) {
-            return MarkdownImageLoadResult.Failed("Apenas imagens com endereço HTTPS seguro podem ser carregadas.")
-        }
+        val targetUrl =
+            try {
+                URL(uri.toASCIIString())
+            } catch (_: Exception) {
+                return MarkdownImageLoadResult.Failed("Apenas imagens com endereço HTTPS seguro podem ser carregadas.")
+            }
 
-        val connection = try {
-            openConnection(targetUrl)
-        } catch (_: Exception) {
-            return MarkdownImageLoadResult.Failed("Não foi possível conectar para carregar a imagem.")
-        }
+        val connection =
+            try {
+                openConnection(targetUrl)
+            } catch (_: Exception) {
+                return MarkdownImageLoadResult.Failed("Não foi possível conectar para carregar a imagem.")
+            }
 
         return try {
             connection.requestMethod = "GET"
@@ -87,21 +92,22 @@ internal class GitHubMarkdownImageLoader(
                 return MarkdownImageLoadResult.Failed("A imagem excede o limite de 5 MB para visualização no app.")
             }
 
-            val bytes = connection.inputStream.use { input ->
-                val buffer = ByteArray(8 * 1024)
-                val output = ByteArrayOutputStream()
-                var totalBytes = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    totalBytes += read
-                    if (totalBytes > MAX_MARKDOWN_IMAGE_BYTES) {
-                        return MarkdownImageLoadResult.Failed("A imagem excede o limite de 5 MB para visualização no app.")
+            val bytes =
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(8 * 1024)
+                    val output = ByteArrayOutputStream()
+                    var totalBytes = 0
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_MARKDOWN_IMAGE_BYTES) {
+                            return MarkdownImageLoadResult.Failed("A imagem excede o limite de 5 MB para visualização no app.")
+                        }
+                        output.write(buffer, 0, read)
                     }
-                    output.write(buffer, 0, read)
+                    output.toByteArray()
                 }
-                output.toByteArray()
-            }
 
             if (bytes.isEmpty()) {
                 return MarkdownImageLoadResult.Failed("A imagem recebida está vazia.")
@@ -109,7 +115,7 @@ internal class GitHubMarkdownImageLoader(
 
             MarkdownImageLoadResult.Loaded(
                 bytes = bytes,
-                contentType = connection.contentType
+                contentType = connection.contentType,
             )
         } catch (_: Exception) {
             MarkdownImageLoadResult.Failed("Não foi possível carregar a imagem. Verifique sua conexão.")
@@ -119,17 +125,30 @@ internal class GitHubMarkdownImageLoader(
     }
 }
 
-internal fun unsupportedMarkdownImageMessage(bytes: ByteArray, contentType: String?): String? {
-    val type = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-    val head = bytes.copyOfRange(0, minOf(bytes.size, 256))
-        .toString(Charsets.UTF_8)
-        .trimStart()
-        .lowercase()
+internal fun unsupportedMarkdownImageMessage(
+    bytes: ByteArray,
+    contentType: String?,
+): String? {
+    val type =
+        contentType
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+    val head =
+        bytes
+            .copyOfRange(0, minOf(bytes.size, 256))
+            .toString(Charsets.UTF_8)
+            .trimStart()
+            .lowercase()
     val svg = type == "image/svg+xml" || head.startsWith("<svg") || (head.startsWith("<?xml") && "<svg" in head)
     return if (svg) "SVG não é exibido no app. Esse formato não tem decodificação segura aqui." else null
 }
 
-internal fun decodeMarkdownImageBitmap(bytes: ByteArray, maxDimension: Int = 2048): Bitmap? =
+internal fun decodeMarkdownImageBitmap(
+    bytes: ByteArray,
+    maxDimension: Int = 2048,
+): Bitmap? =
     runCatching {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

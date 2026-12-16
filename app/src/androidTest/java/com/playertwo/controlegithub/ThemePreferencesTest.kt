@@ -15,10 +15,11 @@ import org.junit.Test
 class ThemePreferencesTest {
     @get:Rule val compose = createAndroidComposeRule<NavigationTestActivity>()
 
-    @After fun restoreSystemTheme() = runBlocking {
-        ThemePreferences(InstrumentationRegistry.getInstrumentation().targetContext)
-            .setThemeMode(AppThemeMode.SYSTEM)
-    }
+    @After fun restoreSystemTheme() =
+        runBlocking {
+            ThemePreferences(InstrumentationRegistry.getInstrumentation().targetContext)
+                .setThemeMode(AppThemeMode.SYSTEM)
+        }
 
     @Test fun appearanceSelectionPersistsAfterActivityRecreationAndBackReturns() {
         val preferences = ThemePreferences(InstrumentationRegistry.getInstrumentation().targetContext)
@@ -76,7 +77,10 @@ class ThemePreferencesTest {
         assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromStored("invalid"))
     }
 
-    private fun assertContrast(foreground: Color, background: Color) {
+    private fun assertContrast(
+        foreground: Color,
+        background: Color,
+    ) {
         val lighter = maxOf(luminance(foreground), luminance(background))
         val darker = minOf(luminance(foreground), luminance(background))
         assertTrue("Contrast $foreground on $background was below 4.5:1", (lighter + 0.05) / (darker + 0.05) >= 4.5)
