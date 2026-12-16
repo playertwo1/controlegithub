@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubActionsScreen(
     modifier: Modifier,
@@ -63,8 +65,10 @@ internal fun GitHubActionsScreen(
     repository: GitHubRepository,
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
+    isOffline: Boolean = false,
     isActive: Boolean = true,
 ) {
+    val offlineReconnect = LocalOfflineReconnect.current
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
         mutableStateOf<GitHubWorkflow?>(null)
@@ -121,9 +125,36 @@ internal fun GitHubActionsScreen(
             titleFontSize = 21.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            IconButton(onClick = { refreshVersion++ }, enabled = !activeLoading) {
+            IconButton(
+                onClick = {
+                    if (isOffline) {
+                        offlineReconnect?.invoke()
+                    } else {
+                        refreshVersion++
+                    }
+                },
+                enabled = !activeLoading && (!isOffline || offlineReconnect != null),
+            ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
+        }
+
+        if (isOffline) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AccessibleStatusBanner(
+                    text = "Modo offline: Conexão necessária para consultar execuções e logs do GitHub Actions.",
+                    isError = false,
+                    leadingIcon = Icons.Outlined.Info,
+                    actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                    actionTestTag = "actions_offline_reconnect_button",
+                    onAction = offlineReconnect,
+                    modifier = Modifier.testTag("actions_offline_banner"),
+                )
+            }
+            return
         }
 
         when {
@@ -265,63 +296,29 @@ private fun <T> ActionsPagedList(
     item: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var values by remember(pager) { mutableStateOf(emptyList<T>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var error by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
-    var sessionExpiryReported by remember(pager) { mutableStateOf(false) }
+    val pagedState =
+        rememberPagedListState(
+            pager = pager,
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubPaginator<T>::cancel,
+            config =
+                PagedListConfig(
+                    markLoadedOnError = true,
+                    unauthorizedOnceKey = pager,
+                    hooks = PagedListHooks(onUnauthorized = onSessionExpired),
+                ),
+        )
+    val values = pagedState.items
+    val hasNext = pagedState.hasNext
+    val loaded = pagedState.loaded
+    val loading = pagedState.loading
+    val error = pagedState.errorMessage
+    val retryAt = pagedState.retryAt
     val listState = remember(pager) { LazyListState() }
-
-    suspend fun loadNext() {
-        if (loading) return
-        loading = true
-        error = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { pager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        values = result.items
-                        hasNext = result.hasNext
-                        loaded = true
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        values = result.items
-                        loaded = true
-                        retryAt = result.retryAtEpochMillis
-                        error = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        values = result.items
-                        loaded = true
-                        error = result.message
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && !sessionExpiryReported) {
-                            sessionExpiryReported = true
-                            onSessionExpired()
-                        }
-                    }
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            withContext(Dispatchers.Main.immediate) {
-                loaded = true
-                error = GitHubHttpError.UNEXPECTED.userMessage
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
 
     LaunchedEffect(pager) {
         listState.scrollToItem(0)
-        loadNext()
+        pagedState.loadNext()
     }
     LaunchedEffect(pager, loading) {
         onLoadingChange(loading)
@@ -329,7 +326,6 @@ private fun <T> ActionsPagedList(
     DisposableEffect(pager) {
         onDispose {
             onLoadingChange(false)
-            pager.cancel()
         }
     }
 
@@ -359,13 +355,13 @@ private fun <T> ActionsPagedList(
                     message = message,
                     retryAtEpochMillis = retryAt,
                     retryEnabled = !loading,
-                    onRetry = { scope.launch { loadNext() } },
+                    onRetry = { scope.launch { pagedState.loadNext() } },
                 )
             }
         }
         if (hasNext && error == null) {
             item {
-                TextButton(onClick = { scope.launch { loadNext() } }, enabled = !loading) {
+                TextButton(onClick = { scope.launch { pagedState.loadNext() } }, enabled = !loading) {
                     Text(if (loading) "Carregando…" else "Carregar mais")
                 }
             }

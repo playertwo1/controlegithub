@@ -1,5 +1,7 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.sync.Mutex
+
 internal sealed interface SessionRestoreResult {
     data class Restored(
         val session: GitHubSession,
@@ -10,6 +12,25 @@ internal sealed interface SessionRestoreResult {
     data object Retry : SessionRestoreResult
 
     data object CleanupFailed : SessionRestoreResult
+}
+
+internal class SessionRevalidator(
+    private val restoreSession: suspend () -> SessionRestoreResult,
+    private val mutex: Mutex = Mutex(),
+) {
+    suspend fun restoreExclusive(): SessionRestoreResult? {
+        if (!mutex.tryLock()) return null
+        return try {
+            restoreSession()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    suspend fun revalidateIfOffline(currentSession: GitHubSession?): SessionRestoreResult? {
+        if (currentSession?.isOffline != true) return null
+        return restoreExclusive()
+    }
 }
 
 internal class GitHubSessionManager(

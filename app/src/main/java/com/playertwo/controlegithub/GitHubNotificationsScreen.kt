@@ -112,14 +112,44 @@ internal fun GitHubNotificationsScreen(
                 )
             }
         }
-    var notifications by remember(client, login) { mutableStateOf(emptyList<GitHubNotification>()) }
-    var hasNext by remember(pager) { mutableStateOf(false) }
-    var loaded by remember(pager) { mutableStateOf(false) }
-    var loading by remember(pager) { mutableStateOf(false) }
-    var isOfflineCache by remember(client, login) { mutableStateOf(false) }
-    var cachedAtMillis by remember(client, login) { mutableStateOf<Long?>(null) }
-    var errorMessage by remember(pager) { mutableStateOf<String?>(null) }
-    var retryAt by remember(pager) { mutableStateOf<Long?>(null) }
+    var sessionExpiryReported by remember(token) { mutableStateOf(false) }
+    val notificationsState =
+        rememberPagedListState(
+            pager = pager,
+            stateKey = Pair(client, login),
+            loadPage = { it.loadNext().toPagedFetchResult() },
+            cancelPager = GitHubNotificationPager::cancel,
+            config =
+                PagedListConfig(
+                    preserveItemsOnError = true,
+                    preserveItemsAcrossPagerReset = true,
+                    unauthorizedOnceKey = token,
+                    hooks =
+                        PagedListHooks(
+                            mapErrorMessage = { error, message ->
+                                if (error == GitHubHttpError.FORBIDDEN) {
+                                    "O GitHub não aceitou o acesso OAuth às notificações."
+                                } else {
+                                    message
+                                }
+                            },
+                            onUnauthorized = {
+                                if (session != null && !sessionExpiryReported) {
+                                    sessionExpiryReported = true
+                                    onSessionExpired(session)
+                                }
+                            },
+                        ),
+                ),
+        )
+    val notifications = notificationsState.items
+    val hasNext = notificationsState.hasNext
+    val loaded = notificationsState.loaded
+    val loading = notificationsState.loading
+    val isOfflineCache = notificationsState.isOfflineCache
+    val cachedAtMillis = notificationsState.cachedAtMillis
+    val errorMessage = notificationsState.errorMessage
+    val retryAt = notificationsState.retryAt
     var readFilter by rememberSaveable(login) { mutableStateOf(NotificationReadFilter.ALL) }
     var typeFilter by rememberSaveable(login) { mutableStateOf(NotificationTypeFilter.ALL) }
     var openedAlertId by rememberSaveable(login) { mutableStateOf<String?>(null) }
@@ -140,64 +170,14 @@ internal fun GitHubNotificationsScreen(
             }
         }
     }
-    var sessionExpiryReported by remember(token) { mutableStateOf(false) }
     var markingReadId by remember(token) { mutableStateOf<String?>(null) }
     var markReadError by remember(token) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    suspend fun loadNextPage() {
-        val activePager = pager ?: return
-        if (loading || (loaded && !hasNext && errorMessage == null)) return
-        loading = true
-        errorMessage = null
-        retryAt = null
-        try {
-            val result = withContext(Dispatchers.IO) { activePager.loadNext() }
-            withContext(Dispatchers.Main.immediate) {
-                when (result) {
-                    is GitHubPageResult.Loaded -> {
-                        notifications = result.items
-                        hasNext = result.hasNext
-                        loaded = true
-                        isOfflineCache = result.isOfflineCache
-                        cachedAtMillis = result.cachedAtMillis
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        if (result.items.isNotEmpty() || notifications.isEmpty()) {
-                            notifications = result.items
-                        }
-                        retryAt = result.retryAtEpochMillis
-                        errorMessage = GitHubHttpError.RATE_LIMITED.userMessage
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        if (result.items.isNotEmpty() || notifications.isEmpty()) {
-                            notifications = result.items
-                        }
-                        errorMessage =
-                            if (result.error == GitHubHttpError.FORBIDDEN) {
-                                "O GitHub não aceitou o acesso OAuth às notificações."
-                            } else {
-                                result.message
-                            }
-                        if (result.error == GitHubHttpError.UNAUTHORIZED && session != null && !sessionExpiryReported) {
-                            sessionExpiryReported = true
-                            onSessionExpired(session)
-                        }
-                    }
-                }
-            }
-        } finally {
-            withContext(Dispatchers.Main.immediate) { loading = false }
-        }
-    }
-
     LaunchedEffect(pager, sessionRestoring) {
-        if (pager != null && !sessionRestoring) loadNextPage()
+        if (pager != null && !sessionRestoring) notificationsState.loadNext()
     }
-    DisposableEffect(pager) { onDispose { pager?.cancel() } }
     LaunchedEffect(alertIntent, token, sessionRestoring) {
         if (token == null || sessionRestoring) return@LaunchedEffect
         if (alertIntent == null && (openedAlertId == null || selectedNotification != null)) return@LaunchedEffect
@@ -434,10 +414,11 @@ internal fun GitHubNotificationsScreen(
                                 when (result) {
                                     is MarkNotificationReadResult.Success -> {
                                         selectedNotification = selected.copy(unread = false)
-                                        notifications =
-                                            notifications.map { item ->
+                                        notificationsState.updateItems { current ->
+                                            current.map { item ->
                                                 if (item.id == selected.id) item.copy(unread = false) else item
                                             }
+                                        }
                                     }
 
                                     is MarkNotificationReadResult.Failure -> {
@@ -547,7 +528,7 @@ internal fun GitHubNotificationsScreen(
                     retryAtEpochMillis = retryAt,
                     retryEnabled = !loading,
                     retryButtonTag = "notifications-retry",
-                    onRetry = { scope.launch { loadNextPage() } },
+                    onRetry = { scope.launch { notificationsState.loadNext() } },
                 )
             }
         }
@@ -633,7 +614,7 @@ internal fun GitHubNotificationsScreen(
         if (hasNext) {
             item {
                 TextButton(
-                    onClick = { scope.launch { loadNextPage() } },
+                    onClick = { scope.launch { notificationsState.loadNext() } },
                     enabled = !loading,
                     modifier = Modifier.fillMaxWidth(),
                 ) {

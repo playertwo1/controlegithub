@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,7 @@ import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.Executors
 
 class RepositoryHealthTest {
     private val now = Instant.parse("2026-10-20T12:00:00Z")
@@ -265,9 +267,11 @@ class RepositoryHealthTest {
             val loader = GitHubRepositoryDetailLoader(GitHubHttpClient(baseUrl = api.baseUrl), "token")
 
             val emptyLoaded =
-                loader.load(
-                    GitHubRepository(1, "empty", "me/empty", "me", false, null, null, 0, sizeKb = 0L),
-                ) as GitHubRepositoryDetailResult.Loaded
+                runBlocking {
+                    loader.load(
+                        GitHubRepository(1, "empty", "me/empty", "me", false, null, null, 0, sizeKb = 0L),
+                    )
+                } as GitHubRepositoryDetailResult.Loaded
             assertTrue(emptyLoaded.detail.confirmedEmpty)
             assertEquals(
                 RepositoryHealthStatus.EMPTY,
@@ -275,9 +279,11 @@ class RepositoryHealthTest {
             )
 
             val falseZeroLoaded =
-                loader.load(
-                    GitHubRepository(2, "falsezero", "me/falsezero", "me", false, null, null, 0, sizeKb = 0L),
-                ) as GitHubRepositoryDetailResult.Loaded
+                runBlocking {
+                    loader.load(
+                        GitHubRepository(2, "falsezero", "me/falsezero", "me", false, null, null, 0, sizeKb = 0L),
+                    )
+                } as GitHubRepositoryDetailResult.Loaded
             assertFalse(falseZeroLoaded.detail.confirmedEmpty)
             assertEquals(
                 RepositoryHealthStatus.ACTIVE,
@@ -289,32 +295,39 @@ class RepositoryHealthTest {
     private class StubCommitsApi(
         private val responses: Map<String, Pair<Int, String>>,
     ) : AutoCloseable {
-        private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private val executor = Executors.newCachedThreadPool()
         val baseUrl: URI = URI.create("http://127.0.0.1:${server.localPort}/")
 
         private val thread =
             Thread {
                 while (!server.isClosed) {
                     try {
-                        server.accept().use { socket ->
-                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
-                            val requestLine = reader.readLine().orEmpty()
-                            var line = reader.readLine()
-                            while (!line.isNullOrEmpty()) line = reader.readLine()
-                            val path = requestLine.split(' ').getOrNull(1).orEmpty()
-                            val (status, bodyText) = responses[path] ?: (404 to "{}")
-                            val body = bodyText.toByteArray(StandardCharsets.UTF_8)
-                            val headers =
-                                (
-                                    "HTTP/1.1 $status Status\r\n" +
-                                        "Content-Type: application/json\r\n" +
-                                        "Content-Length: ${body.size}\r\n" +
-                                        "Connection: close\r\n\r\n"
-                                ).toByteArray(StandardCharsets.UTF_8)
-                            socket.getOutputStream().apply {
-                                write(headers)
-                                write(body)
-                                flush()
+                        val socket = server.accept()
+                        executor.execute {
+                            socket.use { clientSocket ->
+                                val reader =
+                                    BufferedReader(
+                                        InputStreamReader(clientSocket.getInputStream(), StandardCharsets.UTF_8),
+                                    )
+                                val requestLine = reader.readLine().orEmpty()
+                                var line = reader.readLine()
+                                while (!line.isNullOrEmpty()) line = reader.readLine()
+                                val path = requestLine.split(' ').getOrNull(1).orEmpty()
+                                val (status, bodyText) = responses[path] ?: (404 to "{}")
+                                val body = bodyText.toByteArray(StandardCharsets.UTF_8)
+                                val headers =
+                                    (
+                                        "HTTP/1.1 $status Status\r\n" +
+                                            "Content-Type: application/json\r\n" +
+                                            "Content-Length: ${body.size}\r\n" +
+                                            "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.UTF_8)
+                                clientSocket.getOutputStream().apply {
+                                    write(headers)
+                                    write(body)
+                                    flush()
+                                }
                             }
                         }
                     } catch (_: java.net.SocketException) {
@@ -327,6 +340,7 @@ class RepositoryHealthTest {
 
         override fun close() {
             server.close()
+            executor.shutdownNow()
             thread.join(1_000)
         }
     }

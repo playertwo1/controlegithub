@@ -1,6 +1,9 @@
 package com.playertwo.controlegithub
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
@@ -12,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(AndroidJUnit4::class)
@@ -225,5 +230,75 @@ class SQLiteGitHubCacheStoreTest {
         } finally {
             context.deleteDatabase(upgradeDbName)
         }
+    }
+
+    @Test
+    fun usesApplicationContextInsteadOfRawContext() {
+        val isolatedDbName = "test_controlegithub_cache_app_ctx.db"
+        context.deleteDatabase(isolatedDbName)
+        val usedAppContext = AtomicBoolean(false)
+        val usedRawContext = AtomicBoolean(false)
+
+        val appContextWrapper =
+            object : ContextWrapper(context) {
+                override fun getDatabasePath(name: String?): File {
+                    usedAppContext.set(true)
+                    return super.getDatabasePath(name)
+                }
+
+                override fun openOrCreateDatabase(
+                    name: String?,
+                    mode: Int,
+                    factory: SQLiteDatabase.CursorFactory?,
+                    errorHandler: DatabaseErrorHandler?,
+                ): SQLiteDatabase {
+                    usedAppContext.set(true)
+                    return super.openOrCreateDatabase(name, mode, factory, errorHandler)
+                }
+            }
+
+        val activityLikeContext =
+            object : ContextWrapper(context) {
+                override fun getApplicationContext(): Context = appContextWrapper
+
+                override fun getDatabasePath(name: String?): File {
+                    usedRawContext.set(true)
+                    return super.getDatabasePath(name)
+                }
+
+                override fun openOrCreateDatabase(
+                    name: String?,
+                    mode: Int,
+                    factory: SQLiteDatabase.CursorFactory?,
+                    errorHandler: DatabaseErrorHandler?,
+                ): SQLiteDatabase {
+                    usedRawContext.set(true)
+                    return super.openOrCreateDatabase(name, mode, factory, errorHandler)
+                }
+            }
+
+        val scopedStore = SQLiteGitHubCacheStore(activityLikeContext, dbName = isolatedDbName)
+        try {
+            assertTrue(scopedStore.put("alice", "/user/repos", "[]"))
+            assertTrue(usedAppContext.get())
+            assertFalse(usedRawContext.get())
+        } finally {
+            scopedStore.close()
+            context.deleteDatabase(isolatedDbName)
+        }
+    }
+
+    @Test
+    fun close_releasesDatabaseHandleAndIsIdempotent() {
+        assertTrue(store.put("alice", "/user/repos", "[]"))
+        val db = store.readableDatabase
+        assertTrue(db.isOpen)
+
+        store.close()
+        assertFalse(db.isOpen)
+
+        // Calling close() again should remain safe and idempotent
+        store.close()
+        assertFalse(db.isOpen)
     }
 }

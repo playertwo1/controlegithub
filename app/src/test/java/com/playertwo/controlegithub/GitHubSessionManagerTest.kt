@@ -1,8 +1,12 @@
 package com.playertwo.controlegithub
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -221,6 +225,112 @@ class GitHubSessionManagerTest {
             val cached = cache.get("octocat", "/user")
             assertEquals("\"user-etag-1\"", cached?.etag)
             assertEquals(body, cached?.payload)
+        }
+
+    @Test
+    fun sessionRevalidatorPromotesOfflineSessionToOnlineWhenNetworkReturns() =
+        runBlocking {
+            val stored =
+                SessionCredentials(
+                    accessToken = "access",
+                    refreshToken = "refresh",
+                    accessExpiresAtMillis = 800_000,
+                    refreshExpiresAtMillis = 900_000,
+                    userLogin = "octocat",
+                    userProfileUrl = "https://github.com/octocat",
+                )
+            val store = FakeStore(stored)
+            var online = false
+            val profileBody =
+                """{"login":"octocat","html_url":"https://github.com/octocat","name":"The Octocat","public_repos":9}"""
+            val manager =
+                GitHubSessionManager(
+                    store = store,
+                    refreshToken = { OAuthTokenResult.Failure(BAD_REFRESH_TOKEN) },
+                    loadUser = {
+                        if (online) {
+                            GitHubHttpResult.Success(200, profileBody)
+                        } else {
+                            GitHubHttpResult.Failure(GitHubHttpError.NETWORK)
+                        }
+                    },
+                    nowMillis = { 100_000 },
+                    parseUser = GitHubUser::parse,
+                )
+            val revalidator = SessionRevalidator(manager::restore)
+
+            val initial = revalidator.restoreExclusive() as SessionRestoreResult.Restored
+            assertTrue(initial.session.isOffline)
+            assertNull(initial.session.initialProfile)
+
+            online = true
+            val promoted = revalidator.revalidateIfOffline(initial.session) as SessionRestoreResult.Restored
+            assertFalse(promoted.session.isOffline)
+            assertEquals("The Octocat", promoted.session.initialProfile?.displayName)
+            assertEquals(9L, promoted.session.initialProfile?.publicRepositories)
+
+            // Once online, revalidateIfOffline is a no-op
+            assertNull(revalidator.revalidateIfOffline(promoted.session))
+        }
+
+    @Test
+    fun sessionRevalidatorDeduplicatesConcurrentRestoreCalls() =
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            var calls = 0
+            val revalidator =
+                SessionRevalidator(
+                    restoreSession = {
+                        calls++
+                        started.complete(Unit)
+                        gate.await()
+                        SessionRestoreResult.Retry
+                    },
+                )
+
+            val first = async { revalidator.restoreExclusive() }
+            started.await()
+            val duplicate = revalidator.restoreExclusive()
+            assertNull(duplicate)
+
+            gate.complete(Unit)
+            assertEquals(SessionRestoreResult.Retry, first.await())
+            assertEquals(1, calls)
+        }
+
+    @Test
+    fun sessionRevalidatorPropagatesUnauthorizedSignOut() =
+        runBlocking {
+            val stored =
+                SessionCredentials(
+                    accessToken = "revoked-access",
+                    refreshToken = "revoked-refresh",
+                    accessExpiresAtMillis = 800_000,
+                    refreshExpiresAtMillis = 900_000,
+                    userLogin = "octocat",
+                    userProfileUrl = "https://github.com/octocat",
+                )
+            val store = FakeStore(stored)
+            val manager =
+                manager(
+                    store = store,
+                    now = 100_000,
+                    refresh = { OAuthTokenResult.Failure(BAD_REFRESH_TOKEN) },
+                    load = { unauthorized() },
+                )
+            val offlineSession =
+                GitHubSession(
+                    user = GitHubUser("octocat", "https://github.com/octocat"),
+                    credentials = stored,
+                    isOffline = true,
+                )
+            val revalidator = SessionRevalidator(manager::restore)
+
+            val result = revalidator.revalidateIfOffline(offlineSession)
+            assertNotNull(result)
+            assertEquals(SessionRestoreResult.SignedOut, result)
+            assertNull(store.value)
         }
 
     private class RecordingCacheStore : GitHubCacheStore {

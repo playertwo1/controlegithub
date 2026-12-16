@@ -21,6 +21,7 @@ internal sealed interface AppRoute {
 
     data class RepositoryActions(
         val repository: GitHubRepository,
+        val isOffline: Boolean = false,
     ) : AppRoute
 
     data class RepositoryCreateIssue(
@@ -376,6 +377,7 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                         is AppRoute.RepositoryActions -> {
                             add(ROUTE_REPO_ACTIONS)
                             encodeRepository(route.repository)
+                            add(route.isOffline)
                         }
 
                         is AppRoute.RepositoryCreateIssue -> {
@@ -443,10 +445,11 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                         }
 
                         ROUTE_REPO_ACTIONS -> {
-                            if (index + 13 > saved.size) return@listSaver emptyList()
+                            if (index + 14 > saved.size) return@listSaver emptyList()
                             val repo = decodeRepository(saved, index) ?: return@listSaver emptyList()
-                            add(AppRoute.RepositoryActions(repo))
-                            index += 13
+                            val isOffline = saved[index + 13] as? Boolean ?: return@listSaver emptyList()
+                            add(AppRoute.RepositoryActions(repo, isOffline = isOffline))
+                            index += 14
                         }
 
                         ROUTE_REPO_CREATE_ISSUE -> {
@@ -512,58 +515,6 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             return@listSaver emptyList()
                         }
                     }
-                }
-            }
-        },
-    )
-
-internal val MarkdownRouteStackSaver: Saver<List<GitHubMarkdownDestination>, Any> =
-    listSaver(
-        save = { stack ->
-            buildList(stack.size * 4) {
-                stack.forEach { destination ->
-                    when (destination) {
-                        is GitHubMarkdownDestination.Repository -> {
-                            add("R")
-                            add(destination.owner)
-                            add(destination.repository)
-                            add(-1)
-                        }
-
-                        is GitHubMarkdownDestination.Issue -> {
-                            add("I")
-                            add(destination.owner)
-                            add(destination.repository)
-                            add(destination.number)
-                        }
-
-                        is GitHubMarkdownDestination.PullRequest -> {
-                            add("P")
-                            add(destination.owner)
-                            add(destination.repository)
-                            add(destination.number)
-                        }
-                    }
-                }
-            }
-        },
-        restore = { saved ->
-            if (saved.size % 4 != 0) return@listSaver emptyList()
-            buildList(saved.size / 4) {
-                var index = 0
-                while (index + 3 < saved.size) {
-                    val type = saved[index] as? String
-                    val owner = saved[index + 1] as? String
-                    val repository = saved[index + 2] as? String
-                    val number = saved[index + 3] as? Int
-                    if (type != null && owner != null && repository != null && number != null) {
-                        when (type) {
-                            "R" -> add(GitHubMarkdownDestination.Repository(owner, repository))
-                            "I" -> add(GitHubMarkdownDestination.Issue(owner, repository, number))
-                            "P" -> add(GitHubMarkdownDestination.PullRequest(owner, repository, number))
-                        }
-                    }
-                    index += 4
                 }
             }
         },

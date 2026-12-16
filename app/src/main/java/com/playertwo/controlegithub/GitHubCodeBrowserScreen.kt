@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -192,7 +193,9 @@ internal fun GitHubCodeBrowserScreen(
 
             listing is CodeListing.File -> {
                 FileBody(
-                    (listing as CodeListing.File).body,
+                    body = (listing as CodeListing.File).body,
+                    scrollResetKey = "$activeRef:$path",
+                    repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
                     onOpenLink = { url ->
                         pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
                     },
@@ -272,6 +275,8 @@ private fun DirectoryList(
 @Composable
 private fun FileBody(
     body: CodeFileBody,
+    scrollResetKey: String,
+    repositoryImages: GitHubMarkdownRepositoryImages?,
     onOpenLink: (String) -> Unit,
 ) {
     when (body) {
@@ -286,7 +291,22 @@ private fun FileBody(
 
         is CodeFileBody.Text -> {
             if (body.language == CodeLanguage.MARKDOWN) {
-                GitHubMarkdownContent(body.text, contentPadding = PaddingValues(0.dp))
+                key(scrollResetKey) {
+                    val scrollState = rememberScrollState()
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollState)
+                                .testTag("code_markdown_scroll"),
+                    ) {
+                        GitHubMarkdownContent(
+                            markdown = body.text,
+                            contentPadding = PaddingValues(16.dp),
+                            repositoryImages = repositoryImages,
+                        )
+                    }
+                }
             } else {
                 val lines = remember(body.text) { body.text.lines() }
                 val horizontalScrollState = rememberScrollState()
