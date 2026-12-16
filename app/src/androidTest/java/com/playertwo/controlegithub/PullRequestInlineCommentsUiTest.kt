@@ -195,7 +195,8 @@ class PullRequestInlineCommentsUiTest {
                 runCatching {
                     compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("inline_thread_701"))
                     true
-                }.getOrDefault(false)
+                }.getOrDefault(false) &&
+                    compose.onAllNodesWithText("Thread em cache offline.", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Thread em cache offline.", substring = true).assertIsDisplayed()
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_addition"))
@@ -272,6 +273,10 @@ class PullRequestInlineCommentsUiTest {
             val body = String(bodyBytes, StandardCharsets.UTF_8)
             requests.add(RecordedRequest(firstLine, body))
 
+            if (failReviewComments && firstLine.startsWith("GET /repos/playertwo1/controlegithub/pulls/142/comments")) {
+                return
+            }
+
             val (status, responseBody) = route(firstLine)
             val payload = responseBody.toByteArray(StandardCharsets.UTF_8)
             val response =
@@ -326,35 +331,31 @@ class PullRequestInlineCommentsUiTest {
                 }
 
                 firstLine.startsWith("GET /repos/playertwo1/controlegithub/pulls/142/comments") -> {
-                    if (failReviewComments) {
-                        500 to """{"message":"Offline"}"""
-                    } else {
-                        200 to
-                            """
-                            [
-                              {
-                                "id": 701,
-                                "path": "GitHubPullRequests.kt",
-                                "line": 712,
-                                "original_line": 712,
-                                "side": "RIGHT",
-                                "body": "Considere usar per_page=100.",
-                                "user": { "login": "mariana" },
-                                "created_at": "2026-12-16T10:00:00Z"
-                              },
-                              {
-                                "id": 702,
-                                "path": "GitHubPullRequests.kt",
-                                "line": null,
-                                "original_line": 690,
-                                "side": "LEFT",
-                                "body": "Comentário antigo após rebase.",
-                                "user": { "login": "ana" },
-                                "created_at": "2026-12-16T09:00:00Z"
-                              }
-                            ]
-                            """.trimIndent()
-                    }
+                    200 to
+                        """
+                        [
+                          {
+                            "id": 701,
+                            "path": "GitHubPullRequests.kt",
+                            "line": 712,
+                            "original_line": 712,
+                            "side": "RIGHT",
+                            "body": "Considere usar per_page=100.",
+                            "user": { "login": "mariana" },
+                            "created_at": "2026-12-16T10:00:00Z"
+                          },
+                          {
+                            "id": 702,
+                            "path": "GitHubPullRequests.kt",
+                            "line": null,
+                            "original_line": 690,
+                            "side": "LEFT",
+                            "body": "Comentário antigo após rebase.",
+                            "user": { "login": "ana" },
+                            "created_at": "2026-12-16T09:00:00Z"
+                          }
+                        ]
+                        """.trimIndent()
                 }
 
                 firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments/701/replies") -> {
