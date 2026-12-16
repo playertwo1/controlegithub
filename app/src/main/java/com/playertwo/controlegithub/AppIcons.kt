@@ -20,23 +20,41 @@ internal object AppIcons {
             )
         }
 
-    val Description: ImageVector by lazy {
-        pathIcon(
-            "Outlined.Description",
-            "M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z",
-        )
-    }
-
     val Book: ImageVector by lazy {
-        pathIcon(
-            "Outlined.Book",
-            "M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z",
-        )
+        materialIcon(name = "Outlined.Book") {
+            materialPath {
+                moveTo(18.0f, 2.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(12.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(9.0f, 4.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(5.0f)
+                lineToRelative(-1.0f, -0.75f)
+                lineTo(9.0f, 9.0f)
+                verticalLineTo(4.0f)
+                close()
+                moveTo(18.0f, 20.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(1.0f)
+                verticalLineToRelative(9.0f)
+                lineToRelative(3.0f, -2.25f)
+                lineTo(13.0f, 13.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(16.0f)
+                close()
+            }
+        }
     }
 
-    val FilterList: ImageVector by lazy {
-        pathIcon("Outlined.FilterList", "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z")
-    }
     val Code: ImageVector by lazy {
         materialIcon(name = "Outlined.Code") {
             materialPath {
@@ -55,6 +73,66 @@ internal object AppIcons {
                 lineToRelative(6.0f, 6.0f)
                 lineToRelative(-6.0f, 6.0f)
                 lineToRelative(-1.4f, -1.4f)
+                close()
+            }
+        }
+    }
+
+    val Description: ImageVector by lazy {
+        materialIcon(name = "Outlined.Description") {
+            materialPath {
+                moveTo(8.0f, 16.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(8.0f, 12.0f)
+                horizontalLineToRelative(8.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineTo(8.0f)
+                close()
+                moveTo(14.0f, 2.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.89f, 2.0f, 1.99f, 2.0f)
+                horizontalLineTo(18.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(8.0f)
+                lineToRelative(-6.0f, -6.0f)
+                close()
+                moveTo(18.0f, 20.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(7.0f)
+                verticalLineToRelative(5.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(11.0f)
+                close()
+            }
+        }
+    }
+
+    val FilterList: ImageVector by lazy {
+        materialIcon(name = "Outlined.FilterList") {
+            materialPath {
+                moveTo(10.0f, 18.0f)
+                horizontalLineToRelative(4.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineToRelative(-4.0f)
+                verticalLineToRelative(2.0f)
+                close()
+                moveTo(3.0f, 6.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineToRelative(18.0f)
+                verticalLineTo(6.0f)
+                horizontalLineTo(3.0f)
+                close()
+                moveTo(6.0f, 13.0f)
+                horizontalLineToRelative(12.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineTo(6.0f)
+                verticalLineToRelative(2.0f)
                 close()
             }
         }
@@ -115,5 +193,28 @@ internal object AppIcons {
                 close()
             }
         }
+    }
+
+    val Merge: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Merge",
+            "M17 20.41L18.41 19 15 15.59 13.59 17 17 20.41zM7.5 8H11v5.59L5.59 19 7 20.41l6-6V8h3.5L12 3.5 7.5 8z",
+        )
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        pathIcon(
+            "Outlined.CheckCircle",
+            "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" +
+                "m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" +
+                "m4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z",
+        )
+    }
+
+    val Warning: ImageVector by lazy {
+        pathIcon(
+            "Outlined.Warning",
+            "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+        )
     }
 }

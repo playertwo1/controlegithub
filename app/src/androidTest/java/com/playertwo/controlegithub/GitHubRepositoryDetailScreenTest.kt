@@ -647,6 +647,49 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
+    @Test fun creatingIssueFromRepositoryWorkScreenPreservesTabFilterRefreshesAndOpensCreatedIssue() {
+        DetailApi().use { api ->
+            showRepositories(api)
+            openDetail(api)
+
+            compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/issues?state=open&per_page=50") }
+            }
+
+            // Switch to Pull requests tab and Closed filter before creating an issue
+            compose.onNodeWithTag("repo_work_tab_pulls").performClick()
+            compose.onNodeWithTag("repo_work_state_closed").performClick()
+            compose.waitUntil(10_000) {
+                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") }
+            }
+            val closedPullsRequestsBefore = api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") }
+
+            compose.onNodeWithTag("repo_work_new_issue_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("create_issue_title_input").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_title_input").performTextInput("Nova issue pela tela de demandas")
+            compose.onNodeWithTag("create_issue_submit_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("repo_work_created_issue_banner").fetchSemanticsNodes().isNotEmpty() &&
+                    api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") } > closedPullsRequestsBefore
+            }
+
+            compose.onNodeWithTag("repo_work_tab_pulls").assertIsSelected()
+            compose.onNodeWithTag("repo_work_state_closed").assertIsSelected()
+            compose.onNodeWithText("Issue #77 criada").assertIsDisplayed()
+
+            compose.onNodeWithTag("repo_work_created_issue_open_button").performClick()
+            compose.waitUntil(10_000) {
+                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/issues/77 ") } &&
+                    compose.onAllNodesWithText("Detalhe completo da issue 77 criada.").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Detalhe completo da issue 77 criada.").assertIsDisplayed()
+        }
+    }
+
     @Test fun repositoryDetailOpensWorkflowRunAndJobStatusesForSelectedRepository() {
         DetailApi().use { api ->
             showRepositories(api)
@@ -1410,6 +1453,10 @@ class GitHubRepositoryDetailScreenTest {
                                             }
                                     }
 
+                                    requestLine.startsWith("POST /repos/acme/Mobile/issues ") -> {
+                                        201 to createdRepoIssue77Body
+                                    }
+
                                     requestLine.startsWith("GET /repos/acme/Mobile/issues?state=") -> {
                                         200 to repoIssuesBody
                                     }
@@ -1419,6 +1466,14 @@ class GitHubRepositoryDetailScreenTest {
                                     }
 
                                     requestLine.startsWith("GET /repos/acme/Mobile/issues/14/comments?") -> {
+                                        200 to "[]"
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues/77 ") -> {
+                                        200 to createdRepoIssue77DetailBody
+                                    }
+
+                                    requestLine.startsWith("GET /repos/acme/Mobile/issues/77/comments?") -> {
                                         200 to "[]"
                                     }
 
@@ -1467,6 +1522,7 @@ class GitHubRepositoryDetailScreenTest {
                             val reason =
                                 when (status) {
                                     200 -> "OK"
+                                    201 -> "Created"
                                     204 -> "No Content"
                                     401 -> "Unauthorized"
                                     403 -> "Forbidden"
@@ -1544,6 +1600,8 @@ class GitHubRepositoryDetailScreenTest {
             {"number":15,"title":"PR infiltrado em issues","state":"open","html_url":"https://github.com/acme/Mobile/pull/15","pull_request":{"url":"https://api.github.com/repos/acme/Mobile/pulls/15"},"user":{"login":"carol"}}
         ]"""
         private val repoIssue14DetailBody = """{"number":14,"title":"Corrigir sincronização offline","state":"open","html_url":"https://github.com/acme/Mobile/issues/14","user":{"login":"alice"},"assignees":[{"login":"bob"}],"labels":[{"name":"bug"}],"body":"Detalhe completo da issue 14 do repositório.","updated_at":"2026-10-20T12:00:00Z"}"""
+        private val createdRepoIssue77Body = """{"id":770,"number":77,"title":"Nova issue pela tela de demandas","state":"open","html_url":"https://github.com/acme/Mobile/issues/77","user":{"login":"fixture-user"},"body":"","created_at":"2026-10-22T10:00:00Z"}"""
+        private val createdRepoIssue77DetailBody = """{"number":77,"title":"Nova issue pela tela de demandas","state":"open","html_url":"https://github.com/acme/Mobile/issues/77","user":{"login":"fixture-user"},"assignees":[],"labels":[],"body":"Detalhe completo da issue 77 criada.","updated_at":"2026-10-22T10:00:00Z"}"""
         private val repoPullsBody = """[
             {"number":21,"title":"Implementar aba de PRs do repositório","state":"open","merged_at":null,"html_url":"https://github.com/acme/Mobile/pull/21","user":{"login":"carol"},"labels":[{"name":"feature"}],"updated_at":"2026-10-21T10:00:00Z"}
         ]"""

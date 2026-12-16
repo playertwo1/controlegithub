@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -72,6 +73,7 @@ class SharedReliabilityUiTest {
           "number": 18,
           "title": "Fixture issue",
           "state": "open",
+          "html_url": "https://github.com/fixture-owner/fixture-repo/issues/18",
           "body": "Body text",
           "user": {"login": "fixture-author"},
           "assignees": [],
@@ -197,9 +199,12 @@ class SharedReliabilityUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Fixture issue").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Token expirado")
+            closeSoftKeyboard()
+            compose.waitForIdle()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) { expiredCount.get() == 1 }

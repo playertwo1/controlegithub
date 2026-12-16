@@ -57,6 +57,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal sealed interface GitHubProfileLoadResult {
     data class Loaded(
         val profile: GitHubAccountProfile,
+        val isOfflineCache: Boolean = false,
+        val cachedAtMillis: Long? = null,
     ) : GitHubProfileLoadResult
 
     data object Unauthorized : GitHubProfileLoadResult
@@ -130,7 +132,19 @@ internal class GitHubProfileLoader(
                 if (response.error == GitHubHttpError.UNAUTHORIZED) {
                     GitHubProfileLoadResult.Unauthorized
                 } else {
-                    GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
+                    val cachedProfile =
+                        cached?.let { entry ->
+                            runCatching { GitHubAccountProfile.parse(entry.payload, session.user.login) }.getOrNull()
+                        }
+                    if (cached != null && cachedProfile != null) {
+                        GitHubProfileLoadResult.Loaded(
+                            profile = cachedProfile,
+                            isOfflineCache = true,
+                            cachedAtMillis = cached.createdAtMillis,
+                        )
+                    } else {
+                        GitHubProfileLoadResult.Failed(response.error.userMessage, response.retryAtEpochMillis)
+                    }
                 }
             }
         }
@@ -145,14 +159,18 @@ internal class GitHubHomeState(
     initialLogin: String? = null,
     initialAccessToken: String? = null,
     initialProfile: GitHubAccountProfile? = null,
+    initialIsOffline: Boolean = false,
 ) {
     var sessionLogin: String? by mutableStateOf(initialLogin)
     var sessionAccessToken: String? by mutableStateOf(initialAccessToken)
+    var sessionOffline: Boolean by mutableStateOf(initialIsOffline)
     var profile: GitHubAccountProfile? by mutableStateOf(initialProfile)
     var profileLoaded: Boolean by mutableStateOf(initialProfile != null)
     var profileLoading: Boolean by mutableStateOf(false)
+    var profileOfflineCache: Boolean by mutableStateOf(false)
+    var profileCachedAtMillis: Long? by mutableStateOf(null)
     var profileError: String? by mutableStateOf(null)
-    var profileRetryAt: Long? by mutableStateOf(null)
+    var profileErrorRetryAt: Long? by mutableStateOf(null)
     var summary: DailySummary? by mutableStateOf(null)
     var summaryLoaded: Boolean by mutableStateOf(false)
     var recentRepositories: List<RecentRepositoryEntry> by mutableStateOf(emptyList())
@@ -169,22 +187,39 @@ internal class GitHubHomeState(
     fun syncSession(session: GitHubSession?) {
         val nextLogin = session?.user?.login
         val nextToken = session?.accessToken
+        val nextOffline = session?.isOffline == true
         if (sessionLogin != nextLogin || sessionAccessToken != nextToken) {
             reset(session)
-        } else if (profile == null && !profileLoaded && session?.initialProfile != null) {
-            profile = session.initialProfile
-            profileLoaded = true
+        } else {
+            val promotedOnline = sessionOffline && session != null && !nextOffline
+            sessionOffline = nextOffline
+            val shouldApplyInitialProfile =
+                session?.initialProfile != null && (!nextOffline || (!profileLoaded && profile == null))
+            if (shouldApplyInitialProfile) {
+                profile = session?.initialProfile
+                profileLoaded = true
+                profileOfflineCache = false
+                profileCachedAtMillis = null
+                profileError = null
+            }
+            if (promotedOnline) {
+                summaryLoaded = false
+                recentRepositoriesLoaded = false
+            }
         }
     }
 
     fun reset(session: GitHubSession? = null) {
         sessionLogin = session?.user?.login
         sessionAccessToken = session?.accessToken
+        sessionOffline = session?.isOffline == true
         profile = session?.initialProfile
         profileLoaded = session?.initialProfile != null
         profileLoading = false
+        profileOfflineCache = false
+        profileCachedAtMillis = null
         profileError = null
-        profileRetryAt = null
+        profileErrorRetryAt = null
         summary = null
         summaryLoaded = false
         recentRepositories = emptyList()
@@ -245,7 +280,6 @@ internal fun GitHubHomeScreen(
         LocalRecentRepositoriesStore.current ?: remember(context) {
             DataStoreRecentRepositoriesStore(context)
         }
-
     LaunchedEffect(homeState, session.user.login, session.accessToken, session.initialProfile) {
         homeState.syncSession(session)
     }
@@ -269,33 +303,47 @@ internal fun GitHubHomeScreen(
         homeState.handledRecentRefreshVersion = targetRefresh
     }
 
-    LaunchedEffect(homeState, client, cacheStore, session.accessToken, homeState.refreshVersion, sessionRestoring) {
+    LaunchedEffect(
+        homeState,
+        client,
+        cacheStore,
+        session.accessToken,
+        session.isOffline,
+        homeState.refreshVersion,
+        sessionRestoring,
+    ) {
         if (sessionRestoring) return@LaunchedEffect
         homeState.syncSession(session)
         if (homeState.unauthorized || !homeState.shouldLoadProfile()) return@LaunchedEffect
         val targetRefresh = homeState.refreshVersion
         homeState.profileLoading = true
         homeState.profileError = null
-        homeState.profileRetryAt = null
+        homeState.profileErrorRetryAt = null
         try {
             val loader = GitHubProfileLoader(client = client, cacheStore = cacheStore)
             when (val result = loader.load(session)) {
                 is GitHubProfileLoadResult.Loaded -> {
                     homeState.profile = result.profile
                     homeState.profileLoaded = true
+                    homeState.profileErrorRetryAt = null
+                    homeState.profileOfflineCache = result.isOfflineCache
+                    homeState.profileCachedAtMillis = result.cachedAtMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
                 }
 
                 GitHubProfileLoadResult.Unauthorized -> {
                     homeState.profile = null
                     homeState.profileLoaded = false
+                    homeState.profileErrorRetryAt = null
+                    homeState.profileOfflineCache = false
+                    homeState.profileCachedAtMillis = null
                     homeState.handledProfileRefreshVersion = targetRefresh
                     notifySessionExpiredOnce()
                 }
 
                 is GitHubProfileLoadResult.Failed -> {
                     homeState.profileError = result.message
-                    homeState.profileRetryAt = result.retryAtEpochMillis
+                    homeState.profileErrorRetryAt = result.retryAtEpochMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
                 }
             }
@@ -348,6 +396,7 @@ internal fun GitHubHomeScreen(
     val profile = homeState.profile
     val loading = homeState.profileLoading
     val error = homeState.profileError
+    val errorRetryAt = homeState.profileErrorRetryAt
     val summary = providedSummary ?: homeState.summary
     val recentRepositories = homeState.recentRepositories
 
@@ -376,6 +425,16 @@ internal fun GitHubHomeScreen(
             }
         }
         Text("Sessão: @${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        val offlineReconnect = LocalOfflineReconnect.current
+        if (session.isOffline || homeState.profileOfflineCache) {
+            OfflineCacheBadge(
+                cachedAtMillis = homeState.profileCachedAtMillis,
+                onReconnect = {
+                    offlineReconnect?.invoke()
+                    homeState.refreshVersion++
+                },
+            )
+        }
 
         if (sessionRestoring || (loading && profile == null)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -418,22 +477,17 @@ internal fun GitHubHomeScreen(
         summary?.let { currentSummary ->
             DailySummaryCard(
                 summary = currentSummary,
-                onRetry =
-                    if (homeState.profileError == null) {
-                        { homeState.summaryRefreshVersion++ }
-                    } else {
-                        null
-                    },
+                onRetry = { homeState.summaryRefreshVersion++ },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
         if (loading && profile != null) Text("Atualizando perfil…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        homeState.profileError?.let { message ->
+        error?.let { message ->
             GitHubErrorBanner(
                 message = message,
-                retryAtEpochMillis = homeState.profileRetryAt,
-                retryEnabled = !homeState.profileLoading,
+                retryAtEpochMillis = errorRetryAt,
+                retryEnabled = !loading,
                 retryButtonTag = "home_profile_retry_button",
                 onRetry = { homeState.refreshVersion++ },
             )

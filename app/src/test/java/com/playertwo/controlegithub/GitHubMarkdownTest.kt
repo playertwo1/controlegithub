@@ -151,6 +151,85 @@ class GitHubMarkdownTest {
         assertEquals(13, images.size)
         assertEquals("https://user-images.githubusercontent.com/13.png" to "n13", images.last())
     }
+
+    @Test fun relativeRepositoryImagesResolveAgainstBaseDirectoryAndRejectBranchRootEscape() {
+        val rootContext = GitHubMarkdownRepositoryImages("acme", "app", "main")
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/main/img.png",
+            resolveGitHubMarkdownImage("img.png", rootContext),
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/main/img.png",
+            resolveGitHubMarkdownImage("./img.png", rootContext),
+        )
+        assertNull(resolveGitHubMarkdownImage("../other-branch/secret.png", rootContext))
+        assertNull(resolveGitHubMarkdownImage("./", rootContext))
+        assertNull(resolveGitHubMarkdownImage(".", rootContext))
+
+        val docsContext = GitHubMarkdownRepositoryImages("acme", "app", "main", "docs")
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/main/docs/diagram.png",
+            resolveGitHubMarkdownImage("diagram.png", docsContext),
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/main/docs/images/diagram.png",
+            resolveGitHubMarkdownImage("./images/diagram.png", docsContext),
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/main/assets/logo.png",
+            resolveGitHubMarkdownImage("../assets/logo.png", docsContext),
+        )
+        assertNull(resolveGitHubMarkdownImage("../../assets/logo.png", docsContext))
+        assertNull(resolveGitHubMarkdownImage("%2e%2e/%2e%2e/assets/logo.png", docsContext))
+        assertNull(resolveGitHubMarkdownImage("http://example.test/img.png", docsContext))
+        assertNull(resolveGitHubMarkdownImage("images/bad\u0000.png", docsContext))
+
+        val nestedBranchContext = GitHubMarkdownRepositoryImages("acme", "app", "feature/mobile", "docs/guides")
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/feature/mobile/docs/guides/diagram.png",
+            resolveGitHubMarkdownImage("./diagram.png", nestedBranchContext),
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/feature/mobile/docs/images/flow.png",
+            resolveGitHubMarkdownImage("../images/flow.png", nestedBranchContext),
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/acme/app/feature/mobile/assets/logo.png",
+            resolveGitHubMarkdownImage("../../assets/logo.png", nestedBranchContext),
+        )
+        assertNull(resolveGitHubMarkdownImage("../../../other/logo.png", nestedBranchContext))
+
+        assertNull(
+            resolveGitHubMarkdownImage("img.png", GitHubMarkdownRepositoryImages("acme", "app", "main", "../secret")),
+        )
+        assertNull(
+            resolveGitHubMarkdownImage("img.png", GitHubMarkdownRepositoryImages("acme", "app", "main", "docs/\u0007")),
+        )
+    }
+
+    @Test fun readmeCollectsNestedRelativeImagesUsingBaseDirectory() {
+        val repository = GitHubMarkdownRepositoryImages("acme", "app", "release/1", "docs")
+        val document =
+            parseGitHubMarkdown(
+                """
+                # Guia
+
+                ![Diagrama](./images/diagram.png)
+
+                <img src="../assets/logo.png" alt="Logo">
+
+                ![Escapado](../../secret.png)
+                """.trimIndent(),
+            )!!
+
+        assertEquals(
+            listOf(
+                "https://raw.githubusercontent.com/acme/app/release/1/docs/images/diagram.png" to "Diagrama",
+                "https://raw.githubusercontent.com/acme/app/release/1/assets/logo.png" to "Logo",
+            ),
+            collectReadmeImages(document, repository).values.flatten(),
+        )
+    }
 }
 
 private fun org.commonmark.node.Node.children(): Sequence<org.commonmark.node.Node> =
