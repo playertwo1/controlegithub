@@ -22,6 +22,8 @@ internal data class GitHubIssueComment(
 internal sealed interface GitHubIssueDetailResult {
     data class Loaded(
         val detail: GitHubIssueDetail,
+        val isOfflineCache: Boolean = false,
+        val cachedAtMillis: Long? = null,
     ) : GitHubIssueDetailResult
 
     data object Removed : GitHubIssueDetailResult
@@ -80,6 +82,9 @@ internal sealed interface MutateIssueStateResult {
 internal class GitHubIssueDetailLoader(
     private val client: GitHubHttpClient,
     private val accessToken: String,
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
     private var activeCall: GitHubHttpCall? = null
@@ -94,27 +99,20 @@ internal class GitHubIssueDetailLoader(
 
     fun load(issue: GitHubIssue): GitHubIssueDetailResult {
         val path = issuePath(issue)
+        val cached = cacheStore?.let { store -> accountLogin?.let { login -> store.get(login, path) } }
         val call =
             synchronized(lock) {
                 if (cancelled) return GitHubIssueDetailResult.Failed(GitHubHttpError.CANCELLED)
-                client.get(path, accessToken).also { activeCall = it }
+                client.get(path, accessToken, ifNoneMatch = cached?.etag).also { activeCall = it }
             }
         return try {
             when (val result = call.execute()) {
                 is GitHubHttpResult.Failure -> {
-                    when (result.statusCode) {
-                        410 -> GitHubIssueDetailResult.Removed
-                        404 -> GitHubIssueDetailResult.Unavailable
-                        else -> GitHubIssueDetailResult.Failed(result.error, result.retryAtEpochMillis)
-                    }
+                    handleFailure(issue, cached, result)
                 }
 
                 is GitHubHttpResult.Success -> {
-                    try {
-                        GitHubIssueDetailResult.Loaded(parseGitHubIssueDetail(result.body, issue))
-                    } catch (_: Exception) {
-                        GitHubIssueDetailResult.Failed(GitHubHttpError.UNEXPECTED)
-                    }
+                    handleSuccess(path, issue, cached, result, allowUnconditionalRetry = true)
                 }
             }
         } finally {
@@ -124,7 +122,108 @@ internal class GitHubIssueDetailLoader(
         }
     }
 
+    private fun handleFailure(
+        issue: GitHubIssue,
+        cached: CachedResponse?,
+        result: GitHubHttpResult.Failure,
+    ): GitHubIssueDetailResult =
+        when {
+            result.statusCode == HTTP_GONE -> {
+                GitHubIssueDetailResult.Removed
+            }
+
+            result.statusCode == HTTP_NOT_FOUND -> {
+                GitHubIssueDetailResult.Unavailable
+            }
+
+            result.error == GitHubHttpError.NETWORK && cached != null -> {
+                val parsed = runCatching { parseGitHubIssueDetail(cached.payload, issue) }.getOrNull()
+                if (parsed != null) {
+                    GitHubIssueDetailResult.Loaded(
+                        detail = parsed,
+                        isOfflineCache = true,
+                        cachedAtMillis = cached.createdAtMillis,
+                    )
+                } else {
+                    GitHubIssueDetailResult.Failed(result.error, result.retryAtEpochMillis)
+                }
+            }
+
+            else -> {
+                GitHubIssueDetailResult.Failed(result.error, result.retryAtEpochMillis)
+            }
+        }
+
+    private fun handleSuccess(
+        path: String,
+        issue: GitHubIssue,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubIssueDetailResult =
+        if (response.statusCode == HTTP_NOT_MODIFIED) {
+            handleNotModified(path, issue, cached, response, allowUnconditionalRetry)
+        } else {
+            val parsed = runCatching { parseGitHubIssueDetail(response.body, issue) }.getOrNull()
+            if (parsed == null) {
+                GitHubIssueDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            } else {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.put(accountLogin, path, response.body, response.statusCode, etag = response.headers.etag)
+                }
+                GitHubIssueDetailResult.Loaded(parsed)
+            }
+        }
+
+    private fun handleNotModified(
+        path: String,
+        issue: GitHubIssue,
+        cached: CachedResponse?,
+        response: GitHubHttpResult.Success,
+        allowUnconditionalRetry: Boolean,
+    ): GitHubIssueDetailResult {
+        val cachedDetail = cached?.let { runCatching { parseGitHubIssueDetail(it.payload, issue) }.getOrNull() }
+        return when {
+            cached != null && cachedDetail != null -> {
+                if (cacheStore != null && accountLogin != null) {
+                    cacheStore.updateTimestamp(
+                        accountLogin,
+                        path,
+                        nowMillis(),
+                        etag = response.headers.etag ?: cached.etag,
+                    )
+                }
+                GitHubIssueDetailResult.Loaded(cachedDetail)
+            }
+
+            allowUnconditionalRetry -> {
+                val freshCall =
+                    synchronized(lock) {
+                        if (cancelled) return GitHubIssueDetailResult.Failed(GitHubHttpError.CANCELLED)
+                        client.get(path, accessToken, ifNoneMatch = null).also { activeCall = it }
+                    }
+                when (val fresh = freshCall.execute()) {
+                    is GitHubHttpResult.Success -> {
+                        handleSuccess(path, issue, cached, fresh, allowUnconditionalRetry = false)
+                    }
+
+                    is GitHubHttpResult.Failure -> {
+                        GitHubIssueDetailResult.Failed(fresh.error, fresh.retryAtEpochMillis)
+                    }
+                }
+            }
+
+            else -> {
+                GitHubIssueDetailResult.Failed(GitHubHttpError.UNEXPECTED)
+            }
+        }
+    }
+
     companion object {
+        private const val HTTP_NOT_MODIFIED = 304
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_GONE = 410
+
         fun issuePath(issue: GitHubIssue): String {
             val parts = issue.repository.split('/')
             require(parts.size == 2 && parts.all(String::isNotBlank) && issue.number > 0)
@@ -154,16 +253,7 @@ internal fun parseGitHubIssueDetail(
             else -> throw IOException("Issue inválida")
         }
     val url = item.requiredIssueDetailString("html_url")
-    val uri =
-        try {
-            java.net.URI(url)
-        } catch (_: Exception) {
-            throw IOException("Issue inválida")
-        }
-    val expectedPath = "/${expected.repository}/issues/$number"
-    if (uri.scheme != "https" || !uri.host.equals("github.com", true) || uri.port != -1 ||
-        uri.userInfo != null || uri.query != null || uri.fragment != null || !uri.path.equals(expectedPath, true)
-    ) {
+    if (parseTrustedGitHubHttpsUri(url, "github.com", "/${expected.repository}/issues/$number") == null) {
         throw IOException("Issue inválida")
     }
 
@@ -205,6 +295,8 @@ internal class GitHubIssueCommentPager(
     client: GitHubHttpClient,
     accessToken: String,
     issue: GitHubIssue,
+    cacheStore: GitHubCacheStore? = null,
+    accountLogin: String? = null,
 ) {
     private val pager =
         GitHubPaginator(
@@ -213,6 +305,8 @@ internal class GitHubIssueCommentPager(
             accessToken = accessToken,
             decode = ::parseGitHubIssueComments,
             itemKey = { it.id.toString() },
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
         )
 
     fun loadNext() = pager.loadNext()

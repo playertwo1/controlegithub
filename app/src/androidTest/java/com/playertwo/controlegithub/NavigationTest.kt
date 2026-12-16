@@ -132,9 +132,12 @@ class NavigationTest {
         compose.onNodeWithText("Explorar demonstração").performClick()
         compose.waitForIdle()
         val firstDemoRepo = DemoData.repositories.first()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(firstDemoRepo.name))
         compose.onNodeWithText(firstDemoRepo.name).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("← Voltar").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.waitForIdle()
 
         compose.onNodeWithContentDescription("Configurações de aparência").performClick()
         compose.waitForIdle()
@@ -314,11 +317,12 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Voltar aos repositórios").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
             compose.onNode(tabMatcher("Início")).assertDoesNotExist()
@@ -326,14 +330,14 @@ class AuthenticatedNavigationTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Nova issue").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Nova issue").performClick()
+            compose.onNodeWithText("Nova issue").performScrollTo().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("create_issue_title_input").assertIsDisplayed()
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
-            compose.onNodeWithText("fixture-user/controlegithub").assertIsDisplayed()
+            compose.onNodeWithText("fixture-user/controlegithub").performScrollTo().assertIsDisplayed()
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -389,17 +393,19 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("fixture-user/controlegithub").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Voltar aos repositórios").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(tabMatcher("Repos")).assertDoesNotExist()
 
             compose.runOnIdle { sessionState.value = secondSession }
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
             compose.onNodeWithText("fixture-user/controlegithub").assertDoesNotExist()
         }
     }
@@ -441,7 +447,7 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
             val initialRepoRequests = api.repoListRequestCount()
             compose.onNodeWithText("Buscar repositórios").performTextInput("controle")
@@ -452,14 +458,14 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onAllNodesWithText("Aparência").assertCountEquals(1)
             compose.onNodeWithText("Seus repositórios").assertDoesNotExist()
-            compose.onNodeWithText("controlegithub").assertDoesNotExist()
+            compose.onNodeWithTag("repo_card_101").assertDoesNotExist()
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
             compose.onNodeWithText("Aparência").assertDoesNotExist()
             compose.onNodeWithText("Seus repositórios").assertIsDisplayed()
             compose.onNodeWithText("controle").assertIsDisplayed()
-            compose.onNodeWithText("controlegithub").assertIsDisplayed()
+            compose.onNodeWithTag("repo_card_101").assertIsDisplayed()
             assertEquals(initialRepoRequests, api.repoListRequestCount())
         }
     }
@@ -504,13 +510,13 @@ class AuthenticatedNavigationTest {
             compose.waitForIdle()
             compose.onNode(tabMatcher("Repos")).performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("controlegithub").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("controlegithub").performClick()
+            compose.onNodeWithTag("repo_card_101").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("repository_work_button").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("repository_work_button").performClick()
+            compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Issue inicial").fetchSemanticsNodes().isNotEmpty()
             }
@@ -716,10 +722,14 @@ private class NavigationFixtureApi(
                     server.accept().use { socket ->
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
                         val line = reader.readLine().orEmpty()
+                        var authorizationHeader = ""
                         var contentLength = 0
                         while (true) {
                             val header = reader.readLine() ?: break
                             if (header.isEmpty()) break
+                            if (header.startsWith("Authorization:", ignoreCase = true)) {
+                                authorizationHeader = header
+                            }
                             if (header.startsWith("Content-Length:", ignoreCase = true)) {
                                 contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
                             }
@@ -744,7 +754,9 @@ private class NavigationFixtureApi(
                                     """{"login":"fixture-user","html_url":"https://github.com/fixture-user","name":"Fixture Developer","public_repos":1,"owned_private_repos":0,"followers":0}"""
                                 }
 
-                                includeSampleRepository && line.startsWith("GET /user/repos") -> {
+                                includeSampleRepository &&
+                                    line.startsWith("GET /user/repos") &&
+                                    !authorizationHeader.contains("fixture-token-2") -> {
                                     repoListRequests.incrementAndGet()
                                     statusLine = "HTTP/1.1 200 OK"
                                     """[{"id":101,"name":"controlegithub","full_name":"fixture-user/controlegithub","owner":{"login":"fixture-user"},"private":false,"description":"App Android","language":"Kotlin","stargazers_count":5,"open_issues_count":1,"archived":false,"size":128}]"""
