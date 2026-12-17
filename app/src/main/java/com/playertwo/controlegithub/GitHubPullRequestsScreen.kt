@@ -586,21 +586,22 @@ internal fun GitHubPullRequestDetailScreen(
             loadingDetail = false
         }
     }
-    val detailLoaded = detail is GitHubPullRequestDetailResult.Loaded
     LaunchedEffect(
-        detailLoaded,
+        pullRequest.repository,
+        pullRequest.number,
+        refreshVersion,
         commentsPager,
         reviewsPager,
         reviewCommentsPager,
         filesPager,
-        checkPager,
-        statusPager,
     ) {
-        if (detailLoaded) {
-            launch { commentsState.loadInitialIfNeeded() }
-            launch { reviewsState.loadInitialIfNeeded() }
-            launch { reviewCommentsState.loadInitialIfNeeded() }
-            launch { filesState.loadInitialIfNeeded() }
+        launch { commentsState.loadInitialIfNeeded() }
+        launch { reviewsState.loadInitialIfNeeded() }
+        launch { reviewCommentsState.loadInitialIfNeeded() }
+        launch { filesState.loadInitialIfNeeded() }
+    }
+    LaunchedEffect(headSha, checkPager, statusPager) {
+        if (headSha != null) {
             launch { checksState.loadInitialIfNeeded() }
             launch { statusesState.loadInitialIfNeeded() }
         }

@@ -209,8 +209,8 @@ internal fun GitHubIssueDetailScreen(
             loadingDetail = false
         }
     }
-    LaunchedEffect(detail, pager, refreshVersion) {
-        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) commentsState.loadNext()
+    LaunchedEffect(pager, refreshVersion) {
+        commentsState.loadNext()
     }
     LaunchedEffect(detail, commentsError) {
         val expired =

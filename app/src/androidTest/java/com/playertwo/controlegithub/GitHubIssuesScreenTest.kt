@@ -12,7 +12,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class GitHubIssuesScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -155,7 +159,9 @@ class GitHubIssuesScreenTest {
                 api.requests.any { it.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18 HTTP") } &&
                     compose.onAllNodesWithText("Esta issue foi removida do GitHub.").fetchSemanticsNodes().isNotEmpty()
             }
-            assertTrue(api.requests.none { it.contains("/comments?") })
+            compose.onNodeWithText("Esta issue foi removida do GitHub.").assertIsDisplayed()
+            compose.onNodeWithTag("issue-comments-retry").assertDoesNotExist()
+            compose.onNodeWithText("@fixture-comment-one").assertDoesNotExist()
         }
     }
 
@@ -167,7 +173,60 @@ class GitHubIssuesScreenTest {
                     compose.onAllNodesWithText("Esta issue não está disponível para sua conta.").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Esta issue foi removida do GitHub.").assertDoesNotExist()
-            assertTrue(api.requests.none { it.contains("/comments?") })
+            compose.onNodeWithTag("issue-comments-retry").assertDoesNotExist()
+            compose.onNodeWithText("@fixture-comment-one").assertDoesNotExist()
+        }
+    }
+
+    @Test fun launchesIssueCommentsBeforeDetailResolvesAndReloadsOnRefresh() {
+        ConcurrentIssueDetailApi().use { api ->
+            val firstDetailRelease = api.holdNextDetailResponse()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssueDetailScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = GitHubHttpClient(api.baseUri),
+                        session = fixtureSession(),
+                        issue =
+                            GitHubIssue(
+                                number = 18,
+                                title = "Fixture issue one",
+                                state = GitHubIssueState.OPEN,
+                                repository = "fixture-owner/fixture-repo",
+                                author = "fixture-author",
+                                assignees = emptyList(),
+                                labels = emptyList(),
+                                updatedAt = null,
+                            ),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                api.detailRequests.get() == 1 && api.commentRequests.get() == 1
+            }
+
+            firstDetailRelease.countDown()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture detail title").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("@fixture-comment-one").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val secondDetailRelease = api.holdNextDetailResponse()
+            compose.onNodeWithContentDescription("Atualizar issue").performClick()
+
+            compose.waitUntil(10_000) {
+                api.detailRequests.get() == 2 && api.commentRequests.get() == 2
+            }
+
+            secondDetailRelease.countDown()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture detail title").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("@fixture-comment-one").fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 
@@ -431,5 +490,71 @@ private class IssuesApi(
         val issueOne = """{"number":18,"title":"Fixture issue one","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"fixture-author"},"assignees":[{"login":"fixture-user"}],"labels":[{"name":"bug"}],"updated_at":"2026-10-04T12:00:00Z"}"""
         val issueTwo = """{"number":19,"title":"Fixture issue two","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/19","repository":{"full_name":"fixture-owner/fixture-repo"}}"""
         val pullRequest = """{"number":20,"title":"Fixture pull request","state":"open","repository":{"full_name":"fixture-owner/fixture-repo"},"pull_request":{"url":"https://api.github.com/repos/fixture-owner/fixture-repo/pulls/20"}}"""
+    }
+}
+
+private class ConcurrentIssueDetailApi : AutoCloseable {
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    private val executor = Executors.newCachedThreadPool()
+    val baseUri = java.net.URI("http://127.0.0.1:${server.localPort}/")
+    val detailRequests = AtomicInteger()
+    val commentRequests = AtomicInteger()
+    private val detailGate = AtomicReference<CountDownLatch?>(null)
+
+    fun holdNextDetailResponse(): CountDownLatch =
+        CountDownLatch(1).also { latch ->
+            detailGate.set(latch)
+        }
+
+    private val acceptor =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    val socket = server.accept()
+                    executor.execute {
+                        runCatching {
+                            socket.use { active ->
+                                val reader = BufferedReader(InputStreamReader(active.getInputStream(), StandardCharsets.UTF_8))
+                                val request = reader.readLine() ?: return@use
+                                while (reader.readLine()?.isNotEmpty() == true) Unit
+                                val isDetail = request.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18 ")
+                                val isComments = request.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments")
+                                when {
+                                    isDetail -> {
+                                        detailRequests.incrementAndGet()
+                                        detailGate.getAndSet(null)?.await(10, TimeUnit.SECONDS)
+                                    }
+
+                                    isComments -> {
+                                        commentRequests.incrementAndGet()
+                                    }
+                                }
+                                val body =
+                                    when {
+                                        isDetail -> """{"number":18,"title":"Fixture detail title","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","body":"**fixture description**","user":{"login":"fixture-author"},"labels":[{"name":"bug"}]}"""
+                                        isComments -> """[{"id":1,"body":"Fixture issue comment","user":{"login":"fixture-comment-one"},"created_at":"2026-10-04T12:00:00Z"}]"""
+                                        else -> "{}"
+                                    }
+                                val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                                active.getOutputStream().apply {
+                                    write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                    write(bytes)
+                                    flush()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+    override fun close() {
+        detailGate.getAndSet(null)?.countDown()
+        server.close()
+        executor.shutdownNow()
+        acceptor.join(1_000)
     }
 }

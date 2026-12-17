@@ -14,7 +14,11 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class GitHubPullRequestsScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -340,6 +344,91 @@ class GitHubPullRequestsScreenTest {
         }
     }
 
+    @Test fun launchesIndependentPullRequestPagersBeforeDetailResolvesAndReloadsOnRefresh() {
+        ConcurrentPullRequestDetailApi().use { api ->
+            val firstDetailRelease = api.holdNextDetailResponse()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = GitHubHttpClient(api.baseUri),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                api.detailRequests.get() == 1 &&
+                    api.commentRequests.get() == 1 &&
+                    api.reviewRequests.get() == 1 &&
+                    api.reviewCommentRequests.get() == 1 &&
+                    api.fileRequests.get() == 1
+            }
+            assertEquals(0, api.checkRequests.get())
+            assertEquals(0, api.statusRequests.get())
+
+            firstDetailRelease.countDown()
+            compose.waitUntil(10_000) {
+                api.checkRequests.get() == 1 &&
+                    api.statusRequests.get() == 1 &&
+                    compose.onAllNodesWithText("Fixture PR description").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val secondDetailRelease = api.holdNextDetailResponse()
+            compose.onNodeWithContentDescription("Atualizar pull request").performClick()
+
+            compose.waitUntil(10_000) {
+                api.detailRequests.get() == 2 &&
+                    api.commentRequests.get() == 2 &&
+                    api.reviewRequests.get() == 2 &&
+                    api.reviewCommentRequests.get() == 2 &&
+                    api.fileRequests.get() == 2
+            }
+            assertEquals(1, api.checkRequests.get())
+            assertEquals(1, api.statusRequests.get())
+
+            secondDetailRelease.countDown()
+            compose.waitUntil(10_000) {
+                api.checkRequests.get() == 2 &&
+                    api.statusRequests.get() == 2 &&
+                    compose.onAllNodesWithText("Fixture PR description").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test fun failedPullRequestDetailShowsPrimaryUnavailableStateWhenParallelPagersFail() {
+        ConcurrentPullRequestDetailApi(allStatusCode = 404).use { api ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = GitHubHttpClient(api.baseUri),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                api.detailRequests.get() == 1 &&
+                    compose
+                        .onAllNodesWithText("Esta pull request não está disponível para sua conta.")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+            compose.onNodeWithText("Esta pull request não está disponível para sua conta.").assertIsDisplayed()
+            assertEquals(0, api.checkRequests.get())
+            assertEquals(0, api.statusRequests.get())
+        }
+    }
+
     private fun fixtureSession() =
         GitHubSession(
             GitHubUser("fixture-user", "https://github.com/fixture-user"),
@@ -389,6 +478,10 @@ private class PullRequestApi(
 
                                 request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> {
                                     """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
+                                }
+
+                                request.startsWith("GET /repos/owner/project/pulls/27/comments") -> {
+                                    "[]"
                                 }
 
                                 request.startsWith("GET /repos/owner/project/issues/27/comments") -> {
@@ -446,6 +539,106 @@ private class PullRequestApi(
     override fun close() {
         server.close()
         worker.join(1_000)
+    }
+}
+
+private class ConcurrentPullRequestDetailApi(
+    private val allStatusCode: Int = 200,
+) : AutoCloseable {
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    private val executor = Executors.newCachedThreadPool()
+    val baseUri: URI = URI.create("http://127.0.0.1:${server.localPort}/")
+    val detailRequests = AtomicInteger()
+    val commentRequests = AtomicInteger()
+    val reviewRequests = AtomicInteger()
+    val reviewCommentRequests = AtomicInteger()
+    val fileRequests = AtomicInteger()
+    val checkRequests = AtomicInteger()
+    val statusRequests = AtomicInteger()
+    private val detailGate = AtomicReference<CountDownLatch?>(null)
+
+    fun holdNextDetailResponse(): CountDownLatch =
+        CountDownLatch(1).also { latch ->
+            detailGate.set(latch)
+        }
+
+    private val acceptor =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    val socket = server.accept()
+                    executor.execute {
+                        runCatching {
+                            socket.use { active ->
+                                val reader = BufferedReader(InputStreamReader(active.getInputStream(), StandardCharsets.UTF_8))
+                                val request = reader.readLine() ?: return@use
+                                while (reader.readLine()?.isNotEmpty() == true) Unit
+                                val headSha = "a".repeat(40)
+                                val isDetail = request.startsWith("GET /repos/owner/project/pulls/27 ")
+                                when {
+                                    isDetail -> {
+                                        detailRequests.incrementAndGet()
+                                        detailGate.getAndSet(null)?.await(10, TimeUnit.SECONDS)
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/issues/27/comments") -> {
+                                        commentRequests.incrementAndGet()
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> {
+                                        reviewRequests.incrementAndGet()
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/pulls/27/comments") -> {
+                                        reviewCommentRequests.incrementAndGet()
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/pulls/27/files") -> {
+                                        fileRequests.incrementAndGet()
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/commits/$headSha/check-runs") -> {
+                                        checkRequests.incrementAndGet()
+                                    }
+
+                                    request.startsWith("GET /repos/owner/project/commits/$headSha/status") -> {
+                                        statusRequests.incrementAndGet()
+                                    }
+                                }
+                                val body =
+                                    when {
+                                        allStatusCode != 200 -> ""
+                                        isDetail -> """{"number":27,"title":"Fixture pull request","state":"open","merged_at":null,"body":"Fixture PR description","user":{"login":"fixture-author"},"labels":[{"name":"ready"}],"head":{"ref":"feature-branch","sha":"$headSha","repo":{"full_name":"owner/project"}},"base":{"ref":"main","repo":{"full_name":"owner/project"}}}"""
+                                        request.startsWith("GET /repos/owner/project/issues/27/comments") -> """[{"id":66,"body":"Fixture PR comment","created_at":"2026-10-01T09:00:00Z","user":{"login":"commenter"}}]"""
+                                        request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
+                                        request.startsWith("GET /repos/owner/project/pulls/27/comments") -> "[]"
+                                        request.startsWith("GET /repos/owner/project/pulls/27/files") -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
+                                        request.startsWith("GET /repos/owner/project/commits/$headSha/check-runs") -> """{"total_count":1,"check_runs":[{"id":1,"name":"build-fixture","status":"completed","conclusion":"success","head_sha":"$headSha"}]}"""
+                                        request.startsWith("GET /repos/owner/project/commits/$headSha/status") -> """{"state":"success","sha":"$headSha","statuses":[{"id":2,"context":"lint-fixture","state":"success","description":"Fixture pass"}]}"""
+                                        else -> "{}"
+                                    }
+                                val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                                val reason = if (allStatusCode == 200) "OK" else "Error"
+                                active.getOutputStream().apply {
+                                    write("HTTP/1.1 $allStatusCode $reason\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                    write(bytes)
+                                    flush()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+    override fun close() {
+        detailGate.getAndSet(null)?.countDown()
+        server.close()
+        executor.shutdownNow()
+        acceptor.join(1_000)
     }
 }
 
