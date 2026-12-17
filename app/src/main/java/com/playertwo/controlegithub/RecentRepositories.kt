@@ -2,14 +2,25 @@ package com.playertwo.controlegithub
 
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Locale
 
 internal const val MAX_RECENT_REPOSITORIES = 10
@@ -45,6 +56,11 @@ internal fun GitHubRepository.toRecentRepositoryEntry(): RecentRepositoryEntry =
 
 internal interface RecentRepositoriesStore {
     suspend fun load(accountLogin: String): List<RecentRepositoryEntry>
+
+    fun observe(accountLogin: String): Flow<List<RecentRepositoryEntry>> =
+        flow {
+            emit(load(accountLogin))
+        }
 
     suspend fun recordVisit(
         accountLogin: String,
@@ -140,15 +156,31 @@ internal fun decodeRecentRepositories(raw: String?): List<RecentRepositoryEntry>
 }
 
 internal class DataStoreRecentRepositoriesStore(
-    context: Context,
+    private val dataStore: DataStore<Preferences>,
 ) : RecentRepositoriesStore {
-    private val dataStore = context.applicationContext.preferencesDataStore
+    constructor(context: Context) : this(context.applicationContext.preferencesDataStore)
 
     override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> {
         val normalizedAccount = accountLogin.trim().lowercase(Locale.ROOT)
         if (normalizedAccount.isBlank()) return emptyList()
         val raw = dataStore.data.first()[key(normalizedAccount)]
         return decodeRecentRepositories(raw)
+    }
+
+    override fun observe(accountLogin: String): Flow<List<RecentRepositoryEntry>> {
+        val normalizedAccount = accountLogin.trim().lowercase(Locale.ROOT)
+        if (normalizedAccount.isBlank()) return flowOf(emptyList())
+        val preferenceKey = key(normalizedAccount)
+        return dataStore.data
+            .catch { error ->
+                if (error is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw error
+                }
+            }.map { preferences ->
+                decodeRecentRepositories(preferences[preferenceKey])
+            }.distinctUntilChanged()
     }
 
     override suspend fun recordVisit(
@@ -184,19 +216,26 @@ internal class InMemoryRecentRepositoriesStore(
 ) : RecentRepositoriesStore {
     private val mutex = Mutex()
     private val entriesByAccount =
-        initialByAccount.entries
-            .associate { (login, entries) ->
+        MutableStateFlow(
+            initialByAccount.entries.associate { (login, entries) ->
                 login.trim().lowercase(Locale.ROOT) to
                     entries.foldRight(emptyList<RecentRepositoryEntry>()) { item, acc ->
                         applyRecentVisit(acc, item, MAX_RECENT_REPOSITORIES)
                     }
-            }.toMutableMap()
+            },
+        )
 
     override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> =
         mutex.withLock {
             val key = accountLogin.trim().lowercase(Locale.ROOT)
-            if (key.isBlank()) emptyList() else entriesByAccount[key].orEmpty()
+            if (key.isBlank()) emptyList() else entriesByAccount.value[key].orEmpty()
         }
+
+    override fun observe(accountLogin: String): Flow<List<RecentRepositoryEntry>> {
+        val key = accountLogin.trim().lowercase(Locale.ROOT)
+        if (key.isBlank()) return flowOf(emptyList())
+        return entriesByAccount.map { it[key].orEmpty() }.distinctUntilChanged()
+    }
 
     override suspend fun recordVisit(
         accountLogin: String,
@@ -205,9 +244,10 @@ internal class InMemoryRecentRepositoriesStore(
         mutex.withLock {
             val key = accountLogin.trim().lowercase(Locale.ROOT)
             if (key.isBlank()) return@withLock emptyList()
-            val current = entriesByAccount[key].orEmpty()
+            val currentMap = entriesByAccount.value
+            val current = currentMap[key].orEmpty()
             val updated = applyRecentVisit(current, entry, MAX_RECENT_REPOSITORIES)
-            entriesByAccount[key] = updated
+            entriesByAccount.value = currentMap + (key to updated)
             updated
         }
 
@@ -215,7 +255,7 @@ internal class InMemoryRecentRepositoriesStore(
         mutex.withLock {
             val key = accountLogin.trim().lowercase(Locale.ROOT)
             if (key.isNotBlank()) {
-                entriesByAccount.remove(key)
+                entriesByAccount.value = entriesByAccount.value - key
             }
         }
 }

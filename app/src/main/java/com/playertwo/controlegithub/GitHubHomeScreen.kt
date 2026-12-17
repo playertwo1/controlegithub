@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -293,14 +295,16 @@ internal fun GitHubHomeScreen(
     LaunchedEffect(homeState, recentStore, session.user.login, homeState.refreshVersion, sessionRestoring) {
         if (sessionRestoring) return@LaunchedEffect
         homeState.syncSession(session)
-        if (!homeState.shouldLoadRecentRepositories()) return@LaunchedEffect
         val targetRefresh = homeState.refreshVersion
-        homeState.recentRepositories =
-            withContext(Dispatchers.IO) {
-                runCatching { recentStore.load(session.user.login) }.getOrDefault(emptyList())
+        recentStore
+            .observe(session.user.login)
+            .flowOn(Dispatchers.IO)
+            .catch { emit(emptyList()) }
+            .collect { entries ->
+                homeState.recentRepositories = entries
+                homeState.recentRepositoriesLoaded = true
+                homeState.handledRecentRefreshVersion = targetRefresh
             }
-        homeState.recentRepositoriesLoaded = true
-        homeState.handledRecentRefreshVersion = targetRefresh
     }
 
     LaunchedEffect(
