@@ -203,7 +203,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_edit_body_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_body_input").performTextInput("Descricao Atualizada 42")
 
-            compose.onNodeWithTag("issue_edit_save_button").performClick()
+            compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
 
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
@@ -251,7 +251,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_edit_title_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_title_input").performTextInput("Titulo Falha 403")
 
-            compose.onNodeWithTag("issue_edit_save_button").performClick()
+            compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
 
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Você não tem permissão para editar esta issue.").fetchSemanticsNodes().isNotEmpty()
@@ -296,7 +296,7 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_title_input").performTextClearance()
-            compose.onNodeWithTag("issue_edit_save_button").performClick()
+            compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
             compose.onNodeWithText("O título da issue não pode ficar em branco.").assertIsDisplayed()
             assertEquals(0, server.requests.count { it.firstLine.startsWith("PATCH") })
         }
@@ -362,7 +362,7 @@ class EditAndCommentIssueUiTest {
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_cancel_button").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
             }
@@ -377,7 +377,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_edit_body_input").performTextInput("Texto alterado sem salvar")
             compose.waitUntil(15_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
 
-            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
             compose.onNodeWithTag("issue_edit_discard_confirm_button").assertIsDisplayed()
 
             // Keep editing preserves edits
@@ -385,7 +385,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_edit_body_input").assertTextContains("Texto alterado sem salvar")
 
             // Confirming discard exits edit mode and deletes stored draft
-            compose.onNodeWithTag("issue_edit_cancel_button").performClick()
+            compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
             compose.onNodeWithTag("issue_edit_discard_confirm_button").performClick()
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty() &&
