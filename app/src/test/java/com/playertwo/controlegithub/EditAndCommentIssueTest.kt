@@ -151,8 +151,8 @@ class EditAndCommentIssueTest {
                 detail = detail,
                 editTitle = "Issue original",
                 editBody = "Descrição original",
-                editLabels = "bug, ux",
-                editAssignees = "alice, bob",
+                editLabels = listOf("bug", "ux"),
+                editAssignees = listOf("alice", "bob"),
             ),
         )
         assertTrue(
@@ -160,8 +160,8 @@ class EditAndCommentIssueTest {
                 detail = detail,
                 editTitle = "Issue editada",
                 editBody = "Descrição original",
-                editLabels = "bug, ux",
-                editAssignees = "alice, bob",
+                editLabels = listOf("bug", "ux"),
+                editAssignees = listOf("alice", "bob"),
             ),
         )
         assertTrue(
@@ -169,8 +169,8 @@ class EditAndCommentIssueTest {
                 detail = detail,
                 editTitle = "Issue original",
                 editBody = "Descrição editada",
-                editLabels = "bug, ux",
-                editAssignees = "alice, bob",
+                editLabels = listOf("bug", "ux"),
+                editAssignees = listOf("alice", "bob"),
             ),
         )
         assertTrue(
@@ -178,8 +178,8 @@ class EditAndCommentIssueTest {
                 detail = detail,
                 editTitle = "Issue original",
                 editBody = "Descrição original",
-                editLabels = "bug",
-                editAssignees = "alice, bob",
+                editLabels = listOf("bug"),
+                editAssignees = listOf("alice", "bob"),
             ),
         )
         assertTrue(
@@ -187,8 +187,8 @@ class EditAndCommentIssueTest {
                 detail = detail,
                 editTitle = "Issue original",
                 editBody = "Descrição original",
-                editLabels = "bug, ux",
-                editAssignees = "alice",
+                editLabels = listOf("bug", "ux"),
+                editAssignees = listOf("alice"),
             ),
         )
     }

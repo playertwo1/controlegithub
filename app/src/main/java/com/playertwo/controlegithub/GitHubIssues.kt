@@ -349,12 +349,17 @@ internal fun escapeJson(value: String): String =
         }
     }
 
+internal const val ISSUE_HTTP_UNPROCESSABLE_ENTITY = 422
+
+@Suppress("LongParameterList", "ReturnCount")
 internal fun createGitHubIssue(
     client: GitHubHttpClient,
     accessToken: String,
     repository: String,
     title: String,
     body: String?,
+    labels: List<String> = emptyList(),
+    assignees: List<String> = emptyList(),
     isOffline: Boolean = false,
 ): CreateIssueResult {
     if (isOffline) return CreateIssueResult.Offline
@@ -367,12 +372,24 @@ internal fun createGitHubIssue(
         return CreateIssueResult.Failure(GitHubHttpError.UNEXPECTED)
     }
 
+    val normalizedLabels = labels.map(String::trim).filter(String::isNotEmpty).distinct()
+    val normalizedAssignees = assignees.map(String::trim).filter(String::isNotEmpty).distinct()
     val payload =
         buildString {
             append("{\"title\":\"").append(escapeJson(trimmedTitle)).append("\"")
             val trimmedBody = body?.trim()
             if (!trimmedBody.isNullOrBlank()) {
                 append(",\"body\":\"").append(escapeJson(trimmedBody)).append("\"")
+            }
+            if (normalizedLabels.isNotEmpty()) {
+                append(",\"labels\":[")
+                append(normalizedLabels.joinToString(",") { "\"${escapeJson(it)}\"" })
+                append("]")
+            }
+            if (normalizedAssignees.isNotEmpty()) {
+                append(",\"assignees\":[")
+                append(normalizedAssignees.joinToString(",") { "\"${escapeJson(it)}\"" })
+                append("]")
             }
             append("}")
         }

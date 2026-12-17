@@ -99,11 +99,82 @@ class CreateIssueTest {
     }
 
     @Test
-    fun hasUnsavedCreateIssueDraftChecksTitleAndBody() {
+    fun createIssueWithLabelsAndAssigneesSerializesArraysWhenNonEmpty() =
+        fixture(
+            status = 201,
+            body =
+                """
+                {
+                    "number": 77,
+                    "title": "Issue triada",
+                    "state": "open",
+                    "html_url": "https://github.com/playertwo1/controlegithub/issues/77",
+                    "labels": [{"name": "bug"}, {"name": "ui"}],
+                    "assignees": [{"login": "alice"}, {"login": "bob"}]
+                }
+                """.trimIndent(),
+        ).use { fixture ->
+            val client = fixture.client()
+            val result =
+                createGitHubIssue(
+                    client = client,
+                    accessToken = "test-token",
+                    repository = "playertwo1/controlegithub",
+                    title = "Issue triada",
+                    body = "Detalhes",
+                    labels = listOf(" bug ", "ui", "bug", " "),
+                    assignees = listOf("alice", " bob ", "alice"),
+                )
+
+            assertTrue(result is CreateIssueResult.Success)
+            val created = (result as CreateIssueResult.Success).issue
+            assertEquals(listOf("bug", "ui"), created.labels)
+            assertEquals(listOf("alice", "bob"), created.assignees)
+            val sent = fixture.requestBody.get()
+            assertTrue(sent.contains("\"labels\":[\"bug\",\"ui\"]"))
+            assertTrue(sent.contains("\"assignees\":[\"alice\",\"bob\"]"))
+        }
+
+    @Test
+    fun createIssueOmitsLabelsAndAssigneesWhenEmpty() =
+        fixture(
+            status = 201,
+            body =
+                """
+                {
+                    "number": 78,
+                    "title": "Issue simples",
+                    "state": "open",
+                    "html_url": "https://github.com/playertwo1/controlegithub/issues/78"
+                }
+                """.trimIndent(),
+        ).use { fixture ->
+            val client = fixture.client()
+            val result =
+                createGitHubIssue(
+                    client = client,
+                    accessToken = "test-token",
+                    repository = "playertwo1/controlegithub",
+                    title = "Issue simples",
+                    body = null,
+                    labels = emptyList(),
+                    assignees = emptyList(),
+                )
+
+            assertTrue(result is CreateIssueResult.Success)
+            val sent = fixture.requestBody.get()
+            assertFalse(sent.contains("\"labels\""))
+            assertFalse(sent.contains("\"assignees\""))
+        }
+
+    @Test
+    fun hasUnsavedCreateIssueDraftChecksTitleBodyLabelsAndAssignees() {
         assertFalse(hasUnsavedCreateIssueDraft("", ""))
         assertTrue(hasUnsavedCreateIssueDraft("Título", ""))
         assertTrue(hasUnsavedCreateIssueDraft("", "Descrição"))
         assertTrue(hasUnsavedCreateIssueDraft("Título", "Descrição"))
+        assertTrue(hasUnsavedCreateIssueDraft("", "", labels = listOf("bug")))
+        assertTrue(hasUnsavedCreateIssueDraft("", "", assignees = listOf("alice")))
     }
 
     private fun fixture(
