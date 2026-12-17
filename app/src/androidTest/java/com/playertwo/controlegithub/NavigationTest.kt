@@ -517,6 +517,7 @@ class AuthenticatedNavigationTest {
                 compose.onAllNodesWithTag("repository_work_button").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
+            compose.onNodeWithTag("repo_work_tab_issues").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Issue inicial").fetchSemanticsNodes().isNotEmpty()
             }

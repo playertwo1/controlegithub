@@ -721,6 +721,7 @@ class AccessibilityComprehensiveUiTest {
             compose.onNodeWithText("octocat/controlegithub").assertIsDisplayed().assert(isHeading())
             compose.onNodeWithText("Estado").assertIsDisplayed().assert(isHeading())
 
+            compose.onNodeWithTag("repo_work_tab_issues").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Ajustar TalkBack").fetchSemanticsNodes().isNotEmpty()
             }

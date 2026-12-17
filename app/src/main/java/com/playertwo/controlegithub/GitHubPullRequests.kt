@@ -43,6 +43,7 @@ internal data class GitHubPullRequest(
     val author: String?,
     val labels: List<String>,
     val updatedAt: Instant?,
+    val createdAt: Instant? = null,
 ) {
     val identity: String get() = "${repository.lowercase(Locale.ROOT)}/$number"
 }
@@ -252,7 +253,7 @@ internal fun githubRepositoryPullRequestsPath(
 ): String {
     val parts = repository.split('/')
     require(parts.size == 2 && parts.none { it.isBlank() || it == "." || it == ".." })
-    return "/repos/${encodePullRequestSegment(parts[0])}/${encodePullRequestSegment(parts[1])}/pulls?state=${state.queryValue}&per_page=50"
+    return "/repos/${encodePullRequestSegment(parts[0])}/${encodePullRequestSegment(parts[1])}/pulls?state=${state.queryValue}&sort=created&direction=desc&per_page=50"
 }
 
 internal fun parseGitHubRepositoryPullRequests(
@@ -321,6 +322,13 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
         labels = optionalLabels("labels"),
         updatedAt =
             optionalString("updated_at")?.let { raw ->
+                try {
+                    Instant.parse(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            },        createdAt =
+            optionalString("created_at")?.let { raw ->
                 try {
                     Instant.parse(raw)
                 } catch (_: Exception) {
@@ -794,6 +802,13 @@ private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): Git
         labels = optionalLabels("labels"),
         updatedAt =
             optionalString("updated_at")?.let { raw ->
+                try {
+                    Instant.parse(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            },        createdAt =
+            optionalString("created_at")?.let { raw ->
                 try {
                     Instant.parse(raw)
                 } catch (_: Exception) {
