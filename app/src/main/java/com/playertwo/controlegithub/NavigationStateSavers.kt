@@ -632,6 +632,7 @@ internal val GitHubPullRequestSaver: Saver<GitHubPullRequest?, Any> =
                     pr.author,
                     ArrayList(pr.labels),
                     pr.updatedAt?.toEpochMilli(),
+                    pr.createdAt?.toEpochMilli(),
                 )
             }
         },
@@ -653,6 +654,7 @@ internal val GitHubPullRequestSaver: Saver<GitHubPullRequest?, Any> =
                 author = author,
                 labels = labels,
                 updatedAt = updatedAtMillis?.let(Instant::ofEpochMilli),
+                createdAt = (saved.getOrNull(7) as? Long)?.let(Instant::ofEpochMilli),
             )
         },
     )

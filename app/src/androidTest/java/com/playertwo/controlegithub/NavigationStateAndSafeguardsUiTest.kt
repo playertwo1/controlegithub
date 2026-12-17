@@ -265,6 +265,7 @@ class NavigationStateAndSafeguardsUiTest {
                 }
             }
 
+            compose.onNodeWithTag("repo_work_tab_issues").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Issue de teste").fetchSemanticsNodes().isNotEmpty()
             }
