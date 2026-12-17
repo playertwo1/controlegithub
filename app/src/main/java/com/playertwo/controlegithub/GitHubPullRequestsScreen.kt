@@ -548,11 +548,20 @@ internal fun GitHubPullRequestDetailScreen(
             loadingDetail = false
         }
     }
-    LaunchedEffect(detail, commentsPager, reviewsPager) {
-        if (detail is GitHubPullRequestDetailResult.Loaded) {
-            launch { commentsState.loadNext() }
-            launch { reviewsState.loadNext() }
-            launch { filesState.loadNext() }
+    LaunchedEffect(
+        pullRequest.repository,
+        pullRequest.number,
+        refreshVersion,
+        commentsPager,
+        reviewsPager,
+        filesPager,
+    ) {
+        launch { commentsState.loadNext() }
+        launch { reviewsState.loadNext() }
+        launch { filesState.loadNext() }
+    }
+    LaunchedEffect(headSha, checkPager, statusPager) {
+        if (headSha != null) {
             launch { checksState.loadNext() }
             launch { statusesState.loadNext() }
         }
