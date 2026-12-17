@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -26,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -69,10 +72,13 @@ internal fun GitHubCodeBrowserScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var refs by remember(owner, name) { mutableStateOf(listOfNotNull(defaultBranch)) }
+    var refLoadFailed by remember(owner, name, defaultBranch) { mutableStateOf(false) }
+    var refRetry by remember(owner, name, defaultBranch) { mutableIntStateOf(0) }
     var choosingRef by remember { mutableStateOf(false) }
     var pendingLink by remember { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
     var browserUnavailable by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val offlineReconnect = LocalOfflineReconnect.current
     val activeRef = ref
 
     fun navigateToPath(target: String) {
@@ -89,8 +95,12 @@ internal fun GitHubCodeBrowserScreen(
     BackHandler(enabled = isActive) {
         if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
     }
-    LaunchedEffect(owner, name, accessToken, isOffline) {
-        if (isOffline || defaultBranch.isNullOrBlank()) return@LaunchedEffect
+    LaunchedEffect(owner, name, accessToken, isOffline, refRetry) {
+        if (isOffline || defaultBranch.isNullOrBlank()) {
+            refLoadFailed = false
+            return@LaunchedEffect
+        }
+        refLoadFailed = false
         val branches = withContext(Dispatchers.IO) { loadRefNames(client, accessToken, owner, name, "branches") }
         if (branches is RefLoad.Unauthorized) {
             onSessionExpired()
@@ -101,6 +111,7 @@ internal fun GitHubCodeBrowserScreen(
             onSessionExpired()
             return@LaunchedEffect
         }
+        refLoadFailed = branches is RefLoad.Failed || tags is RefLoad.Failed
         refs =
             (listOf(defaultBranch) + (branches as? RefLoad.Found)?.names.orEmpty() + (tags as? RefLoad.Found)?.names.orEmpty())
                 .distinct()
@@ -156,11 +167,25 @@ internal fun GitHubCodeBrowserScreen(
                     }
                 },
         )
+        if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
+            AccessibleStatusBanner(
+                text = "Não foi possível carregar branches e tags.",
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_refs_retry_button",
+                onAction = { refRetry++ },
+                modifier = Modifier.testTag("code_refs_error_banner"),
+            )
+        }
         when {
             isOffline -> {
                 AccessibleStatusBanner(
                     text = "Modo offline: conexão necessária para ler o código.",
                     isError = true,
+                    actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                    actionTestTag = "offline_reconnect_button",
+                    onAction = offlineReconnect,
+                    modifier = Modifier.testTag("code_offline_banner"),
                 )
             }
 
@@ -187,7 +212,7 @@ internal fun GitHubCodeBrowserScreen(
 
             listing is CodeListing.Directory -> {
                 DirectoryList(listing as CodeListing.Directory) { entry ->
-                    if (entry.kind == CodeEntryKind.DIR || entry.kind == CodeEntryKind.FILE) navigateToPath(entry.path)
+                    navigateToPath(entry.path)
                 }
             }
 
@@ -236,6 +261,8 @@ internal fun GitHubCodeBrowserScreen(
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.url)))
                     } catch (_: ActivityNotFoundException) {
                         browserUnavailable = true
+                    } catch (_: SecurityException) {
+                        browserUnavailable = true
                     }
                 }) { Text("Abrir no navegador") }
             },
@@ -262,12 +289,55 @@ private fun DirectoryList(
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(directory.entries, key = { it.path + it.kind }) { entry ->
-            TextButton(
-                onClick = { onOpen(entry) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("code_entry_${entry.name}"),
-            ) {
-                Text(if (entry.kind == CodeEntryKind.DIR) "${entry.name}/" else entry.name, modifier = Modifier.fillMaxWidth())
+            if (entry.kind == CodeEntryKind.OTHER) {
+                NonInteractiveCodeEntryRow(entry)
+            } else {
+                TextButton(
+                    onClick = { onOpen(entry) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("code_entry_${entry.name}"),
+                ) {
+                    Text(if (entry.kind == CodeEntryKind.DIR) "${entry.name}/" else entry.name, modifier = Modifier.fillMaxWidth())
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NonInteractiveCodeEntryRow(entry: CodeEntry) {
+    val typeLabel = codeEntryTypeLabel(entry)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) {}
+                .testTag("code_entry_${entry.name}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = entry.name,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "Não disponível neste visualizador",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Text(
+                text = typeLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
     }
 }
@@ -304,6 +374,7 @@ private fun FileBody(
                             markdown = body.text,
                             contentPadding = PaddingValues(16.dp),
                             repositoryImages = repositoryImages,
+                            onOpenLink = onOpenLink,
                         )
                     }
                 }

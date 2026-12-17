@@ -474,13 +474,15 @@ internal fun GitHubPullRequestDetailScreen(
     var reviewFieldError by remember { mutableStateOf<String?>(null) }
     var mergeSubmitting by remember { mutableStateOf(false) }
     var stateChanging by remember { mutableStateOf(false) }
-    var showMergeDialog by remember { mutableStateOf(false) }
+    var showMergeDialog by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf(false) }
     var selectedMergeMethod by rememberSaveable(pullRequest.identity, session.accessToken) {
         mutableStateOf(PullRequestMergeMethod.MERGE)
     }
     var mergeCommitTitle by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
     var mergeCommitMessage by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
-    var pendingStateChange by remember { mutableStateOf<GitHubPullRequestState?>(null) }
+    var pendingStateChange by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf<GitHubPullRequestState?>(null)
+    }
     var prActionError by remember(pullRequest.identity, session.accessToken, refreshVersion) {
         mutableStateOf<String?>(null)
     }
@@ -584,14 +586,24 @@ internal fun GitHubPullRequestDetailScreen(
             loadingDetail = false
         }
     }
-    LaunchedEffect(detail, commentsPager, reviewsPager, reviewCommentsPager) {
-        if (detail is GitHubPullRequestDetailResult.Loaded) {
-            launch { commentsState.loadNext() }
-            launch { reviewsState.loadNext() }
-            launch { reviewCommentsState.loadNext() }
-            launch { filesState.loadNext() }
-            launch { checksState.loadNext() }
-            launch { statusesState.loadNext() }
+    LaunchedEffect(
+        pullRequest.repository,
+        pullRequest.number,
+        refreshVersion,
+        commentsPager,
+        reviewsPager,
+        reviewCommentsPager,
+        filesPager,
+    ) {
+        launch { commentsState.loadInitialIfNeeded() }
+        launch { reviewsState.loadInitialIfNeeded() }
+        launch { reviewCommentsState.loadInitialIfNeeded() }
+        launch { filesState.loadInitialIfNeeded() }
+    }
+    LaunchedEffect(headSha, checkPager, statusPager) {
+        if (headSha != null) {
+            launch { checksState.loadInitialIfNeeded() }
+            launch { statusesState.loadInitialIfNeeded() }
         }
     }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
@@ -916,9 +928,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreFiles && filesError == null) {
                     item(key = "pr_files_more") {
-                        TextButton(onClick = { scope.launch { filesState.loadNext() } }, enabled = !loadingFiles, modifier = Modifier.fillMaxWidth()) {
-                            if (loadingFiles) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais arquivos")
-                        }
+                        PagedLoadMoreButton(
+                            label = "Carregar mais arquivos",
+                            loading = loadingFiles,
+                            onClick = { scope.launch { filesState.loadNext() } },
+                        )
                     }
                 }
                 reviewCommentsError?.let { error ->
@@ -930,17 +944,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreReviewComments && reviewCommentsError == null) {
                     item(key = "pr_review_comments_more") {
-                        TextButton(
+                        PagedLoadMoreButton(
+                            label = "Carregar mais comentários no diff",
+                            loading = loadingReviewComments,
                             onClick = { scope.launch { reviewCommentsState.loadNext() } },
-                            enabled = !loadingReviewComments,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (loadingReviewComments) {
-                                CircularProgressIndicator(strokeWidth = 2.dp)
-                            } else {
-                                Text("Carregar mais comentários no diff")
-                            }
-                        }
+                        )
                     }
                 }
                 item(key = "pr_checks_header") {
@@ -962,10 +970,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreChecks && checksError == null) {
                     item(key = "pr_checks_more") {
-                        TextButton(
+                        PagedLoadMoreButton(
+                            label = "Carregar mais verificações",
+                            loading = loadingChecks,
                             onClick = { scope.launch { checksState.loadNext() } },
-                            enabled = !loadingChecks,
-                        ) { Text("Carregar mais verificações") }
+                        )
                     }
                 }
                 if (checksLimited) {
@@ -995,10 +1004,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreStatuses && statusesError == null) {
                     item(key = "pr_statuses_more") {
-                        TextButton(
+                        PagedLoadMoreButton(
+                            label = "Carregar mais status",
+                            loading = loadingStatuses,
                             onClick = { scope.launch { statusesState.loadNext() } },
-                            enabled = !loadingStatuses,
-                        ) { Text("Carregar mais status") }
+                        )
                     }
                 }
                 if (statusesLimited) {
@@ -1025,9 +1035,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreComments && commentsError == null) {
                     item(key = "pr_comments_more") {
-                        TextButton(onClick = { scope.launch { commentsState.loadNext() } }, enabled = !loadingComments, modifier = Modifier.fillMaxWidth()) {
-                            if (loadingComments) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais comentários")
-                        }
+                        PagedLoadMoreButton(
+                            label = "Carregar mais comentários",
+                            loading = loadingComments,
+                            onClick = { scope.launch { commentsState.loadNext() } },
+                        )
                     }
                 }
 
@@ -1057,7 +1069,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 fieldTag = "pr_comment_input",
                                 isError = commentFieldError != null,
                                 supportingText = commentFieldError,
-                                enabled = !commentSubmitting,
+                                enabled = !effectiveOffline && !prMutationInFlight,
                                 minLines = 3,
                                 draftKey = commentDraftKey,
                                 mentionLogins = mentions.logins,
@@ -1081,12 +1093,13 @@ internal fun GitHubPullRequestDetailScreen(
                         ) {
                             Button(
                                 onClick = {
+                                    if (prMutationInFlight) return@Button
                                     val trimmed = newCommentText.trim()
                                     if (trimmed.isEmpty()) {
                                         commentFieldError = "O comentário não pode ficar em branco."
                                         return@Button
                                     }
-                                    if (isOffline) {
+                                    if (effectiveOffline) {
                                         commentError = "Não é possível comentar no modo offline."
                                         return@Button
                                     }
@@ -1102,7 +1115,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                     repository = value.repository,
                                                     pullNumber = value.number,
                                                     body = trimmed,
-                                                    isOffline = isOffline,
+                                                    isOffline = effectiveOffline,
                                                 )
                                             }
                                         when (result) {
@@ -1137,7 +1150,7 @@ internal fun GitHubPullRequestDetailScreen(
                                         }
                                     }
                                 },
-                                enabled = !commentSubmitting,
+                                enabled = !effectiveOffline && !prMutationInFlight,
                                 modifier = Modifier.testTag("pr_comment_submit_button"),
                             ) {
                                 if (commentSubmitting) {
@@ -1172,9 +1185,11 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 if (hasMoreReviews && reviewsError == null) {
                     item(key = "pr_reviews_more") {
-                        TextButton(onClick = { scope.launch { reviewsState.loadNext() } }, enabled = !loadingReviews, modifier = Modifier.fillMaxWidth()) {
-                            if (loadingReviews) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais revisões")
-                        }
+                        PagedLoadMoreButton(
+                            label = "Carregar mais revisões",
+                            loading = loadingReviews,
+                            onClick = { scope.launch { reviewsState.loadNext() } },
+                        )
                     }
                 }
 
@@ -1210,14 +1225,14 @@ internal fun GitHubPullRequestDetailScreen(
                                     FilterChip(
                                         selected = reviewEvent == eventChoice,
                                         onClick = {
-                                            if (!reviewSubmitting && !forbiddenForAuthor) {
+                                            if (!effectiveOffline && !prMutationInFlight && !forbiddenForAuthor) {
                                                 reviewEvent = eventChoice
                                                 reviewFieldError = null
                                                 reviewError = null
                                             }
                                         },
                                         label = { Text(eventChoice.label) },
-                                        enabled = !reviewSubmitting && !forbiddenForAuthor,
+                                        enabled = !effectiveOffline && !prMutationInFlight && !forbiddenForAuthor,
                                         modifier = Modifier.testTag("pr_review_event_${eventChoice.name.lowercase()}"),
                                     )
                                 }
@@ -1243,7 +1258,7 @@ internal fun GitHubPullRequestDetailScreen(
                                 fieldTag = "pr_review_input",
                                 isError = reviewFieldError != null,
                                 supportingText = reviewFieldError,
-                                enabled = !reviewSubmitting,
+                                enabled = !effectiveOffline && !prMutationInFlight,
                                 minLines = 3,
                                 maxLines = 8,
                                 draftKey = reviewDraftKey,
@@ -1263,13 +1278,13 @@ internal fun GitHubPullRequestDetailScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        if (reviewSubmitting) return@Button
+                                        if (prMutationInFlight) return@Button
                                         val trimmed = reviewBodyText.trim()
                                         if (reviewEvent == PullRequestReviewEvent.REQUEST_CHANGES && trimmed.isEmpty()) {
                                             reviewFieldError = "É obrigatório justificar as alterações solicitadas."
                                             return@Button
                                         }
-                                        if (isOffline) {
+                                        if (effectiveOffline) {
                                             reviewError = "Não é possível enviar revisão no modo offline."
                                             return@Button
                                         }
@@ -1291,7 +1306,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                         event = reviewEvent,
                                                         body = trimmed.takeIf(String::isNotBlank),
                                                         commitId = value.headSha,
-                                                        isOffline = isOffline,
+                                                        isOffline = effectiveOffline,
                                                     )
                                                 }
                                             when (result) {
@@ -1331,7 +1346,7 @@ internal fun GitHubPullRequestDetailScreen(
                                             }
                                         }
                                     },
-                                    enabled = !reviewSubmitting,
+                                    enabled = !effectiveOffline && !prMutationInFlight,
                                     modifier = Modifier.testTag("pr_review_submit_button"),
                                 ) {
                                     if (reviewSubmitting) {

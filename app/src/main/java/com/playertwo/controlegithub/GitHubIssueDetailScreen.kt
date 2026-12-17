@@ -209,8 +209,8 @@ internal fun GitHubIssueDetailScreen(
             loadingDetail = false
         }
     }
-    LaunchedEffect(detail, pager, refreshVersion) {
-        if (detail is GitHubIssueDetailResult.Loaded && !commentsLoaded) commentsState.loadNext()
+    LaunchedEffect(pager, refreshVersion) {
+        commentsState.loadNext()
     }
     LaunchedEffect(detail, commentsError) {
         val expired =
@@ -687,17 +687,11 @@ internal fun GitHubIssueDetailScreen(
                     )
                 }
                 if (hasMoreComments && commentsError == null) {
-                    TextButton(
+                    PagedLoadMoreButton(
+                        label = "Carregar mais comentários",
+                        loading = loadingComments,
                         onClick = { scope.launch { commentsState.loadNext() } },
-                        enabled = !loadingComments,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (loadingComments) {
-                            CircularProgressIndicator(strokeWidth = 2.dp)
-                        } else {
-                            Text("Carregar mais comentários")
-                        }
-                    }
+                    )
                 }
 
                 if (effectiveOffline) {
