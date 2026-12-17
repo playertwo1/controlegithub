@@ -153,12 +153,14 @@ private sealed interface MarkdownImageUiState {
     ) : MarkdownImageUiState
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 @Composable
 internal fun GitHubMarkdownContent(
     markdown: String,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     repositoryImages: GitHubMarkdownRepositoryImages? = null,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     val state by produceState<MarkdownParseState>(MarkdownParseState.Loading, markdown) {
         value =
@@ -187,6 +189,8 @@ internal fun GitHubMarkdownContent(
             is GitHubMarkdownLinkTarget.External -> {
                 if (imageLabel != null) {
                     activeImagePreview = target to imageLabel
+                } else if (onOpenLink != null) {
+                    onOpenLink(target.url)
                 } else {
                     pendingExternalLink = target
                 }
