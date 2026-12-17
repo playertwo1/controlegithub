@@ -530,10 +530,6 @@ class SharedReliabilityUiTest {
                 compose.onAllNodesWithTag("notification-card-notif-pr-42").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("notification-card-notif-pr-42").performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("notification-open-origin").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("notification-open-origin").performClick()
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("PR description").fetchSemanticsNodes().isNotEmpty()

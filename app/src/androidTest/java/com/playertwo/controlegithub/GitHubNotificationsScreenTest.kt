@@ -154,23 +154,21 @@ class GitHubNotificationsScreenTest {
                 api.requests.isNotEmpty() &&
                     compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Não lidas").performClick()
+            compose.onNodeWithText("Todas").performClick()
             compose.onNodeWithText("Issue").performClick()
-            compose.onNodeWithText("Não lidas").assertIsSelected()
+            compose.onNodeWithText("Todas").assertIsSelected()
             compose.onNodeWithText("Issue").assertIsSelected()
             compose.onNodeWithText("Fixture notification").performClick()
-            compose.onNodeWithText("Abrir item de origem").performClick()
 
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18 ") } &&
+                    api.requests.any { it.startsWith("PATCH /notifications/threads/thread-1") } &&
                     compose.onAllNodesWithText("Fixture actual issue").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Voltar às issues").performClick()
-            compose.onNodeWithText("Abrir item de origem").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Voltar aos avisos").performClick()
 
             compose.onNodeWithText("Fixture notification").assertIsDisplayed()
-            compose.onNodeWithText("Não lidas").assertIsSelected()
+            compose.onNodeWithText("Todas").assertIsSelected()
             compose.onNodeWithText("Issue").assertIsSelected()
             assertTrue(api.requests.any { it.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") })
         }
@@ -185,7 +183,8 @@ class GitHubNotificationsScreenTest {
                     compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Não lidas").performClick()
-            compose.onNodeWithText("Fixture notification").performClick()
+            compose.onNodeWithTag("notification-card-more-thread-1").performClick()
+            compose.onNodeWithTag("notification-card-details-thread-1").performClick()
 
             compose.onNodeWithText("Não lida · Atribuída a você").assertIsDisplayed()
             compose.onNodeWithText("Marcar como lida").assertIsDisplayed()
@@ -210,7 +209,8 @@ class GitHubNotificationsScreenTest {
                 api.requests.isNotEmpty() &&
                     compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Fixture notification").performClick()
+            compose.onNodeWithTag("notification-card-more-thread-1").performClick()
+            compose.onNodeWithTag("notification-card-details-thread-1").performClick()
             compose.onNodeWithText("Não lida · Atribuída a você").assertIsDisplayed()
             compose.onNodeWithText("Marcar como lida").performClick()
 
@@ -232,7 +232,8 @@ class GitHubNotificationsScreenTest {
                 api.requests.isNotEmpty() &&
                     compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Fixture notification").performClick()
+            compose.onNodeWithTag("notification-card-more-thread-1").performClick()
+            compose.onNodeWithTag("notification-card-details-thread-1").performClick()
             compose.onNodeWithText("Marcar como lida").performClick()
 
             compose.waitUntil(10_000) {
@@ -252,7 +253,8 @@ class GitHubNotificationsScreenTest {
                 api.requests.isNotEmpty() &&
                     compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Fixture notification").performClick()
+            compose.onNodeWithTag("notification-card-more-thread-1").performClick()
+            compose.onNodeWithTag("notification-card-details-thread-1").performClick()
             compose.onNodeWithText("Marcar como lida").performClick()
 
             compose.waitUntil(10_000) {
@@ -277,7 +279,6 @@ class GitHubNotificationsScreenTest {
             compose.onNode(hasText("Outro") and isSelectable()).performScrollTo().performClick()
             compose.onNode(hasText("Outro") and isSelectable()).assertIsSelected()
             compose.onNodeWithText("Fixture release notice").performClick()
-            compose.onNodeWithText("Abrir item de origem").performClick()
 
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/other-owner/other-repo ") } &&
@@ -321,7 +322,6 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithText("other-owner/other-repo").assertIsDisplayed()
             compose.onNodeWithContentDescription("Voltar").performClick()
             compose.onNodeWithContentDescription("Voltar à notificação").performClick()
-            compose.onNodeWithContentDescription("Voltar aos avisos").performClick()
 
             compose.onNodeWithText("Fixture release notice").assertIsDisplayed()
             compose.onNode(hasText("Outro") and isSelectable()).assertIsSelected()
@@ -367,18 +367,21 @@ class GitHubNotificationsScreenTest {
                 compose.onAllNodesWithText("Aviso 01").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(hasText("Outro") and isSelectable()).performScrollTo().performClick()
-            compose.onNodeWithText("Carregar mais notificações").performScrollTo().performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Carregar mais notificações"))
+            compose.onNodeWithText("Carregar mais notificações").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Aviso 04").fetchSemanticsNodes().isNotEmpty()
+                runCatching {
+                    compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 04"))
+                    true
+                }.getOrDefault(false)
             }
+            compose.onNodeWithText("Aviso 04").assertIsDisplayed()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Aviso 18"))
             compose.onNodeWithText("Aviso 18").performClick()
-            compose.onNodeWithText("Abrir item de origem").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithContentDescription("Voltar à notificação").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Voltar à notificação").performClick()
-            compose.onNodeWithContentDescription("Voltar aos avisos").performClick()
 
             compose.onNodeWithText("Aviso 18").assertIsDisplayed()
             compose.onNodeWithText("Aviso 01").assertDoesNotExist()
@@ -474,6 +477,7 @@ class GitHubNotificationsScreenTest {
                 compose.onAllNodesWithText("Issue notice with repo").fetchSemanticsNodes().isNotEmpty()
             }
 
+            compose.onNodeWithTag("notification-card-more-thread-issue").performClick()
             compose.onNodeWithTag("notification-card-open-repo-thread-issue").performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/other-owner/other-repo ") } &&
@@ -485,6 +489,7 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithContentDescription("Voltar à notificação").performClick()
             compose.onNodeWithText("Issue notice with repo").assertIsDisplayed()
 
+            compose.onNodeWithTag("notification-card-more-thread-issue").performClick()
             compose.onNodeWithTag("notification-card-open-releases-thread-issue").performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.contains("/repos/other-owner/other-repo/releases?") } &&
@@ -568,13 +573,16 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithContentDescription("Voltar").performClick()
             compose.waitUntil(10_000) {
                 compose
-                    .onAllNodesWithTag("notification-card-open-releases-thread-rel-old")
+                    .onAllNodesWithTag("notification-card-more-thread-rel-old")
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
             compose
-                .onNodeWithTag("notification-card-open-releases-thread-rel-old")
+                .onNodeWithTag("notification-card-more-thread-rel-old")
                 .performScrollTo()
+                .performClick()
+            compose
+                .onNodeWithTag("notification-card-open-releases-thread-rel-old")
                 .performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().isNotEmpty()
@@ -757,18 +765,129 @@ class GitHubNotificationsScreenTest {
         }
     }
 
+    @Test
+    fun reasonFilterChipsFilterNotificationsByReason() {
+        val mixedJson =
+            """
+            [
+              {"id":"t-review","unread":true,"reason":"review_requested","updated_at":"2026-10-01T12:00:00Z",
+               "subject":{"title":"PR review needed","type":"PullRequest","url":"https://api.github.com/repos/fixture-owner/fixture-repo/pulls/5"},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}},
+              {"id":"t-mention","unread":true,"reason":"mention","updated_at":"2026-10-01T11:00:00Z",
+               "subject":{"title":"Mentioned in issue","type":"Issue","url":"https://api.github.com/repos/fixture-owner/fixture-repo/issues/6"},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}}
+            ]
+            """
+        NotificationsScreenApi(notificationsJson = mixedJson).use { api ->
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("PR review needed").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Mentioned in issue").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNode(hasText("Revisão solicitada") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithText("PR review needed").assertIsDisplayed()
+            compose.onNodeWithText("Mentioned in issue").assertDoesNotExist()
+
+            compose.onNode(hasText("Menções") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithText("Mentioned in issue").assertIsDisplayed()
+            compose.onNodeWithText("PR review needed").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun inlineDoneAndMuteActionsRemoveCardAndRollbackOnFailure() {
+        val twoItems =
+            """
+            [
+              {"id":"t-done","unread":true,"reason":"ci_activity","updated_at":"2026-10-01T12:00:00Z",
+               "subject":{"title":"CI finished","type":"CheckSuite","url":null},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}},
+              {"id":"t-mute","unread":true,"reason":"comment","updated_at":"2026-10-01T11:00:00Z",
+               "subject":{"title":"Noisy thread","type":"Issue","url":"https://api.github.com/repos/fixture-owner/fixture-repo/issues/9"},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}}
+            ]
+            """
+        NotificationsScreenApi(notificationsJson = twoItems, deleteStatus = 204, muteStatus = 500).use { api ->
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI finished").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("notification-card-done-t-done").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                api.requests.any { it.startsWith("DELETE /notifications/threads/t-done") } &&
+                    compose.onAllNodesWithText("CI finished").fetchSemanticsNodes().isEmpty()
+            }
+
+            compose.onNodeWithTag("notification-card-mute-t-mute").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                api.requests.any { it.startsWith("PUT /notifications/threads/t-mute/subscription") } &&
+                    compose.onAllNodesWithTag("notifications-triage-error").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Noisy thread").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun markAllNotificationsAsReadConfirmsSendsPutAndInvalidatesCache() {
+        val cache =
+            MemoryCacheStoreForNotificationsTest().apply {
+                put("fixture-user", GitHubNotificationPager.FIRST_PAGE_PATH, NOTIFICATION)
+                put("fixture-user", "/notifications", NOTIFICATION)
+            }
+        NotificationsScreenApi(notificationsJson = NOTIFICATION, putNotificationsStatus = 205).use { api ->
+            showNotifications(api, cacheStore = cache)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("notifications-mark-all-read").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notifications-mark-all-confirm").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("notifications-mark-all-confirm").performClick()
+
+            compose.waitUntil(10_000) {
+                api.requests.any { it.startsWith("PUT /notifications ") } &&
+                    compose.onAllNodesWithText("Lida · Atribuída a você").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(null, cache.get("fixture-user", GitHubNotificationPager.FIRST_PAGE_PATH))
+            assertEquals(null, cache.get("fixture-user", "/notifications"))
+        }
+    }
+
+    @Test
+    fun offlineModeDisablesTriageControlsAndExplainsWhy() {
+        val cache =
+            MemoryCacheStoreForNotificationsTest().apply {
+                put("fixture-user", GitHubNotificationPager.FIRST_PAGE_PATH, NOTIFICATION)
+            }
+        NotificationsScreenApi(notificationsJson = "[]", dropAllRequests = true).use { api ->
+            showNotifications(api, cacheStore = cache)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("notifications-offline-triage-hint").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-mark-all-read").assertIsNotEnabled()
+            compose.onNodeWithTag("notification-card-mark-read-thread-1").assertIsNotEnabled()
+            compose.onNodeWithTag("notification-card-done-thread-1").assertIsNotEnabled()
+            compose.onNodeWithTag("notification-card-mute-thread-1").assertIsNotEnabled()
+        }
+    }
+
     private fun openReleaseOrigin() {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Fixture release notice").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Fixture release notice").performClick()
-        compose.onNodeWithText("Abrir item de origem").performClick()
     }
 
     private fun showNotifications(
         api: NotificationsScreenApi,
         session: GitHubSession = notificationFixtureSession(),
         onSessionExpired: (GitHubSession) -> Unit = {},
+        cacheStore: GitHubCacheStore? = null,
     ) {
         val client = GitHubHttpClient(api.baseUri)
         compose.setContent {
@@ -780,6 +899,7 @@ class GitHubNotificationsScreenTest {
                     sessionRestoring = false,
                     onSessionExpired = onSessionExpired,
                     onAppearance = {},
+                    cacheStore = cacheStore,
                 )
             }
         }
@@ -871,6 +991,11 @@ private class MemoryCacheStoreForNotificationsTest : GitHubCacheStore {
         etag: String?,
     ): Boolean = true
 
+    override fun remove(
+        accountLogin: String,
+        resourceKey: String,
+    ): Boolean = entries.remove(accountLogin to resourceKey) != null
+
     override fun clear(accountLogin: String): Boolean = true
 
     override fun clearAll(): Boolean = true
@@ -881,6 +1006,9 @@ private class NotificationsScreenApi(
     private val notificationsJson: String,
     private val originResponses: Map<String, String> = emptyMap(),
     private val patchStatus: Int = 205,
+    private val putNotificationsStatus: Int = 205,
+    private val deleteStatus: Int = 204,
+    private val muteStatus: Int = 200,
     private val repositoryStatus: Int = 200,
     private val dropRepository: Boolean = false,
     private val dropAllRequests: Boolean = false,
@@ -912,10 +1040,23 @@ private class NotificationsScreenApi(
                                 .firstOrNull { it.startsWith("Authorization:", ignoreCase = true) }
                                 ?.substringAfter(':')
                                 ?.trim()
-                        if (request.startsWith("PATCH /notifications/threads/")) {
-                            val status = patchStatus
+                        if (request.startsWith("PATCH /notifications/threads/") ||
+                            request.startsWith("PUT /notifications ") ||
+                            request.startsWith("DELETE /notifications/threads/") ||
+                            request.startsWith("PUT /notifications/threads/")
+                        ) {
+                            val status =
+                                when {
+                                    request.startsWith("PATCH ") -> patchStatus
+                                    request.startsWith("DELETE ") -> deleteStatus
+                                    request.startsWith("PUT /notifications ") -> putNotificationsStatus
+                                    else -> muteStatus
+                                }
                             val statusText =
                                 when (status) {
+                                    200 -> "OK"
+                                    202 -> "Accepted"
+                                    204 -> "No Content"
                                     205 -> "Reset Content"
                                     304 -> "Not Modified"
                                     401 -> "Unauthorized"
@@ -924,8 +1065,12 @@ private class NotificationsScreenApi(
                                     429 -> "Too Many Requests"
                                     else -> "Server Error"
                                 }
+                            val body = if (status == 200) "{}" else ""
                             socket.getOutputStream().apply {
-                                write("HTTP/1.1 $status $statusText\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write(
+                                    "HTTP/1.1 $status $statusText\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                                        .toByteArray(StandardCharsets.US_ASCII),
+                                )
                                 flush()
                             }
                             return@use
