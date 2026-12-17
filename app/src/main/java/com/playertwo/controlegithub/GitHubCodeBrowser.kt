@@ -22,7 +22,15 @@ internal data class CodeEntry(
     val name: String,
     val path: String,
     val kind: CodeEntryKind,
+    val rawType: String? = null,
 )
+
+internal fun codeEntryTypeLabel(entry: CodeEntry): String =
+    when (entry.rawType?.lowercase(Locale.ROOT)) {
+        "symlink" -> "Symlink"
+        "submodule" -> "Submódulo"
+        else -> "Especial"
+    }
 
 internal data class CodeToken(
     val start: Int,
@@ -234,13 +242,14 @@ private fun parseDirectory(json: String): CodeListing.Directory {
                 val name = item.optString("name").trim()
                 if (name.isEmpty()) throw IOException("Diretório inválido")
                 val path = item.optString("path").trim().ifEmpty { name }
+                val rawType = item.optString("type").trim().ifEmpty { null }
                 val kind =
-                    when (item.optString("type")) {
+                    when (rawType) {
                         "dir" -> CodeEntryKind.DIR
                         "file" -> CodeEntryKind.FILE
                         else -> CodeEntryKind.OTHER
                     }
-                add(CodeEntry(name, path, kind))
+                add(CodeEntry(name, path, kind, rawType))
             }
         }.sortedWith(compareBy<CodeEntry> { it.kind.ordinal }.thenBy { it.name.lowercase(Locale.ROOT) })
     return CodeListing.Directory(entries)

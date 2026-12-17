@@ -789,13 +789,11 @@ internal fun GitHubNotificationsScreen(
         }
         if (hasNext) {
             item {
-                TextButton(
+                PagedLoadMoreButton(
+                    label = "Carregar mais notificações",
+                    loading = loading,
                     onClick = { scope.launch { notificationsState.loadNext() } },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (loading) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais notificações")
-                }
+                )
             }
         }
     }

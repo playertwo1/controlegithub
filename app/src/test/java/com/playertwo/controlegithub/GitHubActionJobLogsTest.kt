@@ -22,12 +22,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.ExtendedSSLSession
+import javax.net.ssl.HandshakeCompletedListener
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 
 class GitHubActionJobLogsTest {
@@ -524,17 +527,300 @@ class GitHubActionJobLogsTest {
     private companion object {
         val repository = GitHubRepository(1, "Mobile", "acme/Mobile", "acme", true, null, "Kotlin", 0)
     }
+}
 
-    private class RecordingSocket(
-        response: String,
-    ) : Socket() {
-        private val input = ByteArrayInputStream(response.toByteArray(Charsets.US_ASCII))
-        private val output = java.io.ByteArrayOutputStream()
+class GitHubActionJobLogsHardeningTest {
+    @Test fun postConnectCancellationClosesRawSocketAndClearsActiveSocket() {
+        val rawRef = AtomicReference<Socket?>(null)
+        val cancelled = AtomicBoolean(false)
+        val activeSocket = AtomicReference<Socket?>(null)
+        var createSocketCalled = false
+        val factory =
+            FakeSslSocketFactory { _, _, _, _ ->
+                createSocketCalled = true
+                error("TLS upgrade must not start after cancellation")
+            }
 
-        override fun getInputStream() = input
+        val opened =
+            openPinnedLogSocket(
+                uri = URI("https://logs.example.net/signed"),
+                addresses = listOf(InetAddress.getByName("8.8.8.8")),
+                cancelled = cancelled,
+                activeSocket = activeSocket,
+                connectRaw = { raw, _, _, _ ->
+                    rawRef.set(raw)
+                    cancelled.set(true)
+                },
+                sslSocketFactory = factory,
+                peerAddressMatches = { _, _, _ -> true },
+            )
 
-        override fun getOutputStream() = output
-
-        fun writtenBytes() = output.toByteArray()
+        assertNull(opened)
+        assertFalse(createSocketCalled)
+        assertTrue(rawRef.get()?.isClosed == true)
+        assertNull(activeSocket.get())
     }
+
+    @Test fun postHandshakeCancellationClosesTlsAndRawSocketsAndClearsActiveSocket() {
+        val rawRef = AtomicReference<Socket?>(null)
+        val tlsRef = AtomicReference<FakeSslSocket?>(null)
+        val cancelled = AtomicBoolean(false)
+        val activeSocket = AtomicReference<Socket?>(null)
+        val factory =
+            FakeSslSocketFactory { _, _, _, _ ->
+                FakeSslSocket(onStartHandshake = { cancelled.set(true) }).also { tlsRef.set(it) }
+            }
+
+        val opened =
+            openPinnedLogSocket(
+                uri = URI("https://logs.example.net/signed"),
+                addresses = listOf(InetAddress.getByName("8.8.8.8")),
+                cancelled = cancelled,
+                activeSocket = activeSocket,
+                connectRaw = { raw, _, _, _ -> rawRef.set(raw) },
+                sslSocketFactory = factory,
+                peerAddressMatches = { _, _, _ -> true },
+            )
+
+        assertNull(opened)
+        assertTrue(tlsRef.get()?.isClosed == true)
+        assertTrue(rawRef.get()?.isClosed == true)
+        assertNull(activeSocket.get())
+    }
+
+    @Test fun handshakeFailureClosesTlsAndRawSocketsAndClearsActiveSocket() {
+        val rawRef = AtomicReference<Socket?>(null)
+        val tlsRef = AtomicReference<FakeSslSocket?>(null)
+        val activeSocket = AtomicReference<Socket?>(null)
+        val factory =
+            FakeSslSocketFactory { _, _, _, _ ->
+                FakeSslSocket(onStartHandshake = { throw IOException("TLS handshake failed") }).also { tlsRef.set(it) }
+            }
+
+        try {
+            openPinnedLogSocket(
+                uri = URI("https://logs.example.net/signed"),
+                addresses = listOf(InetAddress.getByName("8.8.8.8")),
+                cancelled = AtomicBoolean(false),
+                activeSocket = activeSocket,
+                connectRaw = { raw, _, _, _ -> rawRef.set(raw) },
+                sslSocketFactory = factory,
+                peerAddressMatches = { _, _, _ -> true },
+            )
+            fail("Handshake failure must propagate IOException")
+        } catch (_: IOException) {
+            // Expected handshake failure.
+        }
+
+        assertTrue(tlsRef.get()?.isClosed == true)
+        assertTrue(rawRef.get()?.isClosed == true)
+        assertNull(activeSocket.get())
+    }
+
+    @Test fun tlsSocketCreationFailureClosesRawSocketAndClearsActiveSocket() {
+        val rawRef = AtomicReference<Socket?>(null)
+        val activeSocket = AtomicReference<Socket?>(null)
+        val factory = FakeSslSocketFactory { _, _, _, _ -> throw IOException("TLS wrap failed") }
+
+        try {
+            openPinnedLogSocket(
+                uri = URI("https://logs.example.net/signed"),
+                addresses = listOf(InetAddress.getByName("8.8.8.8")),
+                cancelled = AtomicBoolean(false),
+                activeSocket = activeSocket,
+                connectRaw = { raw, _, _, _ -> rawRef.set(raw) },
+                sslSocketFactory = factory,
+                peerAddressMatches = { _, _, _ -> true },
+            )
+            fail("TLS wrap failure must propagate IOException")
+        } catch (_: IOException) {
+            // Expected createSocket failure.
+        }
+
+        assertTrue(rawRef.get()?.isClosed == true)
+        assertNull(activeSocket.get())
+    }
+
+    @Test fun repeatedBenignHttpHeadersSucceedInResponsesAndChunkedTrailers() {
+        val response =
+            "HTTP/1.1 200 OK\r\n" +
+                "Content-Type: text/plain; charset=UTF-8\r\n" +
+                "Content-Length: 7\r\n" +
+                "Set-Cookie: a=1\r\n" +
+                "Set-Cookie: b=2\r\n" +
+                "Cache-Control: no-cache\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "X-Ms-Meta-Tag: first\r\n" +
+                "X-Ms-Meta-Tag: second\r\n\r\n" +
+                "job log"
+        val socket = RecordingSocket(response)
+
+        assertEquals(
+            GitHubActionJobLogsResult.Loaded("job log", truncated = false),
+            exchangeLogHttpResponse(socket, URI("https://logs.example.net/signed"), AtomicBoolean(false)),
+        )
+
+        val chunkedWithRepeatedTrailers =
+            "4\r\nbody\r\n0\r\nX-Checksum: one\r\nX-Checksum: two\r\n\r\n".toByteArray()
+        assertEquals(
+            "body",
+            readHttpBody(
+                BufferedInputStream(ByteArrayInputStream(chunkedWithRepeatedTrailers)),
+                mapOf("transfer-encoding" to "chunked"),
+                64,
+            ).toString(Charsets.UTF_8),
+        )
+    }
+
+    @Test fun duplicateFramingHeadersAreRejectedInResponsesAndChunkedTrailers() {
+        val duplicateHeaderPairs =
+            listOf(
+                "Content-Length: 4" to "content-length: 4",
+                "Transfer-Encoding: chunked" to "transfer-encoding: chunked",
+                "Content-Type: text/plain" to "content-type: text/plain",
+                "Content-Encoding: identity" to "content-encoding: identity",
+            )
+        for ((first, second) in duplicateHeaderPairs) {
+            val response =
+                "HTTP/1.1 200 OK\r\n$first\r\n$second\r\n\r\nbody"
+            assertThrowsIoException("Duplicate response header must fail: $first") {
+                exchangeLogHttpResponse(
+                    RecordingSocket(response),
+                    URI("https://logs.example.net/signed"),
+                    AtomicBoolean(false),
+                )
+            }
+
+            val chunkedWithDuplicateTrailers =
+                "4\r\nbody\r\n0\r\n$first\r\n$second\r\n\r\n".toByteArray()
+            assertThrowsIoException("Duplicate chunked trailer must fail: $first") {
+                readHttpBody(
+                    BufferedInputStream(ByteArrayInputStream(chunkedWithDuplicateTrailers)),
+                    mapOf("transfer-encoding" to "chunked"),
+                    64,
+                )
+            }
+        }
+    }
+
+    private fun assertThrowsIoException(
+        message: String,
+        block: () -> Unit,
+    ) {
+        try {
+            block()
+            fail(message)
+        } catch (_: IOException) {
+            // Expected IOException.
+        }
+    }
+}
+
+private class RecordingSocket(
+    response: String,
+) : Socket() {
+    private val input = ByteArrayInputStream(response.toByteArray(Charsets.US_ASCII))
+    private val output = java.io.ByteArrayOutputStream()
+
+    override fun getInputStream() = input
+
+    override fun getOutputStream() = output
+
+    fun writtenBytes() = output.toByteArray()
+}
+
+private class FakeSslSocketFactory(
+    private val onCreateSocket: (Socket, String, Int, Boolean) -> SSLSocket,
+) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = emptyArray()
+
+    override fun getSupportedCipherSuites(): Array<String> = emptyArray()
+
+    override fun createSocket(
+        s: Socket,
+        host: String,
+        port: Int,
+        autoClose: Boolean,
+    ): Socket = onCreateSocket(s, host, port, autoClose)
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+    ): Socket = throw UnsupportedOperationException()
+
+    override fun createSocket(
+        host: String,
+        port: Int,
+        localHost: InetAddress,
+        localPort: Int,
+    ): Socket = throw UnsupportedOperationException()
+
+    override fun createSocket(
+        host: InetAddress,
+        port: Int,
+    ): Socket = throw UnsupportedOperationException()
+
+    override fun createSocket(
+        address: InetAddress,
+        port: Int,
+        localAddress: InetAddress,
+        localPort: Int,
+    ): Socket = throw UnsupportedOperationException()
+}
+
+private class FakeSslSocket(
+    private val onStartHandshake: () -> Unit,
+) : SSLSocket() {
+    private var closed = false
+    private var params = SSLParameters()
+
+    override fun isClosed(): Boolean = closed
+
+    override fun close() {
+        closed = true
+    }
+
+    override fun getSSLParameters(): SSLParameters = params
+
+    override fun setSSLParameters(params: SSLParameters) {
+        this.params = params
+    }
+
+    override fun startHandshake() {
+        onStartHandshake()
+    }
+
+    override fun getSupportedCipherSuites(): Array<String> = emptyArray()
+
+    override fun getEnabledCipherSuites(): Array<String> = emptyArray()
+
+    override fun setEnabledCipherSuites(suites: Array<String>) = Unit
+
+    override fun getSupportedProtocols(): Array<String> = emptyArray()
+
+    override fun getEnabledProtocols(): Array<String> = emptyArray()
+
+    override fun setEnabledProtocols(protocols: Array<String>) = Unit
+
+    override fun getSession(): SSLSession = throw UnsupportedOperationException()
+
+    override fun addHandshakeCompletedListener(listener: HandshakeCompletedListener) = Unit
+
+    override fun removeHandshakeCompletedListener(listener: HandshakeCompletedListener) = Unit
+
+    override fun setUseClientMode(mode: Boolean) = Unit
+
+    override fun getUseClientMode(): Boolean = true
+
+    override fun setNeedClientAuth(need: Boolean) = Unit
+
+    override fun getNeedClientAuth(): Boolean = false
+
+    override fun setWantClientAuth(want: Boolean) = Unit
+
+    override fun getWantClientAuth(): Boolean = false
+
+    override fun setEnableSessionCreation(flag: Boolean) = Unit
+
+    override fun getEnableSessionCreation(): Boolean = true
 }

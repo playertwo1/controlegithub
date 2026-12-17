@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,7 +172,6 @@ internal fun UnifiedDiffBlock(
         remember(lines, inlineState.threadsByAnchor) {
             DiffRenderSegment.build(lines, inlineState.threadsByAnchor)
         }
-    val horizontalScrollState = rememberScrollState()
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -181,34 +181,41 @@ internal fun UnifiedDiffBlock(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             segments.forEachIndexed { segmentIndex, segment ->
-                val scrollTag =
-                    if (segmentIndex == 0) "pr_diff_horizontal_scroll" else "pr_diff_horizontal_scroll_$segmentIndex"
-                SelectionContainer {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(horizontalScrollState)
-                                .testTag(scrollTag),
-                    ) {
-                        Column(modifier = Modifier.width(IntrinsicSize.Max)) {
-                            segment.lines.forEach { line ->
-                                val anchor = line.toCommentAnchor()
-                                val lineClick = inlineState.onLineClick
-                                val rowClick: (() -> Unit)? =
-                                    if (anchor != null && lineClick != null) ({ lineClick(anchor) }) else null
-                                UnifiedDiffRow(
-                                    line = line,
-                                    diffColors = diffColors,
-                                    selected = anchor != null && anchor == inlineState.selectedAnchor,
-                                    onClick = rowClick,
-                                )
+                key(patch, segmentIndex, segment.lines.firstOrNull(), segment.lines.size) {
+                    val segmentScrollState = rememberScrollState()
+                    val scrollTag =
+                        if (segmentIndex == 0) {
+                            "pr_diff_horizontal_scroll"
+                        } else {
+                            "pr_diff_horizontal_scroll_$segmentIndex"
+                        }
+                    SelectionContainer {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(segmentScrollState)
+                                    .testTag(scrollTag),
+                        ) {
+                            Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+                                segment.lines.forEach { line ->
+                                    val anchor = line.toCommentAnchor()
+                                    val lineClick = inlineState.onLineClick
+                                    val rowClick: (() -> Unit)? =
+                                        if (anchor != null && lineClick != null) ({ lineClick(anchor) }) else null
+                                    UnifiedDiffRow(
+                                        line = line,
+                                        diffColors = diffColors,
+                                        selected = anchor != null && anchor == inlineState.selectedAnchor,
+                                        onClick = rowClick,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                segment.trailingThreads.forEach { thread ->
-                    InlineReviewThreadCard(thread, diffColors, inlineState.onReplyClick)
+                    segment.trailingThreads.forEach { thread ->
+                        InlineReviewThreadCard(thread, diffColors, inlineState.onReplyClick)
+                    }
                 }
             }
         }
