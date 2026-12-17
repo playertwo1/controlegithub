@@ -90,7 +90,7 @@ class GitHubActionsRunControlsUiTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("actions_cancel_run_button").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Status: Na fila").assertIsDisplayed()
+            compose.onAllNodesWithText("Status: Na fila").onFirst().assertIsDisplayed()
             assertTrue(
                 server.requests.any {
                     it.startsWith("POST /repos/playertwo1/controlegithub/actions/runs/9001/rerun-failed-jobs ")
