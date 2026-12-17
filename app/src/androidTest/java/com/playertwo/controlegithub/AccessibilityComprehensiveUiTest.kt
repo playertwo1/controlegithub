@@ -1179,23 +1179,52 @@ class AccessibilityComprehensiveUiTest {
                     .assertHasClickAction()
                     .assert(isButtonRole())
                     .fetchSemanticsNode()
-            val repoButtonNode =
+            val markReadButtonNode =
                 compose
-                    .onNodeWithTag("notification-card-open-repo-thread-1")
+                    .onNodeWithTag("notification-card-mark-read-thread-1")
                     .assertIsDisplayed()
                     .assertHasClickAction()
                     .assertHeightIsAtLeast(48.dp)
                     .fetchSemanticsNode()
             compose
+                .onNodeWithTag("notification-card-done-thread-1")
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+            compose
+                .onNodeWithTag("notification-card-mute-thread-1")
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+            val moreButtonNode =
+                compose
+                    .onNodeWithTag("notification-card-more-thread-1")
+                    .assertIsDisplayed()
+                    .assertHasClickAction()
+                    .assertHeightIsAtLeast(48.dp)
+                    .fetchSemanticsNode()
+
+            assertFalse(cardNode.children.any { it.id == markReadButtonNode.id })
+            assertFalse(cardNode.children.any { it.id == moreButtonNode.id })
+            assertFalse(
+                markReadButtonNode.parent?.config?.contains(SemanticsActions.OnClick) == true,
+            )
+            assertFalse(
+                moreButtonNode.parent?.config?.contains(SemanticsActions.OnClick) == true,
+            )
+
+            compose.onNodeWithTag("notification-card-more-thread-1").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notification-card-open-repo-thread-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose
+                .onNodeWithTag("notification-card-open-repo-thread-1")
+                .assertIsDisplayed()
+                .assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp)
+            compose
                 .onNodeWithTag("notification-card-open-releases-thread-1")
                 .assertIsDisplayed()
                 .assertHasClickAction()
                 .assertHeightIsAtLeast(48.dp)
-
-            assertFalse(cardNode.children.any { it.id == repoButtonNode.id })
-            assertFalse(
-                repoButtonNode.parent?.config?.contains(SemanticsActions.OnClick) == true,
-            )
         }
     }
 

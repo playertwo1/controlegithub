@@ -75,6 +75,30 @@ class GitHubCodeBrowserTest {
         }
     }
 
+    @Test fun directoryPreservesSpecialEntryTypesAndLabels() {
+        val json =
+            """[
+                {"name":"link-readme","path":"link-readme","type":"symlink"},
+                {"name":"vendor","path":"vendor","type":"submodule"},
+                {"name":"mystery","path":"mystery","type":"custom"}
+            ]"""
+        val directory = parseCodeListing(json) as CodeListing.Directory
+        assertEquals(listOf("link-readme", "mystery", "vendor"), directory.entries.map { it.name })
+        assertTrue(directory.entries.all { it.kind == CodeEntryKind.OTHER })
+        val byName = directory.entries.associateBy { it.name }
+        assertEquals("symlink", byName.getValue("link-readme").rawType)
+        assertEquals("Symlink", codeEntryTypeLabel(byName.getValue("link-readme")))
+        assertEquals("submodule", byName.getValue("vendor").rawType)
+        assertEquals("Submódulo", codeEntryTypeLabel(byName.getValue("vendor")))
+        assertEquals("Especial", codeEntryTypeLabel(byName.getValue("mystery")))
+    }
+
+    @Test fun loadRefNamesReturnsFailedOnServerError() {
+        codeServer(500, """{"message":"server error"}""").use { server ->
+            assertEquals(RefLoad.Failed, loadRefNames(server.client(), "token", "acme", "app", "branches"))
+        }
+    }
+
     private fun codeServer(
         status: Int,
         body: String,

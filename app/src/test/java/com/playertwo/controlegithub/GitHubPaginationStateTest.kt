@@ -259,4 +259,48 @@ class GitHubPaginationStateTest {
         assertEquals(listOf("check"), limited.items)
         assertTrue(limited.limited)
     }
+
+    @Test
+    fun loadInitialIfNeededLoadsOncePerPagerAndSkipsAfterLoadOrError() =
+        runBlocking {
+            var firstPagerCalls = 0
+            val firstPager =
+                FakePager {
+                    firstPagerCalls++
+                    PagedFetchResult.Loaded(items = listOf("page-$firstPagerCalls"), hasNext = true)
+                }
+            var errorPagerCalls = 0
+            val errorPager =
+                FakePager {
+                    errorPagerCalls++
+                    PagedFetchResult.Failed(
+                        items = emptyList(),
+                        message = "Erro de rede",
+                        error = GitHubHttpError.NETWORK,
+                    )
+                }
+            val state =
+                PagedListState(
+                    loadPage = FakePager::loadNext,
+                    cancelPager = FakePager::cancel,
+                    dispatchers = testDispatchers,
+                )
+            state.attachPager(firstPager)
+
+            state.loadInitialIfNeeded()
+            state.loadInitialIfNeeded()
+            assertEquals(1, firstPagerCalls)
+            assertEquals(listOf("page-1"), state.items)
+            assertTrue(state.hasNext)
+
+            state.loadNext()
+            assertEquals(2, firstPagerCalls)
+            assertEquals(listOf("page-2"), state.items)
+
+            state.reset(errorPager)
+            state.loadInitialIfNeeded()
+            state.loadInitialIfNeeded()
+            assertEquals(1, errorPagerCalls)
+            assertEquals("Erro de rede", state.errorMessage)
+        }
 }

@@ -58,24 +58,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-private enum class NotificationReadFilter(
-    val label: String,
-) {
-    ALL("Todas"),
-    UNREAD("Não lidas"),
-    READ("Lidas"),
-}
-
-private enum class NotificationTypeFilter(
-    val label: String,
-) {
-    ALL("Todos"),
-    ISSUE("Issue"),
-    PULL_REQUEST("Pull request"),
-    REPOSITORY("Repositório"),
-    OTHER("Outro"),
-}
-
 private enum class NotificationOriginMode {
     NONE,
     ORIGIN,
@@ -152,6 +134,7 @@ internal fun GitHubNotificationsScreen(
     val retryAt = notificationsState.retryAt
     var readFilter by rememberSaveable(login) { mutableStateOf(NotificationReadFilter.ALL) }
     var typeFilter by rememberSaveable(login) { mutableStateOf(NotificationTypeFilter.ALL) }
+    var reasonFilter by rememberSaveable(login) { mutableStateOf(NotificationReasonFilter.ALL) }
     var openedAlertId by rememberSaveable(login) { mutableStateOf<String?>(null) }
     var alertOpenError by rememberSaveable(login) { mutableStateOf<String?>(null) }
     var selectedNotification by rememberSaveable(stateSaver = GitHubNotificationSaver) {
@@ -172,8 +155,115 @@ internal fun GitHubNotificationsScreen(
     }
     var markingReadId by remember(token) { mutableStateOf<String?>(null) }
     var markReadError by remember(token) { mutableStateOf<String?>(null) }
+    var pendingTriageIds by remember(token) { mutableStateOf(emptySet<String>()) }
+    var markingAllRead by remember(token) { mutableStateOf(false) }
+    var showMarkAllDialog by remember(token) { mutableStateOf(false) }
+    var triageError by remember(token) { mutableStateOf<String?>(null) }
+    val isOffline = isOfflineCache || session?.isOffline == true
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    fun reportUnauthorizedIfNeeded(error: GitHubHttpError) {
+        if (error == GitHubHttpError.UNAUTHORIZED && session != null && !sessionExpiryReported) {
+            sessionExpiryReported = true
+            onSessionExpired(session)
+        }
+    }
+
+    fun markThreadAsReadOptimistic(notification: GitHubNotification) {
+        val activeToken = token ?: return
+        val isBusy = notification.id in pendingTriageIds || markingAllRead
+        if (isOffline || !notification.unread || isBusy) return
+        pendingTriageIds = pendingTriageIds + notification.id
+        triageError = null
+        notificationsState.updateItems { current ->
+            current.map { item -> if (item.id == notification.id) item.copy(unread = false) else item }
+        }
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    val callResult = markNotificationAsRead(client, activeToken, notification.id)
+                    if (callResult is MarkNotificationReadResult.Success) {
+                        invalidateNotificationCaches(cacheStore, login, notification.id)
+                    }
+                    callResult
+                }
+            withContext(Dispatchers.Main.immediate) {
+                pendingTriageIds = pendingTriageIds - notification.id
+                if (result is MarkNotificationReadResult.Failure) {
+                    notificationsState.updateItems { current ->
+                        current.map { item -> if (item.id == notification.id) item.copy(unread = true) else item }
+                    }
+                    triageError = result.error.userMessage
+                    reportUnauthorizedIfNeeded(result.error)
+                }
+            }
+        }
+    }
+
+    fun removeThreadOptimistic(
+        notification: GitHubNotification,
+        request: (GitHubHttpClient, String, String) -> MarkNotificationReadResult,
+    ) {
+        val activeToken = token ?: return
+        if (isOffline || notification.id in pendingTriageIds || markingAllRead) return
+        val originalIndex = notificationsState.items.indexOfFirst { it.id == notification.id }.coerceAtLeast(0)
+        pendingTriageIds = pendingTriageIds + notification.id
+        triageError = null
+        notificationsState.updateItems { current -> current.filterNot { it.id == notification.id } }
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    val callResult = request(client, activeToken, notification.id)
+                    if (callResult is MarkNotificationReadResult.Success) {
+                        invalidateNotificationCaches(cacheStore, login, notification.id)
+                    }
+                    callResult
+                }
+            withContext(Dispatchers.Main.immediate) {
+                pendingTriageIds = pendingTriageIds - notification.id
+                if (result is MarkNotificationReadResult.Failure) {
+                    notificationsState.updateItems { current ->
+                        restoreNotificationAt(current, notification, originalIndex)
+                    }
+                    triageError = result.error.userMessage
+                    reportUnauthorizedIfNeeded(result.error)
+                }
+            }
+        }
+    }
+
+    fun markAllReadOptimistic() {
+        val activeToken = token ?: return
+        if (isOffline || markingAllRead) return
+        val previousUnreadIds =
+            notificationsState.items.filter { it.unread }.mapTo(mutableSetOf()) { it.id }
+        markingAllRead = true
+        triageError = null
+        notificationsState.updateItems { current ->
+            current.map { item -> if (item.unread) item.copy(unread = false) else item }
+        }
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    val callResult = markAllNotificationsAsRead(client, activeToken)
+                    if (callResult is MarkNotificationReadResult.Success) {
+                        invalidateNotificationCaches(cacheStore, login)
+                    }
+                    callResult
+                }
+            withContext(Dispatchers.Main.immediate) {
+                markingAllRead = false
+                if (result is MarkNotificationReadResult.Failure) {
+                    notificationsState.updateItems { current ->
+                        current.map { item -> if (item.id in previousUnreadIds) item.copy(unread = true) else item }
+                    }
+                    triageError = result.error.userMessage
+                    reportUnauthorizedIfNeeded(result.error)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(pager, sessionRestoring) {
         if (pager != null && !sessionRestoring) notificationsState.loadNext()
@@ -407,7 +497,11 @@ internal fun GitHubNotificationsScreen(
                         scope.launch {
                             val result =
                                 withContext(Dispatchers.IO) {
-                                    markNotificationAsRead(client, activeToken, selected.id)
+                                    val callResult = markNotificationAsRead(client, activeToken, selected.id)
+                                    if (callResult is MarkNotificationReadResult.Success) {
+                                        invalidateNotificationCaches(cacheStore, login, selected.id)
+                                    }
+                                    callResult
                                 }
                             withContext(Dispatchers.Main.immediate) {
                                 markingReadId = null
@@ -472,6 +566,27 @@ internal fun GitHubNotificationsScreen(
         return
     }
 
+    val effectiveNotifications =
+        notifications.map { item ->
+            if (item.id in externalReadNotificationIds && item.unread) item.copy(unread = false) else item
+        }
+    val canMarkAllRead =
+        !isOffline &&
+            token != null &&
+            !markingAllRead &&
+            !(loading && notifications.isEmpty()) &&
+            (effectiveNotifications.any { it.unread } || hasNext)
+
+    if (showMarkAllDialog) {
+        MarkAllReadConfirmationDialog(
+            onConfirm = {
+                showMarkAllDialog = false
+                markAllReadOptimistic()
+            },
+            onDismiss = { showMarkAllDialog = false },
+        )
+    }
+
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
@@ -488,11 +603,28 @@ internal fun GitHubNotificationsScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onAppearance) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
+                IconButton(
+                    onClick = { showMarkAllDialog = true },
+                    enabled = canMarkAllRead,
+                    modifier =
+                        Modifier
+                            .minTouchTarget()
+                            .testTag("notifications-mark-all-read"),
+                ) {
+                    if (markingAllRead) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp).testTag("notifications-mark-all-progress"),
+                        )
+                    } else {
+                        Icon(AppIcons.DoneAll, contentDescription = "Marcar todas como lidas")
+                    }
                 }
                 IconButton(onClick = { refreshVersion++ }, enabled = !loading) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar avisos")
+                }
+                IconButton(onClick = onAppearance) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
                 }
             }
             Text("Avisos", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
@@ -506,6 +638,15 @@ internal fun GitHubNotificationsScreen(
                 )
             }
         }
+        triageError?.let { message ->
+            item {
+                AccessibleStatusBanner(
+                    text = message,
+                    isError = true,
+                    modifier = Modifier.testTag("notifications-triage-error"),
+                )
+            }
+        }
         item {
             FilterRow(readFilter.label, NotificationReadFilter.entries.map { it.label }) { label ->
                 readFilter = NotificationReadFilter.entries.first { it.label == label }
@@ -513,10 +654,24 @@ internal fun GitHubNotificationsScreen(
             FilterRow(typeFilter.label, NotificationTypeFilter.entries.map { it.label }) { label ->
                 typeFilter = NotificationTypeFilter.entries.first { it.label == label }
             }
+            FilterRow(reasonFilter.label, NotificationReasonFilter.entries.map { it.label }) { label ->
+                reasonFilter = NotificationReasonFilter.entries.first { it.label == label }
+            }
         }
-        item {
-            if (isOfflineCache) {
-                OfflineCacheBadge(cachedAtMillis)
+        if (isOfflineCache || isOffline) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isOfflineCache) {
+                        OfflineCacheBadge(cachedAtMillis)
+                    }
+                    if (isOffline) {
+                        AccessibleStatusBanner(
+                            text = "Ações de triagem online ficam indisponíveis no modo offline.",
+                            isError = false,
+                            modifier = Modifier.testTag("notifications-offline-triage-hint"),
+                        )
+                    }
+                }
             }
         }
         if (sessionRestoring) item { Text("Restaurando sessão…") }
@@ -532,28 +687,13 @@ internal fun GitHubNotificationsScreen(
                 )
             }
         }
-        val effectiveNotifications =
-            notifications.map { item ->
-                if (item.id in externalReadNotificationIds && item.unread) item.copy(unread = false) else item
-            }
         val filtered =
-            effectiveNotifications.filter { notification ->
-                val matchesRead =
-                    when (readFilter) {
-                        NotificationReadFilter.ALL -> true
-                        NotificationReadFilter.UNREAD -> notification.unread
-                        NotificationReadFilter.READ -> !notification.unread
-                    }
-                val matchesType =
-                    when (typeFilter) {
-                        NotificationTypeFilter.ALL -> true
-                        NotificationTypeFilter.ISSUE -> notification.subjectType == "Issue"
-                        NotificationTypeFilter.PULL_REQUEST -> notification.subjectType == "PullRequest"
-                        NotificationTypeFilter.REPOSITORY -> notification.subjectType == "Repository" || notification.subjectType == null
-                        NotificationTypeFilter.OTHER -> notification.subjectType !in setOf(null, "Issue", "PullRequest", "Repository")
-                    }
-                matchesRead && matchesType
-            }
+            filterNotifications(
+                notifications = effectiveNotifications,
+                readFilter = readFilter,
+                typeFilter = typeFilter,
+                reasonFilter = reasonFilter,
+            )
         if (loaded && filtered.isEmpty() && errorMessage == null) {
             item {
                 Text(
@@ -567,59 +707,93 @@ internal fun GitHubNotificationsScreen(
             }
         }
         items(filtered, key = GitHubNotification::id) { notification ->
+            val cardActions =
+                NotificationCardActions(
+                    onClick = {
+                        if (notification.unread) {
+                            markThreadAsReadOptimistic(notification)
+                        }
+                        if (appNavigator != null && session != null) {
+                            val targetRoute =
+                                resolveNotificationOriginRoute(notification, isOffline)
+                                    ?: AppRoute.NotificationDetail(
+                                        notification = notification,
+                                        isOffline = isOffline,
+                                    )
+                            appNavigator.push(targetRoute)
+                        } else {
+                            val destination = notificationDestination(notification)
+                            selectedNotification = notification
+                            if (destination != GitHubNotificationDestination.Unavailable) {
+                                originMode = NotificationOriginMode.ORIGIN
+                                openedDirectlyFromCard = true
+                            } else {
+                                originMode = NotificationOriginMode.NONE
+                                openedDirectlyFromCard = false
+                            }
+                        }
+                    },
+                    onMarkAsRead = { markThreadAsReadOptimistic(notification) },
+                    onMarkAsDone = { removeThreadOptimistic(notification, ::markNotificationAsDone) },
+                    onMute = { removeThreadOptimistic(notification, ::muteNotificationThread) },
+                    overflow =
+                        NotificationCardOverflowActions(
+                            onOpenDetails = {
+                                if (appNavigator != null && session != null) {
+                                    appNavigator.push(
+                                        AppRoute.NotificationDetail(
+                                            notification = notification,
+                                            isOffline = isOffline,
+                                        ),
+                                    )
+                                } else {
+                                    openedDirectlyFromCard = false
+                                    originMode = NotificationOriginMode.NONE
+                                    selectedNotification = notification
+                                }
+                            },
+                            onOpenRepository = {
+                                val repo = notificationRepository(notification)
+                                if (appNavigator != null && session != null && repo != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryDetail(
+                                            repository = repo,
+                                            isOffline = isOffline,
+                                            backContentDescription = "Voltar aos avisos",
+                                        ),
+                                    )
+                                } else {
+                                    selectedNotification = notification
+                                    openedDirectlyFromCard = true
+                                    originMode = NotificationOriginMode.REPOSITORY
+                                }
+                            },
+                            onOpenReleases = {
+                                val repo = notificationRepository(notification)
+                                if (appNavigator != null && session != null && repo != null) {
+                                    appNavigator.push(AppRoute.RepositoryReleases(repository = repo))
+                                } else {
+                                    selectedNotification = notification
+                                    openedDirectlyFromCard = true
+                                    originMode = NotificationOriginMode.RELEASES
+                                }
+                            },
+                        ),
+                )
             NotificationCard(
                 notification = notification,
-                onClick = {
-                    if (appNavigator != null && session != null) {
-                        appNavigator.push(
-                            AppRoute.NotificationDetail(
-                                notification = notification,
-                                isOffline = isOfflineCache || session.isOffline,
-                            ),
-                        )
-                    } else {
-                        openedDirectlyFromCard = false
-                        originMode = NotificationOriginMode.NONE
-                        selectedNotification = notification
-                    }
-                },
-                onOpenRepository = {
-                    val repo = notificationRepository(notification)
-                    if (appNavigator != null && session != null && repo != null) {
-                        appNavigator.push(
-                            AppRoute.RepositoryDetail(
-                                repository = repo,
-                                isOffline = isOfflineCache || session.isOffline,
-                                backContentDescription = "Voltar aos avisos",
-                            ),
-                        )
-                    } else {
-                        selectedNotification = notification
-                        openedDirectlyFromCard = true
-                        originMode = NotificationOriginMode.REPOSITORY
-                    }
-                },
-                onOpenReleases = {
-                    val repo = notificationRepository(notification)
-                    if (appNavigator != null && session != null && repo != null) {
-                        appNavigator.push(AppRoute.RepositoryReleases(repository = repo))
-                    } else {
-                        selectedNotification = notification
-                        openedDirectlyFromCard = true
-                        originMode = NotificationOriginMode.RELEASES
-                    }
-                },
+                actions = cardActions,
+                isOffline = isOffline,
+                isBusy = notification.id in pendingTriageIds || markingAllRead,
             )
         }
         if (hasNext) {
             item {
-                TextButton(
+                PagedLoadMoreButton(
+                    label = "Carregar mais notificações",
+                    loading = loading,
                     onClick = { scope.launch { notificationsState.loadNext() } },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (loading) CircularProgressIndicator(strokeWidth = 2.dp) else Text("Carregar mais notificações")
-                }
+                )
             }
         }
     }
@@ -631,9 +805,17 @@ private fun FilterRow(
     options: List<String>,
     onSelect: (String) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         options.forEach { option ->
-            FilterChip(selected = selected == option, onClick = { onSelect(option) }, label = { Text(option) })
+            FilterChip(
+                selected = selected == option,
+                onClick = { onSelect(option) },
+                label = { Text(option) },
+                modifier = Modifier.minTouchTargetHeight(),
+            )
         }
     }
 }
@@ -641,11 +823,10 @@ private fun FilterRow(
 @Composable
 private fun NotificationCard(
     notification: GitHubNotification,
-    onClick: () -> Unit,
-    onOpenRepository: () -> Unit,
-    onOpenReleases: () -> Unit,
+    actions: NotificationCardActions,
+    isOffline: Boolean,
+    isBusy: Boolean,
 ) {
-    val hasValidRepository = notificationRepository(notification) != null
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -657,13 +838,9 @@ private fun NotificationCard(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Button, onClick = onClick)
-                        .padding(
-                            start = 18.dp,
-                            end = 18.dp,
-                            top = 18.dp,
-                            bottom = if (hasValidRepository) 8.dp else 18.dp,
-                        ).testTag("notification-card-${notification.id}"),
+                        .clickable(role = Role.Button, onClick = actions.onClick)
+                        .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 12.dp)
+                        .testTag("notification-card-${notification.id}"),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Text(notification.title ?: "Título indisponível", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -685,37 +862,12 @@ private fun NotificationCard(
                     )
                 }
             }
-            if (hasValidRepository) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = onOpenRepository,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier =
-                            Modifier
-                                .minTouchTargetHeight()
-                                .testTag("notification-card-open-repo-${notification.id}"),
-                    ) {
-                        Text("Abrir repositório", fontSize = 13.sp)
-                    }
-                    TextButton(
-                        onClick = onOpenReleases,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier =
-                            Modifier
-                                .minTouchTargetHeight()
-                                .testTag("notification-card-open-releases-${notification.id}"),
-                    ) {
-                        Text("Releases e APKs", fontSize = 13.sp)
-                    }
-                }
-            }
+            NotificationCardTriageRow(
+                notification = notification,
+                actions = actions,
+                isOffline = isOffline,
+                isBusy = isBusy,
+            )
         }
     }
 }

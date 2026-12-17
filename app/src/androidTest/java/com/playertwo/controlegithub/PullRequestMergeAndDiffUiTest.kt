@@ -1,11 +1,21 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +23,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,10 +42,11 @@ class PullRequestMergeAndDiffUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun fixtureSession() =
+    private fun fixtureSession(isOffline: Boolean = false) =
         GitHubSession(
             GitHubUser("maintainer", "https://github.com/maintainer"),
             SessionCredentials("fixture-token"),
+            isOffline = isOffline,
         )
 
     private fun fixturePullRequest(state: GitHubPullRequestState = GitHubPullRequestState.OPEN) =
@@ -202,6 +217,272 @@ class PullRequestMergeAndDiffUiTest {
         }
     }
 
+    @Test
+    fun blockedMergeableStateDisablesMergeButtonAndShowsBlockerStatus() {
+        PrActionsMockServer(mergeable = true, mergeableState = "blocked").use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_merge_readiness_card").assertIsDisplayed()
+            compose.onNodeWithTag("pr_merge_button").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_close_button").assertIsEnabled()
+            compose.onNodeWithTag("pr_merge_blocker_status").assertIsDisplayed()
+            compose
+                .onNodeWithText("Merge bloqueado por regras da branch ou revisões pendentes.")
+                .assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun mergeDoesNotIssueSecondRequestToPaginatedSubLists() {
+        PrActionsMockServer(paginateSubLists = true).use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty() &&
+                    subListEndpoints.all { path -> server.responsesSent.any { it.contains(path) } }
+            }
+            compose.onNodeWithTag("pr_merge_button").assertIsEnabled().performClick()
+            compose.onNodeWithTag("pr_merge_confirm_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Mesclado", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            subListEndpoints.forEach { path ->
+                assertEquals(
+                    "Expected exactly 1 request to $path",
+                    1,
+                    server.requests.count { it.firstLine.contains(path) },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun closeAndReopenDoNotIssueSecondRequestToPaginatedSubLists() {
+        PrActionsMockServer(initialState = "open", paginateSubLists = true).use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_close_button").fetchSemanticsNodes().isNotEmpty() &&
+                    subListEndpoints.all { path -> server.responsesSent.any { it.contains(path) } }
+            }
+            compose.onNodeWithTag("pr_close_button").performClick()
+            compose.onNodeWithTag("pr_state_confirm_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_reopen_button").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("pr_reopen_button").performClick()
+            compose.onNodeWithTag("pr_state_confirm_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            subListEndpoints.forEach { path ->
+                assertEquals(
+                    "Expected exactly 1 request to $path",
+                    1,
+                    server.requests.count { it.firstLine.contains(path) },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun mergeAndStateDialogsSurviveConfigurationChanges() {
+        PrActionsMockServer().use { server ->
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_merge_button").performClick()
+            compose.onNodeWithTag("pr_merge_commit_title").performTextInput("feat: manter diálogo")
+            closeSoftKeyboard()
+            compose.waitForIdle()
+
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Mesclar pull request?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_merge_commit_title").assertTextContains("feat: manter diálogo")
+            compose.onNodeWithTag("pr_merge_dismiss_button").performClick()
+
+            compose.onNodeWithTag("pr_close_button").performClick()
+            compose.onNodeWithText("Fechar pull request?").assertIsDisplayed()
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fechar pull request?").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun commentAndReviewControlsDisabledWhilePrMutationIsInFlight() {
+        PrActionsMockServer(mergeDelayMillis = 2_500).use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_merge_button").performClick()
+            compose.onNodeWithTag("pr_merge_confirm_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_progress").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
+            compose.onNodeWithTag("pr_comment_input").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
+            compose.onNodeWithTag("pr_comment_submit_button").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_event_approve"))
+            compose.onNodeWithTag("pr_review_event_approve").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
+            compose.onNodeWithTag("pr_review_input").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
+            compose.onNodeWithTag("pr_review_submit_button").assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun effectiveOfflineFromSessionBlocksCommentAndReviewForms() {
+        PrActionsMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(isOffline = true),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_merge_button").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_close_button").assertIsNotEnabled()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_offline_banner"))
+            compose.onNodeWithTag("pr_comment_offline_banner").assertIsDisplayed()
+            compose.onAllNodesWithTag("pr_comment_submit_button").assertCountEquals(0)
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_offline_banner"))
+            compose.onNodeWithTag("pr_review_offline_banner").assertIsDisplayed()
+            compose.onAllNodesWithTag("pr_review_submit_button").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun pagedLoadMoreButtonFillsWidthAndShowsCompactSpinnerWhenLoading() {
+        compose.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                Box(Modifier.width(320.dp)) {
+                    PagedLoadMoreButton(
+                        label = "Carregar mais itens",
+                        loading = true,
+                        onClick = {},
+                        modifier = Modifier.testTag("paged_load_more_test"),
+                    )
+                }
+            }
+        }
+
+        compose
+            .onNodeWithTag("paged_load_more_test")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertWidthIsEqualTo(320.dp)
+        compose
+            .onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(18.dp)
+            .assertHeightIsEqualTo(18.dp)
+    }
+
+    private val subListEndpoints =
+        listOf(
+            "/files",
+            "/check-runs",
+            "/status",
+            "/issues/42/comments",
+            "/pulls/42/comments",
+            "/reviews",
+        )
+
     private data class RecordedRequest(
         val firstLine: String,
         val body: String,
@@ -211,6 +492,9 @@ class PullRequestMergeAndDiffUiTest {
         private val initialState: String = "open",
         private val draft: Boolean = false,
         private val mergeable: Boolean = true,
+        private val mergeableState: String = "clean",
+        private val paginateSubLists: Boolean = false,
+        private val mergeDelayMillis: Long = 0,
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -264,6 +548,7 @@ class PullRequestMergeAndDiffUiTest {
             val (status, responseBody) =
                 when {
                     firstLine.startsWith("PUT ") && firstLine.contains("/merge") -> {
+                        if (mergeDelayMillis > 0) Thread.sleep(mergeDelayMillis)
                         200 to """{"sha":"$sha","merged":true,"message":"Pull Request successfully merged"}"""
                     }
 
@@ -301,10 +586,23 @@ class PullRequestMergeAndDiffUiTest {
                     }
                 }
 
+            val linkHeader =
+                if (
+                    paginateSubLists &&
+                    firstLine.startsWith("GET ") &&
+                    listOf("/files", "/check-runs", "/status", "/comments", "/reviews").any(firstLine::contains) &&
+                    !firstLine.contains("page=2")
+                ) {
+                    val path = firstLine.substringAfter("GET ").substringBefore(" ").substringBefore("?")
+                    "Link: <http://127.0.0.1:${socket.localPort}$path?page=2>; rel=\"next\"\r\n"
+                } else {
+                    ""
+                }
             val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
             val response =
                 "HTTP/1.1 $status OK\r\n" +
                     "Content-Type: application/json\r\n" +
+                    linkHeader +
                     "Content-Length: ${bytes.size}\r\n" +
                     "Connection: close\r\n\r\n"
             clientSocket.getOutputStream().use { out ->
@@ -323,7 +621,7 @@ class PullRequestMergeAndDiffUiTest {
                 "merged_at": null,
                 "draft": $draft,
                 "mergeable": $mergeable,
-                "mergeable_state": "clean",
+                "mergeable_state": "$mergeableState",
                 "user": { "login": "contributor" },
                 "body": "Descrição do PR",
                 "labels": [{ "name": "enhancement" }],

@@ -499,6 +499,17 @@ private const val LOG_USER_AGENT = "ControleGitHub/0.1.0 (Android)"
 private const val INVALID_REDIRECT_MESSAGE = "O GitHub retornou um link de logs inválido."
 private const val ACCESS_DENIED_MESSAGE = "O GitHub negou o acesso aos logs deste job."
 private const val TEMPORARY_LINK_MESSAGE = "O link temporário expirou ou os logs não estão disponíveis. Atualize para tentar novamente."
+private val SINGLE_VALUE_HTTP_HEADERS =
+    setOf("content-length", "transfer-encoding", "content-type", "content-encoding")
+
+private fun closeAndClearSocket(
+    socket: Socket?,
+    activeSocket: AtomicReference<Socket?>,
+) {
+    if (socket == null) return
+    runCatching { socket.close() }
+    activeSocket.compareAndSet(socket, null)
+}
 
 internal fun downloadLogFromPinnedAddresses(
     uri: URI,
@@ -530,11 +541,7 @@ internal fun downloadLogFromPinnedAddresses(
     } catch (_: IllegalArgumentException) {
         GitHubActionJobLogsResult.Failed(INVALID_CONTENT_MESSAGE)
     } finally {
-        try {
-            socket?.close()
-        } catch (_: IOException) {
-        }
-        activeSocket.compareAndSet(socket, null)
+        closeAndClearSocket(socket, activeSocket)
     }
 }
 
@@ -590,38 +597,98 @@ internal fun openPinnedLogSocket(
         raw.isConnected && remote?.port == port && remote.address?.address?.contentEquals(address.address) == true
     },
 ): SSLSocket? {
+    val host = requireValidPinnedLogHost(uri, addresses)
+    var connected: SSLSocket? = null
+    var lastError: IOException? = null
+    val iterator = addresses.iterator()
+    while (iterator.hasNext() && connected == null && !cancelled.get()) {
+        val address = iterator.next()
+        try {
+            connected =
+                openSinglePinnedLogSocket(
+                    host = host,
+                    cancelled = cancelled,
+                    activeSocket = activeSocket,
+                    connectAndVerify = { raw ->
+                        connectAndVerifyRawSocket(raw, address, connectRaw, peerAddressMatches)
+                    },
+                    createTls = { raw ->
+                        sslSocketFactory.createSocket(raw, host, 443, true) as SSLSocket
+                    },
+                )
+        } catch (error: IOException) {
+            lastError = error
+        }
+    }
+    if (connected == null && !cancelled.get()) {
+        throw lastError ?: IOException("Unable to connect to validated log address")
+    }
+    return connected
+}
+
+private fun requireValidPinnedLogHost(
+    uri: URI,
+    addresses: List<InetAddress>,
+): String {
     require(uri.isAbsolute && uri.scheme.equals("https", true) && uri.port in setOf(-1, 443))
     require(uri.userInfo == null && uri.fragment == null)
     val host = uri.host ?: throw IOException()
     require(addresses.isNotEmpty() && addresses.all { it.isGloballyRoutable() })
-    var lastError: IOException? = null
-    for (address in addresses) {
-        if (cancelled.get()) return null
-        val raw = Socket()
-        if (!registerLogSocketIfActive(raw, cancelled, activeSocket)) return null
-        try {
-            connectRaw(raw, address, 443, CONNECT_TIMEOUT_MILLIS)
-            if (!peerAddressMatches(raw, address, 443)) {
-                throw IOException("Connection did not use the selected log address")
+    return host
+}
+
+private fun connectAndVerifyRawSocket(
+    raw: Socket,
+    address: InetAddress,
+    connectRaw: (Socket, InetAddress, Int, Int) -> Unit,
+    peerAddressMatches: (Socket, InetAddress, Int) -> Boolean,
+) {
+    connectRaw(raw, address, 443, CONNECT_TIMEOUT_MILLIS)
+    if (!peerAddressMatches(raw, address, 443)) {
+        throw IOException("Connection did not use the selected log address")
+    }
+}
+
+private fun openSinglePinnedLogSocket(
+    host: String,
+    cancelled: AtomicBoolean,
+    activeSocket: AtomicReference<Socket?>,
+    connectAndVerify: (Socket) -> Unit,
+    createTls: (Socket) -> SSLSocket,
+): SSLSocket? {
+    val raw = Socket()
+    var tls: SSLSocket? = null
+    var handedOff = false
+    var result: SSLSocket? = null
+    try {
+        if (registerLogSocketIfActive(raw, cancelled, activeSocket)) {
+            connectAndVerify(raw)
+            val upgraded = if (cancelled.get()) null else createTls(raw).also { tls = it }
+            if (upgraded != null && completeTlsHandshake(upgraded, host, cancelled, activeSocket)) {
+                handedOff = true
+                result = upgraded
             }
-            if (cancelled.get()) return null
-            val tls = sslSocketFactory.createSocket(raw, host, 443, true) as SSLSocket
-            if (!registerLogSocketIfActive(tls, cancelled, activeSocket)) return null
-            tls.soTimeout = READ_TIMEOUT_MILLIS
-            tls.sslParameters = logTlsParameters(host, tls.sslParameters)
-            tls.startHandshake()
-            if (cancelled.get()) return null
-            return tls
-        } catch (error: IOException) {
-            lastError = error
-            try {
-                raw.close()
-            } catch (_: IOException) {
-            }
-            activeSocket.compareAndSet(raw, null)
+        }
+    } finally {
+        if (!handedOff) {
+            closeAndClearSocket(tls, activeSocket)
+            closeAndClearSocket(raw, activeSocket)
         }
     }
-    throw lastError ?: IOException("Unable to connect to validated log address")
+    return result
+}
+
+private fun completeTlsHandshake(
+    tls: SSLSocket,
+    host: String,
+    cancelled: AtomicBoolean,
+    activeSocket: AtomicReference<Socket?>,
+): Boolean {
+    if (!registerLogSocketIfActive(tls, cancelled, activeSocket)) return false
+    tls.soTimeout = READ_TIMEOUT_MILLIS
+    tls.sslParameters = logTlsParameters(host, tls.sslParameters)
+    tls.startHandshake()
+    return !cancelled.get()
 }
 
 internal fun logTlsParameters(
@@ -651,11 +718,23 @@ private fun readHttpHeaders(input: BufferedInputStream): Map<String, String> {
         total += line.length + 2
         if (total > MAX_HTTP_HEADER_BYTES) throw IOException("HTTP headers too large")
         if (line.isEmpty()) return headers
-        val colon = line.indexOf(':')
-        if (colon <= 0) throw IOException("Invalid HTTP header")
-        val name = line.substring(0, colon).trim().lowercase()
-        val value = line.substring(colon + 1).trim()
-        if (name in headers) throw IOException("Duplicate HTTP header")
+        appendHttpHeader(headers, line)
+    }
+}
+
+private fun appendHttpHeader(
+    headers: MutableMap<String, String>,
+    line: String,
+) {
+    val colon = line.indexOf(':')
+    if (colon <= 0) throw IOException("Invalid HTTP header")
+    val name = line.substring(0, colon).trim().lowercase()
+    val value = line.substring(colon + 1).trim()
+    val existing = headers[name]
+    if (existing != null) {
+        if (name in SINGLE_VALUE_HTTP_HEADERS) throw IOException("Duplicate HTTP header")
+        headers[name] = "$existing, $value"
+    } else {
         headers[name] = value
     }
 }
@@ -738,47 +817,78 @@ private fun copyExactly(
 }
 
 private fun InetAddress.isGloballyRoutable(): Boolean {
-    if (isAnyLocalAddress || isLoopbackAddress || isLinkLocalAddress || isSiteLocalAddress || isMulticastAddress) return false
+    if (isLocalOrMulticast()) return false
     val bytes = address
     return when (this) {
-        is Inet4Address -> {
-            val first = bytes[0].toInt() and 0xff
-            val second = bytes[1].toInt() and 0xff
-            val third = bytes[2].toInt() and 0xff
-            when {
-                first == 0 || first == 10 || first == 127 || first >= 224 -> false
-                first == 100 && second in 64..127 -> false
-                first == 169 && second == 254 -> false
-                first == 172 && second in 16..31 -> false
-                first == 192 && (second == 0 || second == 168) -> false
-                first == 192 && second == 88 && third == 99 -> false
-                first == 198 && (second == 18 || second == 19) -> false
-                first == 198 && second == 51 && third == 100 -> false
-                first == 203 && second == 0 && third == 113 -> false
-                else -> true
-            }
-        }
-
-        is Inet6Address -> {
-            val first = bytes[0].toInt() and 0xff
-            val second = bytes[1].toInt() and 0xff
-            val third = bytes[2].toInt() and 0xff
-            val inGlobalUnicastSpace = first and 0xe0 == 0x20
-            val specialPurpose = first == 0x20 && second == 0x01 && third < 0x02
-            val secondSegment = (third shl 8) or (bytes[3].toInt() and 0xff)
-            val orchid = first == 0x20 && second == 0x01 && secondSegment in 0x10..0x2f
-            val sixToFour = first == 0x20 && second == 0x02
-            val documentation =
-                first == 0x20 && second == 0x01 && third == 0x0d &&
-                    (bytes[3].toInt() and 0xff) == 0xb8
-            val documentationPrefix = first == 0x3f && second and 0xf0 == 0xf0
-            val uniqueLocal = first and 0xfe == 0xfc
-            inGlobalUnicastSpace && !specialPurpose && !orchid && !sixToFour && !documentation &&
-                !documentationPrefix && !uniqueLocal
-        }
-
-        else -> {
-            false
-        }
+        is Inet4Address -> isGloballyRoutableIpv4(bytes)
+        is Inet6Address -> isGloballyRoutableIpv6(bytes)
+        else -> false
     }
+}
+
+private fun InetAddress.isLocalOrMulticast(): Boolean =
+    listOf(
+        isAnyLocalAddress,
+        isLoopbackAddress,
+        isLinkLocalAddress,
+        isSiteLocalAddress,
+        isMulticastAddress,
+    ).any { it }
+
+private fun isGloballyRoutableIpv4(bytes: ByteArray): Boolean {
+    val first = bytes[0].toInt() and 0xff
+    val second = bytes[1].toInt() and 0xff
+    val third = bytes[2].toInt() and 0xff
+    return !isPrivateOrSpecialIpv4(first, second) && !isDocumentationOrRelayIpv4(first, second, third)
+}
+
+private fun isPrivateOrSpecialIpv4(
+    first: Int,
+    second: Int,
+): Boolean =
+    when (first) {
+        0, 10, 127 -> true
+        100 -> second in 64..127
+        169 -> second == 254
+        172 -> second in 16..31
+        192 -> second == 0 || second == 168
+        198 -> second == 18 || second == 19
+        else -> first >= 224
+    }
+
+private fun isDocumentationOrRelayIpv4(
+    first: Int,
+    second: Int,
+    third: Int,
+): Boolean =
+    when (first) {
+        192 -> second == 88 && third == 99
+        198 -> second == 51 && third == 100
+        203 -> second == 0 && third == 113
+        else -> false
+    }
+
+private fun isReservedIpv62001Prefix(
+    third: Int,
+    fourth: Int,
+): Boolean {
+    val secondSegment = (third shl 8) or fourth
+    val specialPurpose = third < 0x02
+    val orchid = secondSegment in 0x10..0x2f
+    val documentation = third == 0x0d && fourth == 0xb8
+    return specialPurpose || orchid || documentation
+}
+
+private fun isGloballyRoutableIpv6(bytes: ByteArray): Boolean {
+    val first = bytes[0].toInt() and 0xff
+    val second = bytes[1].toInt() and 0xff
+    val third = bytes[2].toInt() and 0xff
+    val fourth = bytes[3].toInt() and 0xff
+    val inGlobalUnicastSpace = first and 0xe0 == 0x20
+    val reserved2001 = first == 0x20 && second == 0x01 && isReservedIpv62001Prefix(third, fourth)
+    val sixToFour = first == 0x20 && second == 0x02
+    val documentationPrefix = first == 0x3f && second and 0xf0 == 0xf0
+    val uniqueLocal = first and 0xfe == 0xfc
+    val blocked = listOf(reserved2001, sixToFour, documentationPrefix, uniqueLocal).any { it }
+    return inGlobalUnicastSpace && !blocked
 }
