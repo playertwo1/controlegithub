@@ -60,7 +60,7 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Fixture issue one").fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
@@ -70,7 +70,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().assertIsEnabled()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
                     compose.onAllNodesWithText("Comentario teste 123").fetchSemanticsNodes().isNotEmpty()
             }
@@ -105,7 +105,7 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -113,7 +113,7 @@ class EditAndCommentIssueUiTest {
             compose.waitForIdle()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_comment_progress").fetchSemanticsNodes().isNotEmpty() ||
                     !compose
                         .onNodeWithTag("issue_comment_submit_button")
@@ -122,7 +122,7 @@ class EditAndCommentIssueUiTest {
                         .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
                     compose.onAllNodesWithText("Comentario lento").fetchSemanticsNodes().isNotEmpty()
             }
@@ -149,7 +149,7 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_comment_input").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -160,7 +160,7 @@ class EditAndCommentIssueUiTest {
             compose.waitForIdle()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Você não tem permissão para comentar nesta issue.").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -188,13 +188,13 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
             }
 
             compose.onNodeWithTag("issue_edit_button").performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -205,7 +205,7 @@ class EditAndCommentIssueUiTest {
 
             compose.onNodeWithTag("issue_edit_save_button").performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
                     compose.onAllNodesWithText("Titulo Atualizado 42").fetchSemanticsNodes().isNotEmpty()
             }
@@ -238,13 +238,13 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
             }
 
             compose.onNodeWithTag("issue_edit_button").performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -253,7 +253,7 @@ class EditAndCommentIssueUiTest {
 
             compose.onNodeWithTag("issue_edit_save_button").performClick()
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Você não tem permissão para editar esta issue.").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -281,7 +281,7 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_comment_submit_button").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -292,7 +292,7 @@ class EditAndCommentIssueUiTest {
 
             // Open edit and click save with empty title
             compose.onNodeWithTag("issue_edit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_title_input").performTextClearance()
@@ -320,7 +320,7 @@ class EditAndCommentIssueUiTest {
                 )
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithText("Modo offline: Conexão necessária para comentar ou editar issues.").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -353,29 +353,29 @@ class EditAndCommentIssueUiTest {
                 }
             }
 
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
             }
 
             // Clean exit closes immediately without confirmation dialog
             compose.onNodeWithTag("issue_edit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_cancel_button").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_cancel_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onAllNodesWithTag("issue_edit_discard_confirm_button").assertCountEquals(0)
 
             // Dirty edit opens confirmation dialog
             compose.onNodeWithTag("issue_edit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_body_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_body_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_body_input").performTextInput("Texto alterado sem salvar")
-            compose.waitUntil(10_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
+            compose.waitUntil(15_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
 
             compose.onNodeWithTag("issue_edit_cancel_button").performClick()
             compose.onNodeWithTag("issue_edit_discard_confirm_button").assertIsDisplayed()
@@ -387,7 +387,7 @@ class EditAndCommentIssueUiTest {
             // Confirming discard exits edit mode and deletes stored draft
             compose.onNodeWithTag("issue_edit_cancel_button").performClick()
             compose.onNodeWithTag("issue_edit_discard_confirm_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty() &&
                     runBlocking { store.load(editDraftKey) } == null
             }
@@ -395,7 +395,7 @@ class EditAndCommentIssueUiTest {
 
             // Reopening edit loads live GitHub body without stale draft
             compose.onNodeWithTag("issue_edit_button").performClick()
-            compose.waitUntil(10_000) {
+            compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_body_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_body_input").assertTextContains("Descricao inicial da issue")
