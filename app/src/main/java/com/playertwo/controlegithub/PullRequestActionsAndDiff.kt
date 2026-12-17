@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,8 +43,8 @@ internal data class PullRequestActionUiState(
 )
 
 internal fun isPullRequestMergeBlocked(detail: GitHubPullRequestDetail): Boolean {
-    val hasConflicts = detail.mergeable == false || detail.mergeableState == "dirty"
-    return detail.draft || hasConflicts
+    val statusInfo = resolveMergeStatusInfo(detail = detail, combinedStatus = null, isOffline = false)
+    return statusInfo.isBlocker
 }
 
 @Composable
@@ -78,6 +80,38 @@ private fun OpenPullRequestActions(
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
 ) {
     val mergeBlocked = isPullRequestMergeBlocked(detail)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().testTag("pr_merge_readiness_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OpenPullRequestActionButtons(
+                uiState = uiState,
+                mergeBlocked = mergeBlocked,
+                onMergeClick = onMergeClick,
+                onStateChangeClick = onStateChangeClick,
+            )
+            PullRequestMergeReadinessRow(
+                detail = detail,
+                combinedStatus = uiState.combinedStatus,
+                isOffline = uiState.isOffline,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenPullRequestActionButtons(
+    uiState: PullRequestActionUiState,
+    mergeBlocked: Boolean,
+    onMergeClick: () -> Unit,
+    onStateChangeClick: (GitHubPullRequestState) -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -120,11 +154,6 @@ private fun OpenPullRequestActions(
             }
         }
     }
-    PullRequestMergeReadinessRow(
-        detail = detail,
-        combinedStatus = uiState.combinedStatus,
-        isOffline = uiState.isOffline,
-    )
 }
 
 @Composable
@@ -166,38 +195,52 @@ private fun PullRequestMergeReadinessRow(
     isOffline: Boolean,
 ) {
     val statusInfo = resolveMergeStatusInfo(detail, combinedStatus, isOffline)
-    val textColor =
-        if (statusInfo.isBlocker) {
-            MaterialTheme.colorScheme.error
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+    if (statusInfo.isBlocker) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth().testTag(statusInfo.tag),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    AppIcons.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = statusInfo.message,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
         }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.testTag(statusInfo.tag),
-    ) {
-        if (statusInfo.isReady) {
-            Icon(
-                AppIcons.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-        } else if (statusInfo.isBlocker) {
-            Icon(
-                AppIcons.Warning,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(16.dp),
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().testTag(statusInfo.tag),
+        ) {
+            if (statusInfo.isReady) {
+                Icon(
+                    AppIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = statusInfo.message,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = statusInfo.message,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = textColor,
-        )
     }
 }
 

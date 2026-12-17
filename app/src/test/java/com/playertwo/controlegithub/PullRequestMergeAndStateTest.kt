@@ -59,6 +59,39 @@ class PullRequestMergeAndStateTest {
     }
 
     @Test
+    fun isPullRequestMergeBlockedMatchesMergeReadinessBlockers() {
+        fun detail(
+            draft: Boolean = false,
+            mergeable: Boolean? = true,
+            mergeableState: String? = "clean",
+        ) = GitHubPullRequestDetail(
+            number = 42,
+            title = "PR",
+            state = GitHubPullRequestState.OPEN,
+            repository = "playertwo1/controlegithub",
+            author = "playertwo1",
+            body = null,
+            labels = emptyList(),
+            headRepository = "playertwo1/controlegithub",
+            headBranch = "feature",
+            headSha = sampleSha,
+            baseRepository = "playertwo1/controlegithub",
+            baseBranch = "main",
+            draft = draft,
+            mergeable = mergeable,
+            mergeableState = mergeableState,
+        )
+
+        assertTrue(isPullRequestMergeBlocked(detail(draft = true)))
+        assertTrue(isPullRequestMergeBlocked(detail(mergeable = false, mergeableState = "clean")))
+        assertTrue(isPullRequestMergeBlocked(detail(mergeable = null, mergeableState = "dirty")))
+        assertTrue(isPullRequestMergeBlocked(detail(mergeable = true, mergeableState = "blocked")))
+        assertTrue(isPullRequestMergeBlocked(detail(mergeable = null, mergeableState = "blocked")))
+        assertFalse(isPullRequestMergeBlocked(detail(mergeable = true, mergeableState = "clean")))
+        assertFalse(isPullRequestMergeBlocked(detail(mergeable = true, mergeableState = "behind")))
+    }
+
+    @Test
     fun mergePullRequestSendsPutWithMethodShaAndOptionalCommitMetadata() =
         fixture(
             status = 200,
