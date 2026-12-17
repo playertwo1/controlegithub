@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Check
@@ -33,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,9 +44,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -62,12 +68,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -109,6 +118,7 @@ internal fun GitHubRepositoriesScreen(
         }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val favoriteStore =
         remember(context, favoritesStore) {
             favoritesStore ?: DataStoreRepositoryFavoritesStore(context)
@@ -182,7 +192,7 @@ internal fun GitHubRepositoriesScreen(
         }
     }
     var confirmClearRecentHistory by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by remember(client, accountLogin) { mutableStateOf("") }
+    var searchQuery by rememberSaveable(accountLogin) { mutableStateOf("") }
     var visibilityFilter by rememberSaveable(accountLogin) { mutableStateOf(RepositoryVisibilityFilter.ALL) }
     var languageFilter by rememberSaveable(accountLogin) { mutableStateOf<String?>(null) }
     var healthFilter by rememberSaveable(accountLogin) { mutableStateOf<RepositoryHealthStatus?>(null) }
@@ -194,9 +204,9 @@ internal fun GitHubRepositoriesScreen(
     var favoritesSaving by remember(client, accountLogin) { mutableStateOf(false) }
     var favoritesOnly by rememberSaveable(accountLogin) { mutableStateOf(false) }
     var favoritesRetry by remember(client, accountLogin) { mutableIntStateOf(0) }
-    var globalSearchMode by remember(client, accountLogin) { mutableStateOf(false) }
-    var globalQuery by remember(client, accountLogin) { mutableStateOf("") }
-    var globalTrendingPeriod by remember(client, accountLogin) { mutableStateOf(GitHubTrendingPeriod.DAY) }
+    var globalSearchMode by rememberSaveable(accountLogin) { mutableStateOf(false) }
+    var globalQuery by rememberSaveable(accountLogin) { mutableStateOf("") }
+    var globalTrendingPeriod by rememberSaveable(accountLogin) { mutableStateOf(GitHubTrendingPeriod.DAY) }
     var globalPager by remember(client, accessToken) { mutableStateOf<GitHubGlobalRepositorySearchPager?>(null) }
     val globalState =
         rememberPagedListState(
@@ -223,14 +233,15 @@ internal fun GitHubRepositoriesScreen(
     val globalRetryPending = globalState.retryPending
     val globalErrorMessage = globalState.errorMessage
     val globalRetryAt = globalState.retryAt
-    LaunchedEffect(recentStore, accountLogin, selectedRepository) {
+    LaunchedEffect(recentStore, accountLogin, selectedRepository == null) {
         if (accountLogin == null) {
             recentRepositories = emptyList()
         } else if (selectedRepository == null) {
-            recentRepositories =
-                withContext(Dispatchers.IO) {
-                    runCatching { recentStore.load(accountLogin) }.getOrDefault(emptyList())
-                }
+            recentStore
+                .observe(accountLogin)
+                .flowOn(Dispatchers.IO)
+                .catch { emit(emptyList()) }
+                .collect { recentRepositories = it }
         }
     }
     LaunchedEffect(favoriteStore, accountLogin, favoritesRetry) {
@@ -295,6 +306,20 @@ internal fun GitHubRepositoriesScreen(
                 .distinctBy { it.lowercase(Locale.ROOT) }
                 .sortedBy { it.lowercase(Locale.ROOT) }
         }
+    var pullSummaries by remember(client, accountLogin, refreshVersion) {
+        mutableStateOf<Map<String, RepositoryPullSummary>>(emptyMap())
+    }
+    LaunchedEffect(resolvedRepositories, accessToken, client) {
+        val token = accessToken ?: return@LaunchedEffect
+        val missing =
+            resolvedRepositories
+                .map(GitHubRepository::fullName)
+                .filter { it.lowercase(Locale.ROOT) !in pullSummaries }
+        missing.chunked(PULL_SUMMARY_BATCH_SIZE).forEach { batch ->
+            val fetched = withContext(Dispatchers.IO) { fetchRepositoryPullSummaries(client, token, batch) }
+            if (fetched != null) pullSummaries = pullSummaries + fetched
+        }
+    }
     val visibleRepositories =
         remember(
             resolvedRepositories,
@@ -507,12 +532,29 @@ internal fun GitHubRepositoriesScreen(
                         TextButton(onClick = onLogout, enabled = !favoritesSaving) { Text("Sair") }
                         IconButton(
                             onClick = {
-                                emptyProbeResults = emptyMap()
-                                refreshVersion++
+                                if (globalSearchMode) {
+                                    submitGlobalSearch()
+                                } else {
+                                    emptyProbeResults = emptyMap()
+                                    refreshVersion++
+                                }
                             },
-                            enabled = !loading,
+                            enabled =
+                                if (globalSearchMode) {
+                                    !globalLoading && !session.isOffline
+                                } else {
+                                    !loading
+                                },
                         ) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar repositórios")
+                            Icon(
+                                Icons.Outlined.Refresh,
+                                contentDescription =
+                                    if (globalSearchMode) {
+                                        "Atualizar busca no GitHub"
+                                    } else {
+                                        "Atualizar repositórios"
+                                    },
+                            )
                         }
                     }
                 }
@@ -552,6 +594,14 @@ internal fun GitHubRepositoriesScreen(
                                 label = { Text("Buscar no GitHub público") },
                                 placeholder = { Text("Ex.: owner/repo, compose, linux") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions =
+                                    KeyboardActions(
+                                        onSearch = {
+                                            keyboardController?.hide()
+                                            submitGlobalSearch()
+                                        },
+                                    ),
                                 trailingIcon = {
                                     if (globalQuery.isNotEmpty()) {
                                         IconButton(onClick = { globalQuery = "" }) {
@@ -732,6 +782,11 @@ internal fun GitHubRepositoriesScreen(
                                     label = { Text("Buscar repositórios") },
                                     placeholder = { Text("Nome, proprietário ou linguagem") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions =
+                                        KeyboardActions(
+                                            onSearch = { keyboardController?.hide() },
+                                        ),
                                     trailingIcon = {
                                         if (searchQuery.isNotEmpty()) {
                                             IconButton(onClick = { searchQuery = "" }) {
@@ -904,15 +959,17 @@ internal fun GitHubRepositoriesScreen(
                     }
 
                     items(visibleRepositories, key = GitHubRepository::id) { repository ->
-                        GitHubRepositoryCard(
-                            repository = repository,
-                            isFavorite = repository.id in favoriteIds.orEmpty(),
-                            favoriteEnabled = favoriteIds != null && !favoritesSaving,
-                            onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                            onClick = { openRepositoryDetail(repository) },
-                            columns = gridColumns,
-                            highlightPoorHealth = true,
-                        )
+                        CompositionLocalProvider(LocalRepositoryPullSummaries provides pullSummaries) {
+                            GitHubRepositoryCard(
+                                repository = repository,
+                                isFavorite = repository.id in favoriteIds.orEmpty(),
+                                favoriteEnabled = favoriteIds != null && !favoritesSaving,
+                                onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
+                                onClick = { openRepositoryDetail(repository) },
+                                columns = gridColumns,
+                                highlightPoorHealth = true,
+                            )
+                        }
                     }
 
                     if (loaded && hasNext) {
@@ -1030,6 +1087,9 @@ private fun RepositoryGridColumnsRow(
     }
 }
 
+internal val LocalRepositoryPullSummaries =
+    compositionLocalOf<Map<String, RepositoryPullSummary>> { emptyMap() }
+
 internal val PoorHealthBorderKey = SemanticsPropertyKey<Boolean>("PoorHealthBorder")
 
 @Composable
@@ -1076,60 +1136,75 @@ private fun GitHubRepositoryCard(
         when (columns) {
             3 -> {
                 Column(
-                    Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        repository.name,
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
-                    )
-                    if (showOwnerInCompact) {
-                        Text(
-                            repository.owner,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
-                        )
-                    }
-                    Text(
-                        repository.health.compactSummary,
-                        color = repository.health.status.color(),
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Text(
+                            repository.name,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (showOwnerInCompact) {
                             Text(
-                                "★ ${repository.stars}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                repository.language ?: if (repository.isPrivate) "Privado" else "Público",
+                                repository.owner,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp,
+                                lineHeight = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        IconButton(onClick = onFavoriteClick, enabled = favoriteEnabled) {
+                        Text(
+                            repository.health.compactSummary,
+                            color = repository.health.status.color(),
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "★ ${repository.stars}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        RepositoryPullSummaryText(repository.fullName, compact = true)
+                        Text(
+                            repository.language ?: if (repository.isPrivate) "Privado" else "Público",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onFavoriteClick,
+                            enabled = favoriteEnabled,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
                             Icon(
                                 imageVector = favoriteIcon,
                                 contentDescription = favoriteDescription,
@@ -1196,6 +1271,7 @@ private fun GitHubRepositoryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(end = 6.dp),
                     )
+                    RepositoryPullSummaryText(repository.fullName, compact = false)
                     repository.description?.takeIf(String::isNotBlank)?.let { description ->
                         Text(
                             description,
@@ -1240,6 +1316,7 @@ private fun GitHubRepositoryCard(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
+                    RepositoryPullSummaryText(repository.fullName, compact = false)
                     repository.description?.takeIf(String::isNotBlank)?.let { description ->
                         Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp)
                     }
@@ -1247,4 +1324,27 @@ private fun GitHubRepositoryCard(
             }
         }
     }
+}
+
+@Composable
+private fun RepositoryPullSummaryText(
+    fullName: String,
+    compact: Boolean,
+) {
+    val summary = LocalRepositoryPullSummaries.current[fullName.lowercase(Locale.ROOT)]
+    if (summary == null || summary.open == 0) return
+    val attention = summary.needsReview > 0
+    Text(
+        if (compact) summary.compactLabel() else summary.fullLabel(),
+        color = if (attention) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+        fontSize = if (compact) 10.sp else 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = summary.accessibilityLabel() }
+                .testTag("repo_pull_summary"),
+    )
 }

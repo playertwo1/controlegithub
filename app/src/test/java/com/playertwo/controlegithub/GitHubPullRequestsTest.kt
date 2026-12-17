@@ -48,15 +48,15 @@ class GitHubPullRequestsTest {
 
     @Test fun repositoryPullRequestsPathUsesEncodedSegmentsAndState() {
         assertEquals(
-            "/repos/acme/mobile%20app/pulls?state=open&per_page=50",
+            "/repos/acme/mobile%20app/pulls?state=open&sort=created&direction=desc&per_page=50",
             githubRepositoryPullRequestsPath("acme/mobile app", GitHubRepositoryPullRequestState.OPEN),
         )
         assertEquals(
-            "/repos/acme/Mobile/pulls?state=closed&per_page=50",
+            "/repos/acme/Mobile/pulls?state=closed&sort=created&direction=desc&per_page=50",
             githubRepositoryPullRequestsPath("acme/Mobile", GitHubRepositoryPullRequestState.CLOSED),
         )
         assertEquals(
-            "/repos/acme/Mobile/pulls?state=all&per_page=50",
+            "/repos/acme/Mobile/pulls?state=all&sort=created&direction=desc&per_page=50",
             githubRepositoryPullRequestsPath("acme/Mobile", GitHubRepositoryPullRequestState.ALL),
         )
     }

@@ -1,11 +1,30 @@
 package com.playertwo.controlegithub
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 
 class RecentRepositoriesTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     @Test
     fun `applyRecentVisit orders by MRU and deduplicates case-insensitively without exceeding 10 items`() {
         var list = emptyList<RecentRepositoryEntry>()
@@ -159,5 +178,113 @@ class RecentRepositoriesTest {
             assertTrue(clearRecentRepositoriesBeforeLogout("ALICE", store))
             assertTrue(store.load("alice").isEmpty())
             assertEquals(listOf(bobEntry), store.load("bob"))
+        }
+
+    @Test
+    fun `in memory store observe emits live updates for visits and clear isolated by account`() =
+        runBlocking {
+            val store = InMemoryRecentRepositoriesStore()
+            val aliceEntry1 = RecentRepositoryEntry(id = 1L, owner = "alice", name = "alpha", fullName = "alice/alpha")
+            val aliceEntry2 = RecentRepositoryEntry(id = 2L, owner = "alice", name = "gamma", fullName = "alice/gamma")
+            val bobEntry = RecentRepositoryEntry(id = 3L, owner = "bob", name = "beta", fullName = "bob/beta")
+
+            val emissions = CopyOnWriteArrayList<List<RecentRepositoryEntry>>()
+            val collector =
+                launch(Dispatchers.Unconfined) {
+                    store.observe("Alice").collect { emissions += it }
+                }
+            try {
+                assertEquals(listOf(emptyList<RecentRepositoryEntry>()), emissions)
+
+                store.recordVisit("bob", bobEntry)
+                assertEquals(1, emissions.size)
+
+                store.recordVisit("ALICE", aliceEntry1)
+                assertEquals(listOf(aliceEntry1), emissions.last())
+
+                store.recordVisit("alice", aliceEntry2)
+                assertEquals(listOf(aliceEntry2, aliceEntry1), emissions.last())
+
+                store.clear("alice")
+                assertEquals(emptyList<RecentRepositoryEntry>(), emissions.last())
+            } finally {
+                collector.cancelAndJoin()
+            }
+
+            assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("   ").first())
+        }
+
+    @Test
+    fun `data store observe emits live updates on recordVisit and clear`() =
+        runBlocking {
+            val file = File(tempFolder.newFolder("recent-prefs"), "recent_repositories.preferences_pb")
+            val job = SupervisorJob()
+            val scope = CoroutineScope(job + Dispatchers.IO)
+            try {
+                val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+                val store = DataStoreRecentRepositoriesStore(dataStore)
+                val firstEntry =
+                    RecentRepositoryEntry(
+                        id = 10L,
+                        owner = "octocat",
+                        name = "one",
+                        fullName = "octocat/one",
+                    )
+                val secondEntry =
+                    RecentRepositoryEntry(
+                        id = 20L,
+                        owner = "octocat",
+                        name = "two",
+                        fullName = "octocat/two",
+                    )
+
+                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
+
+                store.recordVisit("OctoCat", firstEntry)
+                assertEquals(listOf(firstEntry), store.observe("octocat").first())
+
+                store.recordVisit("octocat", secondEntry)
+                assertEquals(listOf(secondEntry, firstEntry), store.observe("OCTOCAT").first())
+
+                store.clear("octocat")
+                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
+                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("  ").first())
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `data store observe falls back to empty list on IOException`() =
+        runBlocking {
+            val failingDataStore =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> = flow { throw IOException("disk failure") }
+
+                    override suspend fun updateData(
+                        transform: suspend (t: Preferences) -> Preferences,
+                    ): Preferences = throw IOException("disk failure")
+                }
+            val store = DataStoreRecentRepositoriesStore(failingDataStore)
+            assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
+        }
+
+    @Test
+    fun `default observe fallback delegates to load for custom store implementations`() =
+        runBlocking {
+            val entry = RecentRepositoryEntry(id = 7L, owner = "octocat", name = "legacy", fullName = "octocat/legacy")
+            val customStore =
+                object : RecentRepositoriesStore {
+                    override suspend fun load(accountLogin: String): List<RecentRepositoryEntry> = listOf(entry)
+
+                    override suspend fun recordVisit(
+                        accountLogin: String,
+                        entry: RecentRepositoryEntry,
+                    ): List<RecentRepositoryEntry> = listOf(entry)
+
+                    override suspend fun clear(accountLogin: String) = Unit
+                }
+
+            assertEquals(listOf(entry), customStore.observe("octocat").first())
         }
 }
