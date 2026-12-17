@@ -327,7 +327,8 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
                 } catch (_: Exception) {
                     null
                 }
-            },        createdAt =
+            },
+        createdAt =
             optionalString("created_at")?.let { raw ->
                 try {
                     Instant.parse(raw)
@@ -807,7 +808,8 @@ private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): Git
                 } catch (_: Exception) {
                     null
                 }
-            },        createdAt =
+            },
+        createdAt =
             optionalString("created_at")?.let { raw ->
                 try {
                     Instant.parse(raw)

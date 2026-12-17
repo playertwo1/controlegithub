@@ -35,8 +35,7 @@ internal fun buildRepositoryPullSummaryQuery(repositories: List<String>): String
     }
 }
 
-internal fun buildRepositoryPullSummaryBody(repositories: List<String>): String =
-    JSONObject().put("query", buildRepositoryPullSummaryQuery(repositories)).toString()
+internal fun buildRepositoryPullSummaryBody(repositories: List<String>): String = JSONObject().put("query", buildRepositoryPullSummaryQuery(repositories)).toString()
 
 /** Um PR é "verde" quando não é rascunho, não tem conflito, a CI não falhou/está pendente e nada bloqueia a revisão. */
 internal fun isPullRequestGreen(node: JSONObject): Boolean {
