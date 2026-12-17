@@ -3,6 +3,7 @@ package com.playertwo.controlegithub
 import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +27,8 @@ import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class GitHubCodeBrowserUiTest {
     @get:Rule
@@ -164,11 +168,129 @@ class GitHubCodeBrowserUiTest {
             assertTrue(requestedUrls.none { it.contains("secret.png") })
         }
     }
+
+    @Test fun offlineBannerShowsReconnectActionWhenAvailable() {
+        CodeMock().use { server ->
+            val reconnectClicks = AtomicInteger(0)
+            compose.setContent {
+                CompositionLocalProvider(LocalOfflineReconnect provides { reconnectClicks.incrementAndGet() }) {
+                    GitHubCodeBrowserScreen(
+                        client = server.client(),
+                        accessToken = "fixture-token",
+                        owner = "acme",
+                        name = "app",
+                        defaultBranch = "main",
+                        isOffline = true,
+                        onBack = {},
+                        onSessionExpired = {},
+                    )
+                }
+            }
+            compose.onNodeWithTag("code_offline_banner").assertIsDisplayed()
+            compose.onNodeWithTag("offline_reconnect_button").assertIsDisplayed().performClick()
+            assertEquals(1, reconnectClicks.get())
+        }
+    }
+
+    @Test fun refLoadFailureShowsRetryBannerWhilePreservingDefaultBranch() {
+        CodeMock(failBranches = true).use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_refs_error_banner").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_entry_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_button").assertIsDisplayed()
+            compose.onNodeWithText("main").assertIsDisplayed()
+
+            server.setFailBranches(false)
+            compose.onNodeWithTag("code_refs_retry_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_refs_error_banner").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("code_ref_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test fun specialEntriesRenderNonInteractiveBadgeWithoutClickAction() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_latest-link").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_latest-link").assertIsDisplayed().assertHasNoClickAction()
+            compose.onNodeWithText("Symlink").assertIsDisplayed()
+            compose.onNodeWithTag("code_entry_vendor-sub").assertIsDisplayed().assertHasNoClickAction()
+            compose.onNodeWithText("Submódulo").assertIsDisplayed()
+        }
+    }
+
+    @Test fun markdownFileLinkOpensExternalLinkDialog() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_LINKS.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_LINKS.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Documentação externa").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Documentação externa").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Abrir link externo?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("example.com", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Cancelar").performClick()
+        }
+    }
 }
 
-private class CodeMock : AutoCloseable {
+private class CodeMock(
+    failBranches: Boolean = false,
+) : AutoCloseable {
+    private val failBranchesFlag = AtomicBoolean(failBranches)
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val encodedKotlin = encode("fun main()")
+    private val encodedLinks =
+        encode(
+            """
+            # Referências
+
+            [Documentação externa](https://example.com/docs)
+            """.trimIndent(),
+        )
     private val encodedLongReadme =
         encode(
             buildString {
@@ -214,20 +336,59 @@ private class CodeMock : AutoCloseable {
                         val input = socket.getInputStream()
                         val first = readLine(input)
                         while (readLine(input).isNotEmpty()) Unit
+                        val failBranchesNow = first.contains("/branches") && failBranchesFlag.get()
+                        val statusLine = if (failBranchesNow) "HTTP/1.1 500 Internal Server Error" else "HTTP/1.1 200 OK"
                         val body =
                             when {
-                                first.contains("/branches") -> """[{"name":"main"},{"name":"release"}]"""
-                                first.contains("/tags") -> """[]"""
-                                first.contains("App.kt") -> """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin"}"""
-                                first.contains("README.md") -> """{"name":"README.md","path":"README.md","type":"file","size":3000,"encoding":"base64","content":"$encodedLongReadme"}"""
-                                first.contains("NOTES.md") -> """{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000,"encoding":"base64","content":"$encodedNotes"}"""
-                                first.contains("docs/guide.md") -> """{"name":"guide.md","path":"docs/guide.md","type":"file","size":200,"encoding":"base64","content":"$encodedGuide"}"""
-                                first.contains("/contents/docs") -> """[{"name":"guide.md","path":"docs/guide.md","type":"file","size":200}]"""
-                                else -> """[{"name":"docs","path":"docs","type":"dir","size":0},{"name":"App.kt","path":"App.kt","type":"file","size":11},{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000},{"name":"README.md","path":"README.md","type":"file","size":3000}]"""
+                                failBranchesNow -> {
+                                    """{"message":"boom"}"""
+                                }
+
+                                first.contains("/branches") -> {
+                                    """[{"name":"main"},{"name":"release"}]"""
+                                }
+
+                                first.contains("/tags") -> {
+                                    """[]"""
+                                }
+
+                                first.contains("App.kt") -> {
+                                    """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin"}"""
+                                }
+
+                                first.contains("LINKS.md") -> {
+                                    """{"name":"LINKS.md","path":"LINKS.md","type":"file","size":120,"encoding":"base64","content":"$encodedLinks"}"""
+                                }
+
+                                first.contains("README.md") -> {
+                                    """{"name":"README.md","path":"README.md","type":"file","size":3000,"encoding":"base64","content":"$encodedLongReadme"}"""
+                                }
+
+                                first.contains("NOTES.md") -> {
+                                    """{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000,"encoding":"base64","content":"$encodedNotes"}"""
+                                }
+
+                                first.contains("docs/guide.md") -> {
+                                    """{"name":"guide.md","path":"docs/guide.md","type":"file","size":200,"encoding":"base64","content":"$encodedGuide"}"""
+                                }
+
+                                first.contains("/contents/docs") -> {
+                                    """[{"name":"guide.md","path":"docs/guide.md","type":"file","size":200}]"""
+                                }
+
+                                else -> {
+                                    """[{"name":"docs","path":"docs","type":"dir","size":0},""" +
+                                        """{"name":"App.kt","path":"App.kt","type":"file","size":11},""" +
+                                        """{"name":"LINKS.md","path":"LINKS.md","type":"file","size":120},""" +
+                                        """{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000},""" +
+                                        """{"name":"README.md","path":"README.md","type":"file","size":3000},""" +
+                                        """{"name":"latest-link","path":"latest-link","type":"symlink","size":0},""" +
+                                        """{"name":"vendor-sub","path":"vendor-sub","type":"submodule","size":0}]"""
+                                }
                             }
                         val bytes = body.toByteArray()
                         socket.getOutputStream().apply {
-                            write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write("$statusLine\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                             write(bytes)
                             flush()
                         }
@@ -238,6 +399,10 @@ private class CodeMock : AutoCloseable {
             isDaemon = true
             start()
         }
+
+    fun setFailBranches(value: Boolean) {
+        failBranchesFlag.set(value)
+    }
 
     fun client() = GitHubHttpClient(URI.create("http://127.0.0.1:${server.localPort}/"), 5_000, 5_000)
 
