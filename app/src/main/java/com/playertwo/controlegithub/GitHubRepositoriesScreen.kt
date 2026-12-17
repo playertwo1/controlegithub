@@ -44,9 +44,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -957,16 +959,17 @@ internal fun GitHubRepositoriesScreen(
                     }
 
                     items(visibleRepositories, key = GitHubRepository::id) { repository ->
-                        GitHubRepositoryCard(
-                            repository = repository,
-                            isFavorite = repository.id in favoriteIds.orEmpty(),
-                            favoriteEnabled = favoriteIds != null && !favoritesSaving,
-                            onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
-                            onClick = { openRepositoryDetail(repository) },
-                            columns = gridColumns,
-                            highlightPoorHealth = true,
-                            pullSummary = pullSummaries[repository.fullName.lowercase(Locale.ROOT)],
-                        )
+                        CompositionLocalProvider(LocalRepositoryPullSummaries provides pullSummaries) {
+                            GitHubRepositoryCard(
+                                repository = repository,
+                                isFavorite = repository.id in favoriteIds.orEmpty(),
+                                favoriteEnabled = favoriteIds != null && !favoritesSaving,
+                                onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
+                                onClick = { openRepositoryDetail(repository) },
+                                columns = gridColumns,
+                                highlightPoorHealth = true,
+                            )
+                        }
                     }
 
                     if (loaded && hasNext) {
@@ -1084,6 +1087,9 @@ private fun RepositoryGridColumnsRow(
     }
 }
 
+internal val LocalRepositoryPullSummaries =
+    compositionLocalOf<Map<String, RepositoryPullSummary>> { emptyMap() }
+
 internal val PoorHealthBorderKey = SemanticsPropertyKey<Boolean>("PoorHealthBorder")
 
 @Composable
@@ -1096,7 +1102,6 @@ private fun GitHubRepositoryCard(
     columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS,
     showOwnerInCompact: Boolean = false,
     highlightPoorHealth: Boolean = false,
-    pullSummary: RepositoryPullSummary? = null,
 ) {
     val favoriteDescription =
         if (isFavorite) {
@@ -1176,7 +1181,7 @@ private fun GitHubRepositoryCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        RepositoryPullSummaryText(pullSummary, compact = true)
+                        RepositoryPullSummaryText(repository.fullName, compact = true)
                         Text(
                             repository.language ?: if (repository.isPrivate) "Privado" else "Público",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1266,7 +1271,7 @@ private fun GitHubRepositoryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(end = 6.dp),
                     )
-                    RepositoryPullSummaryText(pullSummary, compact = false)
+                    RepositoryPullSummaryText(repository.fullName, compact = false)
                     repository.description?.takeIf(String::isNotBlank)?.let { description ->
                         Text(
                             description,
@@ -1311,7 +1316,7 @@ private fun GitHubRepositoryCard(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    RepositoryPullSummaryText(pullSummary, compact = false)
+                    RepositoryPullSummaryText(repository.fullName, compact = false)
                     repository.description?.takeIf(String::isNotBlank)?.let { description ->
                         Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp)
                     }
@@ -1323,9 +1328,10 @@ private fun GitHubRepositoryCard(
 
 @Composable
 private fun RepositoryPullSummaryText(
-    summary: RepositoryPullSummary?,
+    fullName: String,
     compact: Boolean,
 ) {
+    val summary = LocalRepositoryPullSummaries.current[fullName.lowercase(Locale.ROOT)]
     if (summary == null || summary.open == 0) return
     val attention = summary.needsReview > 0
     Text(

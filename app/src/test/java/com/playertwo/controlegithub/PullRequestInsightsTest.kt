@@ -25,14 +25,25 @@ class PullRequestInsightsTest {
         assertEquals(false, query.contains("bad name"))
     }
 
+    private fun node(
+        draft: Boolean,
+        mergeable: String,
+        rollup: String?,
+    ): String {
+        val state = rollup?.let { """{"state":"$it"}""" } ?: "null"
+        val commit = """{"commit":{"statusCheckRollup":$state}}"""
+        return """{"isDraft":$draft,"mergeable":"$mergeable","reviewDecision":null,"commits":{"nodes":[$commit]}}"""
+    }
+
     @Test fun summaryCountsGreenAndNeedsReview() {
-        val json =
-            """{"data":{"r0":{"nameWithOwner":"acme/app","pullRequests":{"totalCount":4,"nodes":[
-            {"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}},
-            {"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}},
-            {"isDraft":true,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}},
-            {"isDraft":false,"mergeable":"CONFLICTING","reviewDecision":null,"commits":{"nodes":[]}}
-            ]}},"r1":null}}"""
+        val nodes =
+            listOf(
+                node(false, "MERGEABLE", "SUCCESS"),
+                node(false, "MERGEABLE", "FAILURE"),
+                node(true, "MERGEABLE", null),
+                node(false, "CONFLICTING", null),
+            ).joinToString(",")
+        val json = """{"data":{"r0":{"pullRequests":{"totalCount":4,"nodes":[$nodes]}},"r1":null}}"""
         val result = parseRepositoryPullSummaries(json, listOf("acme/App", "acme/gone"))
         val summary = result.getValue("acme/app")
         assertEquals(4, summary.open)
@@ -46,9 +57,12 @@ class PullRequestInsightsTest {
             status: String,
             conclusion: String?,
         ) = GitHubPullRequestCheck(1, "ci", status, conclusion, null, null)
-        assertEquals(PullRequestCiVerdict.GREEN, resolvePullRequestCiVerdict(listOf(check("completed", "success")), "success"))
-        assertEquals(PullRequestCiVerdict.FAILING, resolvePullRequestCiVerdict(listOf(check("completed", "failure")), null))
-        assertEquals(PullRequestCiVerdict.PENDING, resolvePullRequestCiVerdict(listOf(check("in_progress", null)), null))
+        val success = listOf(check("completed", "success"))
+        val failure = listOf(check("completed", "failure"))
+        val running = listOf(check("in_progress", null))
+        assertEquals(PullRequestCiVerdict.GREEN, resolvePullRequestCiVerdict(success, "success"))
+        assertEquals(PullRequestCiVerdict.FAILING, resolvePullRequestCiVerdict(failure, null))
+        assertEquals(PullRequestCiVerdict.PENDING, resolvePullRequestCiVerdict(running, null))
         assertEquals(PullRequestCiVerdict.NONE, resolvePullRequestCiVerdict(emptyList(), null))
     }
 
