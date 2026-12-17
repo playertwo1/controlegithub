@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -175,6 +177,9 @@ class GitHubActionsRunControlsUiTest {
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("actions_run_action_status_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Status: Cancelando").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Status: Cancelando").assertIsDisplayed()
             compose.onNodeWithTag("actions_cancel_run_button").assertDoesNotExist()
