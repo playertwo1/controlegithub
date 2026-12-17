@@ -57,9 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -87,6 +85,8 @@ internal fun GitHubReleasesScreen(
         }
     DisposableEffect(pager) { onDispose { pager.cancel() } }
     var result by remember(pager) { mutableStateOf<GitHubPageResult<GitHubRelease>?>(null) }
+    var pinnedRelease by remember(pager) { mutableStateOf<GitHubRelease?>(null) }
+    var lastLoadedVersion by remember(pager) { mutableIntStateOf(-1) }
     var loading by remember(pager) { mutableStateOf(false) }
     var resolvingTarget by remember(pager, initialReleaseId) { mutableStateOf(false) }
     var loadMoreVersion by remember(pager) { mutableIntStateOf(0) }
@@ -116,130 +116,39 @@ internal fun GitHubReleasesScreen(
     }
     BackHandler(enabled = isActive, onBack = closeSelectedOrBack)
     LaunchedEffect(pager, loadMoreVersion, initialReleaseId) {
-        loading = true
-        var page = withContext(Dispatchers.IO) { pager.loadNext() }
-        result = page
         val activeTargetId = if (!targetConsumed) initialReleaseId else selectedReleaseId
-        if (activeTargetId != null && selected == null) {
-            var match = page.items.firstOrNull { it.id == activeTargetId }
-            var remainingPages = 19
-            while (match == null && selected == null && page is GitHubPageResult.Loaded && page.hasNext && remainingPages > 0) {
-                resolvingTarget = true
-                remainingPages--
-                page = withContext(Dispatchers.IO) { pager.loadNext() }
-                result = page
-                match = page.items.firstOrNull { it.id == activeTargetId }
-            }
-            if (selected != null) {
-                targetConsumed = true
-            } else if (match != null) {
-                selected = match
-                selectedReleaseId = match.id
-                targetConsumed = true
-                targetFallbackMessage = null
-            } else {
-                when (val finalPage = page) {
-                    is GitHubPageResult.Loaded -> {
-                        if (!finalPage.isOfflineCache) {
-                            resolvingTarget = true
-                            when (
-                                val lookup =
-                                    withContext(Dispatchers.IO) {
-                                        fetchSingleRelease(
-                                            client = client,
-                                            accessToken = accessToken,
-                                            repository = repository,
-                                            releaseId = activeTargetId,
-                                            cacheStore = cacheStore,
-                                            accountLogin = accountLogin,
-                                        )
-                                    }
-                            ) {
-                                is SingleReleaseLookupResult.Found -> {
-                                    if (selected == null) {
-                                        selected = lookup.release
-                                        selectedReleaseId = lookup.release.id
-                                    }
-                                    targetConsumed = true
-                                    targetFallbackMessage = null
-                                }
-
-                                SingleReleaseLookupResult.Unauthorized -> {
-                                    targetConsumed = true
-                                    onSessionExpired()
-                                }
-
-                                SingleReleaseLookupResult.NotFound -> {
-                                    targetConsumed = true
-                                    targetFallbackMessage = "A release desta notificação não foi encontrada no repositório. Exibindo as releases disponíveis."
-                                }
-
-                                is SingleReleaseLookupResult.Failed -> {
-                                    targetConsumed = true
-                                    targetFallbackMessage =
-                                        when (lookup.error) {
-                                            GitHubHttpError.FORBIDDEN -> "Sem permissão para acessar esta release. Exibindo as releases do repositório."
-                                            GitHubHttpError.NETWORK -> "Sem conexão para abrir a release exata. Exibindo as releases disponíveis."
-                                            GitHubHttpError.RATE_LIMITED -> "Limite de requisições do GitHub atingido ao buscar a release."
-                                            else -> "Não foi possível carregar a release exata. Exibindo as releases do repositório."
-                                        }
-                                }
-                            }
-                        } else {
-                            val cached =
-                                withContext(Dispatchers.IO) {
-                                    findCachedSingleRelease(cacheStore, accountLogin, repository, activeTargetId)
-                                }
-                            if (cached != null) {
-                                if (selected == null) {
-                                    selected = cached
-                                    selectedReleaseId = cached.id
-                                }
-                                targetConsumed = true
-                                targetFallbackMessage = null
-                            } else {
-                                targetConsumed = true
-                                targetFallbackMessage = "Esta release não está disponível offline no cache local. Exibindo as releases em cache do repositório."
-                            }
-                        }
-                    }
-
-                    is GitHubPageResult.Failed -> {
-                        if (finalPage.error == GitHubHttpError.NETWORK) {
-                            val cached =
-                                withContext(Dispatchers.IO) {
-                                    findCachedSingleRelease(cacheStore, accountLogin, repository, activeTargetId)
-                                }
-                            if (cached != null) {
-                                if (selected == null) {
-                                    selected = cached
-                                    selectedReleaseId = cached.id
-                                }
-                                targetConsumed = true
-                                targetFallbackMessage = null
-                            } else {
-                                targetConsumed = true
-                                targetFallbackMessage = "Esta release não está disponível offline no cache local."
-                            }
-                        } else {
-                            targetConsumed = true
-                            targetFallbackMessage = "Não foi possível acessar a release da notificação: ${finalPage.error?.userMessage ?: finalPage.message}"
-                        }
-                    }
-
-                    is GitHubPageResult.RateLimited -> {
-                        targetConsumed = true
-                        targetFallbackMessage = "Limite de requisições do GitHub atingido ao buscar a release da notificação."
-                    }
+        val targetToResolve = activeTargetId?.takeIf { selected == null }
+        val shouldLoadNextPage = loadMoreVersion != lastLoadedVersion
+        val existingPage = result
+        if (!shouldLoadNextPage && (targetToResolve == null || existingPage == null)) return@LaunchedEffect
+        loading = true
+        resolvingTarget = targetToResolve != null
+        val resolution =
+            try {
+                if (shouldLoadNextPage) {
+                    lastLoadedVersion = loadMoreVersion
+                    loadReleasesPageWithTarget(pager, targetToResolve)
+                } else {
+                    resolveTargetAgainstLoadedPage(pager, existingPage!!, targetToResolve!!)
                 }
+            } finally {
+                resolvingTarget = false
+                loading = false
             }
-            resolvingTarget = false
+        result = resolution.page
+        resolution.pinnedRelease?.let { pinnedRelease = it }
+        if (resolution.selectedRelease != null && selected == null) {
+            selected = resolution.selectedRelease
+            selectedReleaseId = resolution.selectedRelease.id
         }
-        loading = false
-        if ((page as? GitHubPageResult.Failed)?.error == GitHubHttpError.UNAUTHORIZED) onSessionExpired()
+        if (resolution.targetConsumed) {
+            targetConsumed = true
+            targetFallbackMessage = resolution.fallbackMessage
+        }
+        if (resolution.sessionExpired) onSessionExpired()
     }
 
-    val releases = result?.items.orEmpty()
+    val releases = remember(result, pinnedRelease) { mergePinnedRelease(result?.items.orEmpty(), pinnedRelease) }
     val latestId = remember(releases) { latestReleaseId(releases) }
 
     Column(modifier.fillMaxSize()) {

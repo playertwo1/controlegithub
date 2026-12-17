@@ -105,11 +105,11 @@ internal fun formatByteSize(bytes: Long): String {
 }
 
 internal class GitHubReleasePager(
-    client: GitHubHttpClient,
-    accessToken: String,
-    repository: GitHubRepository,
-    cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null,
+    private val client: GitHubHttpClient,
+    private val accessToken: String,
+    private val repository: GitHubRepository,
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
 ) {
     private val pager =
         GitHubPaginator(
@@ -123,6 +123,16 @@ internal class GitHubReleasePager(
         )
 
     fun loadNext(): GitHubPageResult<GitHubRelease> = pager.loadNext()
+
+    fun loadSingleRelease(releaseId: Long): SingleReleaseLookupResult =
+        fetchSingleRelease(
+            client = client,
+            accessToken = accessToken,
+            repository = repository,
+            releaseId = releaseId,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+        )
 
     fun cancel() = pager.cancel()
 
