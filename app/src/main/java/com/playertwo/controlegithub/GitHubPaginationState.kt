@@ -1,13 +1,21 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 private const val GITHUB_SEARCH_RESULT_CAP = 1_000
@@ -233,6 +241,12 @@ internal class PagedListState<P : Any, T>(
         activePager?.let(cancelPager)
     }
 
+    suspend fun loadInitialIfNeeded() {
+        if (!loaded && !loading && errorMessage == null) {
+            loadNext()
+        }
+    }
+
     suspend fun loadNext() {
         val targetPager = activePager ?: return
         if (loading || isExhausted) return
@@ -246,7 +260,8 @@ internal class PagedListState<P : Any, T>(
                 applyResult(result, targetPager)
             }
         } finally {
-            withContext(dispatchers.state) {
+            // NonCancellable: se o efeito for cancelado, o flag `loading` ainda precisa ser liberado.
+            withContext(NonCancellable + dispatchers.state) {
                 if (activePager === targetPager) {
                     loading = false
                 }
@@ -347,4 +362,27 @@ internal fun <P : Any, T> rememberPagedListState(
         onDispose { pager?.let(cancelPager) }
     }
     return state
+}
+
+@Composable
+internal fun PagedLoadMoreButton(
+    label: String,
+    loading: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = !loading,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Text(label)
+        }
+    }
 }

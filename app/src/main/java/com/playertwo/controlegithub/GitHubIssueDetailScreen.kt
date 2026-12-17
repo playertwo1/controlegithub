@@ -687,17 +687,11 @@ internal fun GitHubIssueDetailScreen(
                     )
                 }
                 if (hasMoreComments && commentsError == null) {
-                    TextButton(
+                    PagedLoadMoreButton(
+                        label = "Carregar mais comentários",
+                        loading = loadingComments,
                         onClick = { scope.launch { commentsState.loadNext() } },
-                        enabled = !loadingComments,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (loadingComments) {
-                            CircularProgressIndicator(strokeWidth = 2.dp)
-                        } else {
-                            Text("Carregar mais comentários")
-                        }
-                    }
+                    )
                 }
 
                 if (effectiveOffline) {
