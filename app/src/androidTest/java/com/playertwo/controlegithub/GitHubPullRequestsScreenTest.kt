@@ -187,8 +187,16 @@ class GitHubPullRequestsScreenTest {
             }
             compose.onNodeWithText("Fixture pull request").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Nenhuma verificação informada neste repositório e commit.").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("Nenhum status informado neste repositório e commit.").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Por @fixture-author").fetchSemanticsNodes().isNotEmpty()
+            }
+            // A lista é preguiçosa: rola até cada seção para que ela seja composta, independente da altura do cabeçalho.
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Verificações do commit"))
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Nenhuma verificação informada neste repositório e commit.").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Status do commit"))
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Nenhum status informado neste repositório e commit.").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Resultado combinado: Sucesso").assertDoesNotExist()
         }
