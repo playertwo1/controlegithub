@@ -661,10 +661,13 @@ private fun buildPullRequestFileThreads(threads: List<PullRequestInlineThread>):
 internal class GitHubPullRequestPager(
     client: GitHubHttpClient,
     accessToken: String,
-    filter: GitHubPullRequestFilter,
-    cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null,
+    private val filter: GitHubPullRequestFilter,
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val workFilter: WorkListFilter = WorkListFilter(),
 ) {
+    private val defaultPath = githubPullRequestsPath(filter)
+
     @Volatile private var metadata = GitHubPullRequestSearch(0, false, emptyList())
 
     @Volatile private var currentItems = emptyList<GitHubPullRequest>()
@@ -672,7 +675,7 @@ internal class GitHubPullRequestPager(
     private val pager =
         GitHubPaginator(
             client = client,
-            firstPath = githubPullRequestsPath(filter),
+            firstPath = githubPullRequestsPath(filter, workFilter),
             accessToken = accessToken,
             decode = { json ->
                 parseGitHubPullRequestSearch(json, filter).also { metadata = it }.items
@@ -695,6 +698,19 @@ internal class GitHubPullRequestPager(
             )
         }
         val result = pager.loadNext()
+        val offlineFallback =
+            resolveOfflineFilteredPullRequestFallback(
+                result = result,
+                filter = filter,
+                workFilter = workFilter,
+                cacheStore = cacheStore,
+                accountLogin = accountLogin,
+                defaultPath = defaultPath,
+            )
+        return offlineFallback ?: mapPageResult(result)
+    }
+
+    private fun mapPageResult(result: GitHubPageResult<GitHubPullRequest>): GitHubPullRequestPageResult {
         val current = metadata
         val hasNext =
             when (result) {
@@ -729,27 +745,44 @@ internal class GitHubPullRequestPager(
     fun cancel() = pager.cancel()
 }
 
+@Suppress("LongParameterList")
 internal class GitHubRepositoryPullRequestPager(
     client: GitHubHttpClient,
     accessToken: String,
     repository: String,
     state: GitHubRepositoryPullRequestState,
-    cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null,
-    decode: (String) -> List<GitHubPullRequest> = { parseGitHubRepositoryPullRequests(it, repository) },
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val decode: (String) -> List<GitHubPullRequest> = { parseGitHubRepositoryPullRequests(it, repository) },
+    private val workFilter: WorkListFilter = WorkListFilter(),
 ) {
+    private val defaultPath = githubRepositoryPullRequestsPath(repository, state)
+    private val activeDecode: (String) -> List<GitHubPullRequest> =
+        if (githubRepositoryPullRequestsUsesSearchEndpoint(workFilter)) {
+            { parseGitHubRepositoryPullRequestSearch(it, repository) }
+        } else {
+            decode
+        }
     private val pager =
         GitHubPaginator(
             client = client,
-            firstPath = githubRepositoryPullRequestsPath(repository, state),
+            firstPath = githubRepositoryPullRequestsPath(repository, state, workFilter),
             accessToken = accessToken,
-            decode = decode,
+            decode = activeDecode,
             itemKey = GitHubPullRequest::identity,
             cacheStore = cacheStore,
             accountLogin = accountLogin,
         )
 
-    fun loadNext(): GitHubPageResult<GitHubPullRequest> = pager.loadNext()
+    fun loadNext(): GitHubPageResult<GitHubPullRequest> =
+        resolveOfflineFilteredPageFallback(
+            result = pager.loadNext(),
+            workFilter = workFilter,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+            defaultPath = defaultPath,
+            decodeAndFilter = { payload -> filterPullRequestsLocally(decode(payload), workFilter) },
+        )
 
     fun cancel() = pager.cancel()
 }
