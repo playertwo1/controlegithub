@@ -467,8 +467,8 @@ class GitHubRepositoriesFilterScreenTest {
             compose.onNodeWithTag("repo_grid_columns_3").performClick()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_299"))
 
-            val starsBounds = compose.onNodeWithText("★ 21400").getUnclippedBoundsInRoot()
-            val languageBounds = compose.onNodeWithText("Kotlin").getUnclippedBoundsInRoot()
+            val starsBounds = compose.onNodeWithText("★ 21400", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val languageBounds = compose.onNodeWithText("Kotlin", useUnmergedTree = true).getUnclippedBoundsInRoot()
             val favoriteBounds =
                 compose
                     .onNodeWithContentDescription("Adicionar android/compose-samples aos favoritos")
