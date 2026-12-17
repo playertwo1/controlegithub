@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 private const val GITHUB_SEARCH_RESULT_CAP = 1_000
@@ -259,7 +260,8 @@ internal class PagedListState<P : Any, T>(
                 applyResult(result, targetPager)
             }
         } finally {
-            withContext(dispatchers.state) {
+            // NonCancellable: se o efeito for cancelado, o flag `loading` ainda precisa ser liberado.
+            withContext(NonCancellable + dispatchers.state) {
                 if (activePager === targetPager) {
                     loading = false
                 }
