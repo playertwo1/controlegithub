@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -414,10 +415,110 @@ class GitHubRepositoriesFilterScreenTest {
         }
     }
 
+    @Test fun exploreModeRefreshAndImeSearchReloadGlobalQueryWithoutReloadingMyRepositories() {
+        val searchBody = """{"total_count":1,"items":[{"id":199,"name":"compose-samples","full_name":"android/compose-samples","owner":{"login":"android"},"private":false,"description":null,"language":"Kotlin","stargazers_count":21400}]}"""
+        RepositoryFixtureApi(searchOverride = searchBody).use { api ->
+            showRepositories(api)
+            awaitRepositories(api)
+            assertEquals(1, api.requestCount.get())
+
+            compose.onNodeWithTag("global_search_mode_chip").performClick()
+            compose.onNodeWithContentDescription("Atualizar busca no GitHub").assertIsDisplayed().assertIsEnabled()
+
+            compose.onNodeWithTag("global_search_input").performTextInput("compose")
+            compose.onNodeWithTag("global_search_input").performImeAction()
+            compose.waitUntil(30_000) {
+                api.searchRequestCount.get() == 1 &&
+                    compose.onAllNodesWithTag("repo_card_199").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithContentDescription("Atualizar busca no GitHub").performClick()
+            compose.waitUntil(30_000) {
+                api.searchRequestCount.get() == 2
+            }
+            // Reloading Explore must not trigger a My Repositories reload.
+            assertEquals(1, api.requestCount.get())
+        }
+    }
+
+    @Test fun exploreModeRefreshIsDisabledWhenOffline() {
+        RepositoryFixtureApi().use { api ->
+            showRepositories(api, isOffline = true)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("global_search_mode_chip").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("global_search_mode_chip").performClick()
+            compose.onNodeWithContentDescription("Atualizar busca no GitHub").assertIsNotEnabled()
+        }
+    }
+
+    @Test fun threeColumnCardStacksMetadataAbove48dpFavoriteButton() {
+        val searchBody = """{"total_count":1,"items":[{"id":299,"name":"compose-samples","full_name":"android/compose-samples","owner":{"login":"android"},"private":false,"description":null,"language":"Kotlin","stargazers_count":21400}]}"""
+        RepositoryFixtureApi(searchOverride = searchBody).use { api ->
+            showRepositories(api)
+            awaitRepositories(api)
+            compose.onNodeWithTag("global_search_mode_chip").performClick()
+            compose.onNodeWithTag("global_search_input").performTextInput("compose")
+            closeSoftKeyboard()
+            compose.onNodeWithTag("global_search_submit_button").performClick()
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithTag("repo_grid_columns_3").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_grid_columns_3").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("repo_card_299"))
+
+            val starsBounds = compose.onNodeWithText("★ 21400", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val languageBounds = compose.onNodeWithText("Kotlin", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val favoriteBounds =
+                compose
+                    .onNodeWithContentDescription("Adicionar android/compose-samples aos favoritos")
+                    .getUnclippedBoundsInRoot()
+
+            assert(favoriteBounds.right - favoriteBounds.left >= 48.dp)
+            assert(favoriteBounds.bottom - favoriteBounds.top >= 48.dp)
+            assert(starsBounds.bottom <= favoriteBounds.top)
+            assert(languageBounds.bottom <= favoriteBounds.top)
+        }
+    }
+
+    @Test fun recentRepositoriesUpdateReactivelyOnVisitAndClear() {
+        val recentStore = InMemoryRecentRepositoriesStore()
+        RepositoryFixtureApi().use { api ->
+            showRepositories(api, recentStore = recentStore)
+            awaitRepositories(api)
+            compose.onNodeWithTag("recent_repositories_section").assertDoesNotExist()
+
+            runBlocking {
+                recentStore.recordVisit(
+                    "fixture-user",
+                    RecentRepositoryEntry(
+                        id = 1L,
+                        owner = "acme",
+                        name = "Mobile",
+                        fullName = "acme/Mobile",
+                        isPrivate = true,
+                    ),
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("recent_repositories_section").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            runBlocking {
+                recentStore.clear("fixture-user")
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("recent_repositories_section").fetchSemanticsNodes().isEmpty()
+            }
+        }
+    }
+
     private fun showRepositories(
         api: RepositoryFixtureApi,
         accountLogin: MutableState<String> = mutableStateOf("fixture-user"),
         themeMode: AppThemeMode = AppThemeMode.LIGHT,
+        isOffline: Boolean = false,
+        recentStore: RecentRepositoriesStore? = null,
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val isolatedGrid =
@@ -430,27 +531,30 @@ class GitHubRepositoriesFilterScreenTest {
         compose.setContent {
             val currentLogin = accountLogin.value
             val session =
-                remember(currentLogin) {
+                remember(currentLogin, isOffline) {
                     GitHubSession(
                         GitHubUser(currentLogin, "https://github.com/$currentLogin"),
                         SessionCredentials("instrumentation-fixture-token-$currentLogin"), // cada conta tem seu token
+                        isOffline = isOffline,
                     )
                 }
             ControleTheme(themeMode) {
-                GitHubRepositoriesScreen(
-                    modifier = Modifier,
-                    client = client,
-                    session = session,
-                    sessionRestoring = false,
-                    sessionStorageError = false,
-                    sessionExpired = false,
-                    onConnected = { true },
-                    onSessionExpired = {},
-                    onLogout = {},
-                    onAppearance = {},
-                    favoritesStore = favorites,
-                    gridPreferences = isolatedGrid,
-                )
+                CompositionLocalProvider(LocalRecentRepositoriesStore provides recentStore) {
+                    GitHubRepositoriesScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        sessionExpired = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onAppearance = {},
+                        favoritesStore = favorites,
+                        gridPreferences = isolatedGrid,
+                    )
+                }
             }
         }
     }
@@ -486,6 +590,7 @@ class GitHubRepositoriesFilterScreenTest {
         private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
         val requestCount = AtomicInteger()
+        val searchRequestCount = AtomicInteger()
         private val firstPageBody =
             (
                 firstPageOverride ?: """[
@@ -527,6 +632,7 @@ class GitHubRepositoriesFilterScreenTest {
                                 return@use
                             }
                             if (searchOverride != null && requestLine.contains("/search/repositories")) {
+                                searchRequestCount.incrementAndGet()
                                 val body = searchOverride.toByteArray(StandardCharsets.UTF_8)
                                 val headers =
                                     (
