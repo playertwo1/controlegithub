@@ -614,7 +614,6 @@ internal val GitHubIssueSaver: Saver<GitHubIssue?, Any> =
                 assignees = assignees,
                 labels = labels,
                 updatedAt = updatedAtMillis?.let(Instant::ofEpochMilli),
-                createdAt = (saved.getOrNull(7) as? Long)?.let(Instant::ofEpochMilli),
             )
         },
     )
@@ -655,6 +654,7 @@ internal val GitHubPullRequestSaver: Saver<GitHubPullRequest?, Any> =
                 author = author,
                 labels = labels,
                 updatedAt = updatedAtMillis?.let(Instant::ofEpochMilli),
+                createdAt = (saved.getOrNull(7) as? Long)?.let(Instant::ofEpochMilli),
             )
         },
     )
