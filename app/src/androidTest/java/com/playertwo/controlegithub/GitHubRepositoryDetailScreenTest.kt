@@ -1355,7 +1355,8 @@ class GitHubRepositoryDetailScreenTest {
                             }
                             val isSocialRequest =
                                 requestLine.contains("/user/starred/") ||
-                                    requestLine.contains("/subscription ")
+                                    requestLine.contains("/subscription ") ||
+                                    requestLine.startsWith("POST /graphql")
                             if (!isSocialRequest) {
                                 requestCount.incrementAndGet()
                             }
