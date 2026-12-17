@@ -170,52 +170,86 @@ private fun JSONObject.optionalIssueString(key: String): String? =
         else -> throw IOException("Issue inválida")
     }
 
+@Suppress("LongParameterList")
 internal class GitHubIssuePager(
     client: GitHubHttpClient,
     accessToken: String,
     scope: GitHubIssueScope,
     state: GitHubIssueState,
-    cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null,
-    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it) },
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it) },
+    private val workFilter: WorkListFilter = WorkListFilter(),
 ) {
+    private val defaultPath = githubIssuesPath(scope, state)
+    private val activeDecode: (String) -> List<GitHubIssue> =
+        if (githubIssuesUsesSearchEndpoint(workFilter)) {
+            { parseGitHubIssueSearch(it) }
+        } else {
+            decode
+        }
     private val pager =
         GitHubPaginator(
             client = client,
-            firstPath = githubIssuesPath(scope, state),
+            firstPath = githubIssuesPath(scope, state, workFilter),
             accessToken = accessToken,
-            decode = decode,
+            decode = activeDecode,
             itemKey = GitHubIssue::identity,
             cacheStore = cacheStore,
             accountLogin = accountLogin,
         )
 
-    fun loadNext(): GitHubPageResult<GitHubIssue> = pager.loadNext()
+    fun loadNext(): GitHubPageResult<GitHubIssue> =
+        resolveOfflineFilteredPageFallback(
+            result = pager.loadNext(),
+            workFilter = workFilter,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+            defaultPath = defaultPath,
+            decodeAndFilter = { payload -> filterIssuesLocally(decode(payload), workFilter) },
+        )
 
     fun cancel() = pager.cancel()
 }
 
+@Suppress("LongParameterList")
 internal class GitHubRepositoryIssuePager(
     client: GitHubHttpClient,
     accessToken: String,
     repository: String,
     state: GitHubIssueState,
-    cacheStore: GitHubCacheStore? = null,
-    accountLogin: String? = null,
-    decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it, fallbackRepository = repository) },
+    private val cacheStore: GitHubCacheStore? = null,
+    private val accountLogin: String? = null,
+    private val decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it, fallbackRepository = repository) },
+    private val workFilter: WorkListFilter = WorkListFilter(),
 ) {
+    private val defaultPath = githubRepositoryIssuesPath(repository, state)
+    private val activeDecode: (String) -> List<GitHubIssue> =
+        if (githubRepositoryIssuesUsesSearchEndpoint(workFilter)) {
+            { parseGitHubIssueSearch(it, fallbackRepository = repository) }
+        } else {
+            decode
+        }
     private val pager =
         GitHubPaginator(
             client = client,
-            firstPath = githubRepositoryIssuesPath(repository, state),
+            firstPath = githubRepositoryIssuesPath(repository, state, workFilter),
             accessToken = accessToken,
-            decode = decode,
+            decode = activeDecode,
             itemKey = GitHubIssue::identity,
             cacheStore = cacheStore,
             accountLogin = accountLogin,
         )
 
-    fun loadNext(): GitHubPageResult<GitHubIssue> = pager.loadNext()
+    fun loadNext(): GitHubPageResult<GitHubIssue> =
+        resolveOfflineFilteredPageFallback(
+            result = pager.loadNext(),
+            workFilter = workFilter,
+            cacheStore = cacheStore,
+            accountLogin = accountLogin,
+            defaultPath = defaultPath,
+            decodeAndFilter = { payload -> filterIssuesLocally(decode(payload), workFilter) },
+        )
 
     fun cancel() = pager.cancel()
 }

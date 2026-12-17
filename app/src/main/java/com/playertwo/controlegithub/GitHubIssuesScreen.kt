@@ -103,9 +103,15 @@ internal fun GitHubIssuesScreen(
     }
     var selectedScope by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubIssueScope.ASSIGNED) }
     var selectedState by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubIssueState.OPEN) }
+    var workFilter by rememberSaveable(session?.user?.login, stateSaver = WorkListFilterSaver) {
+        mutableStateOf(WorkListFilter())
+    }
+    val (searchSubmitVersion, triggerSearchSubmit) = rememberSearchSubmitTrigger()
+    val effectiveFilter = rememberDebouncedWorkFilter(workFilter, searchSubmitVersion)
+    val pagerFilter = if (session?.isOffline == true) WorkListFilter() else effectiveFilter
     var refreshVersion by rememberSaveable(session?.user?.login) { mutableIntStateOf(0) }
     val pager =
-        remember(client, session?.accessToken, selectedScope, selectedState, refreshVersion, cacheStore) {
+        remember(client, session?.accessToken, selectedScope, selectedState, pagerFilter, refreshVersion, cacheStore) {
             session?.let {
                 GitHubIssuePager(
                     client = client,
@@ -114,6 +120,7 @@ internal fun GitHubIssuesScreen(
                     state = selectedState,
                     cacheStore = cacheStore,
                     accountLogin = it.user.login,
+                    workFilter = pagerFilter,
                 )
             }
         }
@@ -132,6 +139,22 @@ internal fun GitHubIssuesScreen(
                 ),
         )
     val issues = issuesState.items
+    val visibleIssues =
+        remember(issues, effectiveFilter, session?.isOffline) {
+            if (session?.isOffline == true) filterIssuesLocally(issues, effectiveFilter) else issues
+        }
+    var knownLabels by remember(session?.user?.login) { mutableStateOf(emptyList<String>()) }
+    var knownAuthors by remember(session?.user?.login) {
+        mutableStateOf(listOfNotNull(session?.user?.login))
+    }
+    LaunchedEffect(issues, session?.user?.login) {
+        knownLabels = mergeDistinctSortedLabels(knownLabels, issues.flatMap(GitHubIssue::labels))
+        knownAuthors =
+            mergeDistinctSortedAuthors(
+                knownAuthors,
+                issues.mapNotNull(GitHubIssue::author) + listOfNotNull(session?.user?.login),
+            )
+    }
     val hasNext = issuesState.hasNext
     val loaded = issuesState.loaded
     val loading = issuesState.loading
@@ -256,7 +279,7 @@ internal fun GitHubIssuesScreen(
         GitHubIssuesKanbanView(
             modifier = modifier,
             session = session,
-            issues = issues,
+            issues = visibleIssues,
             selectedScope = selectedScope,
             selectedState = selectedState,
             loading = loading,
@@ -375,8 +398,20 @@ internal fun GitHubIssuesScreen(
                             onStateChange = { selectedState = it },
                         )
                     }
+                    item(key = "issues-search-filter") {
+                        WorkListSearchFilterBar(
+                            filter = workFilter,
+                            onFilterChange = { workFilter = it },
+                            onSubmitSearch = triggerSearchSubmit,
+                            searchLabel = "Buscar issues",
+                            searchPlaceholder = "Título, número ou termo",
+                            availableLabels = knownLabels,
+                            availableAuthors = knownAuthors,
+                            tagPrefix = "issues",
+                        )
+                    }
                     item(key = "issues-loading") {
-                        if (loading && issues.isEmpty()) {
+                        if (loading && visibleIssues.isEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                 Text("Carregando issues…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -398,13 +433,21 @@ internal fun GitHubIssuesScreen(
                         }
                     }
                     item(key = "issues-empty") {
-                        if (loaded && issues.isEmpty() && errorMessage == null) {
-                            Text("Nenhuma issue encontrada com estes filtros.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (loaded && visibleIssues.isEmpty() && errorMessage == null) {
+                            WorkListEmptyState(
+                                hasActiveFilters = workFilter.hasActiveFilters,
+                                defaultMessage = "Nenhuma issue encontrada com estes filtros.",
+                                filteredMessage = "Nenhuma issue corresponde à busca ou aos filtros ativos.",
+                                onClearFilters = { workFilter = workFilter.cleared() },
+                                tagPrefix = "issues",
+                            )
                         } else {
                             Spacer(Modifier.height(0.dp))
                         }
                     }
-                    items(issues, key = GitHubIssue::identity) { issue -> GitHubIssueCard(issue) { openIssueDetail(issue) } }
+                    items(visibleIssues, key = GitHubIssue::identity) { issue ->
+                        GitHubIssueCard(issue) { openIssueDetail(issue) }
+                    }
                     item(key = "issues-more") {
                         if (hasNext && errorMessage == null) {
                             TextButton(

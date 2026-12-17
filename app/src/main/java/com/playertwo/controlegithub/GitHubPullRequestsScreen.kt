@@ -71,9 +71,15 @@ internal fun GitHubPullRequestsScreen(
     cacheStore: GitHubCacheStore? = null,
 ) {
     var selectedFilter by rememberSaveable(session?.user?.login) { mutableStateOf(GitHubPullRequestFilter.OPEN) }
+    var workFilter by rememberSaveable(session?.user?.login, stateSaver = WorkListFilterSaver) {
+        mutableStateOf(WorkListFilter())
+    }
+    val (searchSubmitVersion, triggerSearchSubmit) = rememberSearchSubmitTrigger()
+    val effectiveFilter = rememberDebouncedWorkFilter(workFilter, searchSubmitVersion)
+    val pagerFilter = if (session?.isOffline == true) WorkListFilter() else effectiveFilter
     var refreshVersion by rememberSaveable(session?.user?.login) { mutableIntStateOf(0) }
     val pager =
-        remember(client, session?.accessToken, selectedFilter, refreshVersion, cacheStore) {
+        remember(client, session?.accessToken, selectedFilter, pagerFilter, refreshVersion, cacheStore) {
             session?.let {
                 GitHubPullRequestPager(
                     client = client,
@@ -81,6 +87,7 @@ internal fun GitHubPullRequestsScreen(
                     filter = selectedFilter,
                     cacheStore = cacheStore,
                     accountLogin = it.user.login,
+                    workFilter = pagerFilter,
                 )
             }
         }
@@ -99,6 +106,22 @@ internal fun GitHubPullRequestsScreen(
                 ),
         )
     val pullRequests = pullRequestsState.items
+    val visiblePullRequests =
+        remember(pullRequests, effectiveFilter, session?.isOffline) {
+            if (session?.isOffline == true) filterPullRequestsLocally(pullRequests, effectiveFilter) else pullRequests
+        }
+    var knownLabels by remember(session?.user?.login) { mutableStateOf(emptyList<String>()) }
+    var knownAuthors by remember(session?.user?.login) {
+        mutableStateOf(listOfNotNull(session?.user?.login))
+    }
+    LaunchedEffect(pullRequests, session?.user?.login) {
+        knownLabels = mergeDistinctSortedLabels(knownLabels, pullRequests.flatMap(GitHubPullRequest::labels))
+        knownAuthors =
+            mergeDistinctSortedAuthors(
+                knownAuthors,
+                pullRequests.mapNotNull(GitHubPullRequest::author) + listOfNotNull(session?.user?.login),
+            )
+    }
     val hasNext = pullRequestsState.hasNext
     val loaded = pullRequestsState.loaded
     val loading = pullRequestsState.loading
@@ -238,6 +261,18 @@ internal fun GitHubPullRequestsScreen(
                         }
                     }
                 }
+                item(key = "pull-requests-search-filter") {
+                    WorkListSearchFilterBar(
+                        filter = workFilter,
+                        onFilterChange = { workFilter = it },
+                        onSubmitSearch = triggerSearchSubmit,
+                        searchLabel = "Buscar pull requests",
+                        searchPlaceholder = "Título, número ou termo",
+                        availableLabels = knownLabels,
+                        availableAuthors = knownAuthors,
+                        tagPrefix = "pulls",
+                    )
+                }
                 if (incomplete) {
                     item(key = "pull-requests-incomplete") {
                         Text(
@@ -247,7 +282,7 @@ internal fun GitHubPullRequestsScreen(
                     }
                 }
                 item(key = "pull-requests-loading") {
-                    if (loading && pullRequests.isEmpty()) LoadingPullRequests("Carregando pull requests…")
+                    if (loading && visiblePullRequests.isEmpty()) LoadingPullRequests("Carregando pull requests…")
                 }
                 item(key = "pull-requests-error") {
                     errorMessage?.let { message ->
@@ -260,11 +295,17 @@ internal fun GitHubPullRequestsScreen(
                     }
                 }
                 item(key = "pull-requests-empty") {
-                    if (loaded && pullRequests.isEmpty() && errorMessage == null) {
-                        Text("Nenhum pull request encontrado com este filtro.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (loaded && visiblePullRequests.isEmpty() && errorMessage == null) {
+                        WorkListEmptyState(
+                            hasActiveFilters = workFilter.hasActiveFilters,
+                            defaultMessage = "Nenhum pull request encontrado com este filtro.",
+                            filteredMessage = "Nenhum pull request corresponde à busca ou aos filtros ativos.",
+                            onClearFilters = { workFilter = workFilter.cleared() },
+                            tagPrefix = "pulls",
+                        )
                     }
                 }
-                items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
+                items(visiblePullRequests, key = GitHubPullRequest::identity) { pullRequest ->
                     PullRequestCard(pullRequest) {
                         if (appNavigator != null) {
                             appNavigator.push(
