@@ -202,7 +202,7 @@ class PullRequestMergeAndDiffUiTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_diff_block").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Verificações do commit"))
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_diff_block"))
             compose.waitForIdle()
 
             compose.onNodeWithTag("pr_diff_block").assertIsDisplayed()
