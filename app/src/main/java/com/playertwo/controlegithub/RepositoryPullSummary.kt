@@ -15,8 +15,7 @@ internal data class RepositoryPullSummary(
 
     fun fullLabel(): String = "$open PRs abertos · $green verdes para merge · $needsReview para revisar"
 
-    fun accessibilityLabel(): String =
-        "$open pull requests abertos, $green verdes para merge, $needsReview precisam ser vistos"
+    fun accessibilityLabel(): String = "$open pull requests abertos, $green verdes, $needsReview a revisar"
 }
 
 internal const val PULL_SUMMARY_BATCH_SIZE = 20
@@ -41,8 +40,10 @@ internal fun buildRepositoryPullSummaryQuery(repositories: List<String>): String
     }
 }
 
-internal fun buildRepositoryPullSummaryBody(repositories: List<String>): String =
-    JSONObject().put("query", buildRepositoryPullSummaryQuery(repositories)).toString()
+internal fun buildRepositoryPullSummaryBody(repositories: List<String>): String {
+    val query = buildRepositoryPullSummaryQuery(repositories)
+    return JSONObject().put("query", query).toString()
+}
 
 private fun JSONObject.ciRollupState(): String? =
     optJSONObject("commits")

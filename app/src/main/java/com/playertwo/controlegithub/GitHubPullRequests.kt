@@ -1186,5 +1186,7 @@ private const val HTTP_METHOD_NOT_ALLOWED = 405
 private const val HTTP_CONFLICT = 409
 private const val HTTP_UNPROCESSABLE_ENTITY = 422
 
-private fun JSONObject.optionalInstant(key: String): Instant? =
-    optionalString(key)?.let { raw -> runCatching { Instant.parse(raw) }.getOrNull() }
+private fun JSONObject.optionalInstant(key: String): Instant? {
+    val raw = optionalString(key) ?: return null
+    return runCatching { Instant.parse(raw) }.getOrNull()
+}
