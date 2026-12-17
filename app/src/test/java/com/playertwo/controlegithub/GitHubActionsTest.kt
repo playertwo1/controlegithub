@@ -1,10 +1,27 @@
 package com.playertwo.controlegithub
 
+import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetSocketAddress
+import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
 
 class GitHubActionsTest {
+    private val sampleRepository =
+        GitHubRepository(
+            id = 1L,
+            name = "controlegithub",
+            fullName = "playertwo1/controlegithub",
+            owner = "playertwo1",
+            isPrivate = false,
+            description = null,
+            language = "Kotlin",
+            stars = 10,
+        )
+
     @Test
     fun workflowEventLabelMapsCommonWebhookEventsToPortuguese() {
         assertEquals("Push", workflowEventLabel("push"))
@@ -44,5 +61,241 @@ class GitHubActionsTest {
 
         assertEquals("Estado desconhecido", actionJobStatusLabel(rawCode))
         assertFalse(actionJobStatusLabel(rawCode).contains(rawCode))
+    }
+
+    @Test
+    fun cancellingStatusMapsToPortugueseLabel() {
+        assertEquals("Cancelando", workflowRunStatusLabel("cancelling"))
+        assertEquals("Cancelando", workflowRunStatusLabel("CANCELLING"))
+    }
+
+    @Test
+    fun availableWorkflowRunActionsMatchesActiveAndCompletedStates() {
+        val activeStatuses = listOf("queued", "requested", "waiting", "pending", "in_progress")
+        for (status in activeStatuses) {
+            val run = sampleRun(status = status, conclusion = null)
+            assertTrue("Expected cancellable for $status", canCancelWorkflowRun(run))
+            assertFalse(canRerunAllJobs(run))
+            assertFalse(canRerunFailedJobs(run))
+            assertEquals(listOf(GitHubWorkflowRunAction.CANCEL), availableWorkflowRunActions(run))
+        }
+
+        val failedConclusions = listOf("failure", "timed_out", "cancelled")
+        for (conclusion in failedConclusions) {
+            val run = sampleRun(status = "completed", conclusion = conclusion)
+            assertFalse(canCancelWorkflowRun(run))
+            assertTrue(canRerunAllJobs(run))
+            assertTrue("Expected rerun failed for $conclusion", canRerunFailedJobs(run))
+            assertEquals(
+                listOf(GitHubWorkflowRunAction.RERUN_FAILED_JOBS, GitHubWorkflowRunAction.RERUN_ALL_JOBS),
+                availableWorkflowRunActions(run),
+            )
+        }
+
+        val nonFailedCompleted = listOf("success", "neutral", "skipped", null)
+        for (conclusion in nonFailedCompleted) {
+            val run = sampleRun(status = "completed", conclusion = conclusion)
+            assertFalse(canCancelWorkflowRun(run))
+            assertTrue(canRerunAllJobs(run))
+            assertFalse(canRerunFailedJobs(run))
+            assertEquals(listOf(GitHubWorkflowRunAction.RERUN_ALL_JOBS), availableWorkflowRunActions(run))
+        }
+
+        val cancellingRun = sampleRun(status = "cancelling", conclusion = null)
+        assertEquals(emptyList<GitHubWorkflowRunAction>(), availableWorkflowRunActions(cancellingRun))
+    }
+
+    @Test
+    fun rerunFailedJobsSendsAuthenticatedPostAndAccepts201() =
+        fixture(status = 201, body = "{}").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val result = actions.rerunFailedJobs(9001L)
+
+            assertEquals(GitHubActionRunMutationResult.Success(201), result)
+            assertEquals(1, fixture.requestCount)
+            assertEquals("POST", fixture.requestMethod.get())
+            assertEquals(
+                "/repos/playertwo1/controlegithub/actions/runs/9001/rerun-failed-jobs",
+                fixture.requestPath.get(),
+            )
+            assertEquals("Bearer test-token", fixture.authorizationHeader.get())
+        }
+
+    @Test
+    fun rerunAllJobsSendsAuthenticatedPostAndAccepts201() =
+        fixture(status = 201, body = "{}").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val result = actions.rerunAllJobs(9002L)
+
+            assertEquals(GitHubActionRunMutationResult.Success(201), result)
+            assertEquals(1, fixture.requestCount)
+            assertEquals("POST", fixture.requestMethod.get())
+            assertEquals(
+                "/repos/playertwo1/controlegithub/actions/runs/9002/rerun",
+                fixture.requestPath.get(),
+            )
+            assertEquals("Bearer test-token", fixture.authorizationHeader.get())
+        }
+
+    @Test
+    fun cancelRunSendsAuthenticatedPostAndAccepts202() =
+        fixture(status = 202, body = "{}").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val result = actions.cancelRun(9003L)
+
+            assertEquals(GitHubActionRunMutationResult.Success(202), result)
+            assertEquals(1, fixture.requestCount)
+            assertEquals("POST", fixture.requestMethod.get())
+            assertEquals(
+                "/repos/playertwo1/controlegithub/actions/runs/9003/cancel",
+                fixture.requestPath.get(),
+            )
+            assertEquals("Bearer test-token", fixture.authorizationHeader.get())
+        }
+
+    @Test
+    fun mutationMethodsShortCircuitWhenOfflineWithoutNetworkCall() =
+        fixture(status = 201, body = "{}").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            assertEquals(GitHubActionRunMutationResult.Offline, actions.rerunFailedJobs(9001L, isOffline = true))
+            assertEquals(GitHubActionRunMutationResult.Offline, actions.rerunAllJobs(9001L, isOffline = true))
+            assertEquals(GitHubActionRunMutationResult.Offline, actions.cancelRun(9001L, isOffline = true))
+            assertEquals(0, fixture.requestCount)
+        }
+
+    @Test
+    fun mutationErrorMappingHandles401_403_404_409AndRateLimit() {
+        val cases =
+            listOf(
+                Triple(401, GitHubHttpError.UNAUTHORIZED, "sessão expirou"),
+                Triple(403, GitHubHttpError.FORBIDDEN, "permissão"),
+                Triple(404, GitHubHttpError.NOT_FOUND, "não foi encontrada"),
+                Triple(409, GitHubHttpError.UNEXPECTED, "cancelar"),
+            )
+
+        for ((status, expectedError, expectedSnippet) in cases) {
+            fixture(status = status, body = """{"message":"error $status"}""").use { fixture ->
+                val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+                val result = actions.cancelRun(9003L)
+
+                assertTrue("Expected Failure for HTTP $status", result is GitHubActionRunMutationResult.Failure)
+                val failure = result as GitHubActionRunMutationResult.Failure
+                assertEquals(status, failure.statusCode)
+                assertEquals(expectedError, failure.error)
+                val message =
+                    workflowRunMutationErrorMessage(
+                        action = GitHubWorkflowRunAction.CANCEL,
+                        error = failure.error,
+                        statusCode = failure.statusCode,
+                    )
+                assertTrue(
+                    "Expected '$expectedSnippet' in '$message'",
+                    message.contains(expectedSnippet, ignoreCase = true),
+                )
+            }
+        }
+
+        val rerunFailedConflict =
+            workflowRunMutationErrorMessage(
+                action = GitHubWorkflowRunAction.RERUN_FAILED_JOBS,
+                error = GitHubHttpError.UNEXPECTED,
+                statusCode = 409,
+            )
+        assertTrue(rerunFailedConflict.contains("jobs com falha", ignoreCase = true))
+
+        val rerunAllConflict =
+            workflowRunMutationErrorMessage(
+                action = GitHubWorkflowRunAction.RERUN_ALL_JOBS,
+                error = GitHubHttpError.UNEXPECTED,
+                statusCode = 409,
+            )
+        assertTrue(rerunAllConflict.contains("reexecutar", ignoreCase = true))
+
+        val rateLimited403 =
+            workflowRunMutationErrorMessage(
+                action = GitHubWorkflowRunAction.CANCEL,
+                error = GitHubHttpError.RATE_LIMITED,
+                statusCode = 403,
+            )
+        assertEquals(GitHubHttpError.RATE_LIMITED.userMessage, rateLimited403)
+    }
+
+    @Test
+    fun getRunParsesSingleWorkflowRunAndRejectsMismatchedRunId() {
+        val runJson =
+            """{"id":9001,"workflow_id":42,"name":"CI Android","run_number":17,""" +
+                """"event":"push","status":"cancelling","conclusion":null,"head_branch":"main"}"""
+        fixture(status = 200, body = runJson).use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val loaded = actions.getRun(9001L)
+            assertTrue(loaded is GitHubWorkflowRunResult.Loaded)
+            val run = (loaded as GitHubWorkflowRunResult.Loaded).run
+            assertEquals(9001L, run.id)
+            assertEquals("cancelling", run.status)
+            assertEquals("/repos/playertwo1/controlegithub/actions/runs/9001", fixture.requestPath.get())
+
+            val mismatched = actions.getRun(9999L)
+            assertTrue(mismatched is GitHubWorkflowRunResult.Failed)
+            assertEquals(GitHubHttpError.UNEXPECTED, (mismatched as GitHubWorkflowRunResult.Failed).error)
+        }
+    }
+
+    private fun sampleRun(
+        status: String,
+        conclusion: String?,
+    ) = GitHubWorkflowRun(
+        id = 9001L,
+        workflowId = 42L,
+        workflowName = "CI Android",
+        runNumber = 17L,
+        event = "push",
+        status = status,
+        conclusion = conclusion,
+        branch = "main",
+        createdAt = null,
+    )
+
+    private fun fixture(
+        status: Int,
+        body: String,
+    ): Fixture = Fixture(status, body)
+
+    private class Fixture(
+        private val status: Int,
+        private val body: String,
+    ) : AutoCloseable {
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requestPath = AtomicReference("")
+        val requestMethod = AtomicReference("")
+        val authorizationHeader = AtomicReference("")
+
+        @Volatile var requestCount = 0
+            private set
+
+        init {
+            server.createContext("/") { exchange ->
+                requestCount++
+                requestMethod.set(exchange.requestMethod)
+                requestPath.set(exchange.requestURI.rawPath)
+                authorizationHeader.set(exchange.requestHeaders.getFirst("Authorization") ?: "")
+                exchange.requestBody.use { it.readBytes() }
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.start()
+        }
+
+        fun client(): GitHubHttpClient = GitHubHttpClient(URI.create("http://127.0.0.1:${server.address.port}/"))
+
+        override fun close() {
+            server.stop(0)
+        }
     }
 }

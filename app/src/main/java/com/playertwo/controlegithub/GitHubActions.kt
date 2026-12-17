@@ -1,12 +1,55 @@
 package com.playertwo.controlegithub
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.format.DateTimeParseException
+
+private const val ACTIONS_HTTP_CREATED = 201
+private const val ACTIONS_HTTP_ACCEPTED = 202
+private const val ACTIONS_HTTP_UNAUTHORIZED = 401
+private const val ACTIONS_HTTP_FORBIDDEN = 403
+private const val ACTIONS_HTTP_NOT_FOUND = 404
+private const val ACTIONS_HTTP_CONFLICT = 409
+
+private val ACTIVE_WORKFLOW_RUN_STATUSES = setOf("queued", "requested", "waiting", "pending", "in_progress")
+private val RERUN_FAILED_CONCLUSIONS = setOf("failure", "timed_out", "cancelled")
+
+internal enum class GitHubWorkflowRunAction {
+    RERUN_FAILED_JOBS,
+    RERUN_ALL_JOBS,
+    CANCEL,
+}
+
+internal sealed interface GitHubActionRunMutationResult {
+    data class Success(
+        val statusCode: Int,
+    ) : GitHubActionRunMutationResult
+
+    data object Offline : GitHubActionRunMutationResult
+
+    data class Failure(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+        val retryAtEpochMillis: Long? = null,
+    ) : GitHubActionRunMutationResult
+}
+
+internal sealed interface GitHubWorkflowRunResult {
+    data class Loaded(
+        val run: GitHubWorkflowRun,
+    ) : GitHubWorkflowRunResult
+
+    data class Failed(
+        val error: GitHubHttpError,
+        val statusCode: Int? = null,
+        val retryAtEpochMillis: Long? = null,
+    ) : GitHubWorkflowRunResult
+}
 
 internal data class GitHubWorkflow(
     val id: Long,
@@ -45,28 +88,34 @@ internal fun parseGitHubWorkflows(json: String): List<GitHubWorkflow> =
         )
     }
 
-internal fun parseGitHubWorkflowRuns(json: String): List<GitHubWorkflowRun> =
-    parseActionsCollection(json, "workflow_runs") { item ->
-        val createdAt =
-            item.optionalSafeText("created_at")?.let { value ->
-                try {
-                    Instant.parse(value)
-                } catch (_: DateTimeParseException) {
-                    null
-                }
+internal fun parseGitHubWorkflowRuns(json: String): List<GitHubWorkflowRun> {
+    val mapper = ::parseGitHubWorkflowRunObject
+    return parseActionsCollection(json, "workflow_runs", mapper)
+}
+
+internal fun parseGitHubWorkflowRun(json: String): GitHubWorkflowRun = parseGitHubWorkflowRunObject(JSONObject(json))
+
+private fun parseGitHubWorkflowRunObject(item: JSONObject): GitHubWorkflowRun {
+    val createdAt =
+        item.optionalSafeText("created_at")?.let { value ->
+            try {
+                Instant.parse(value)
+            } catch (_: DateTimeParseException) {
+                null
             }
-        GitHubWorkflowRun(
-            id = item.requiredPositiveLong("id"),
-            workflowId = item.requiredPositiveLong("workflow_id"),
-            workflowName = item.optionalSafeText("name"),
-            runNumber = item.requiredPositiveLong("run_number"),
-            event = item.requiredSafeCode("event"),
-            status = item.requiredSafeCode("status"),
-            conclusion = item.optionalSafeCode("conclusion"),
-            branch = item.optionalSafeText("head_branch"),
-            createdAt = createdAt,
-        )
-    }
+        }
+    return GitHubWorkflowRun(
+        id = item.requiredPositiveLong("id"),
+        workflowId = item.requiredPositiveLong("workflow_id"),
+        workflowName = item.optionalSafeText("name"),
+        runNumber = item.requiredPositiveLong("run_number"),
+        event = item.requiredSafeCode("event"),
+        status = item.requiredSafeCode("status"),
+        conclusion = item.optionalSafeCode("conclusion"),
+        branch = item.optionalSafeText("head_branch"),
+        createdAt = createdAt,
+    )
+}
 
 internal fun parseGitHubActionJobs(json: String): List<GitHubActionJob> =
     parseActionsCollection(json, "jobs") { item ->
@@ -176,15 +225,167 @@ internal class GitHubActionsRepository(
         )
     }
 
+    fun getRun(runId: Long): GitHubWorkflowRunResult {
+        require(runId > 0)
+        val path = "${repositoryRoute()}/actions/runs/$runId"
+        return when (val result = client.get(path, accessToken = accessToken).execute()) {
+            is GitHubHttpResult.Success -> {
+                try {
+                    val run = parseGitHubWorkflowRun(result.body)
+                    require(run.id == runId)
+                    GitHubWorkflowRunResult.Loaded(run)
+                } catch (_: IOException) {
+                    GitHubWorkflowRunResult.Failed(GitHubHttpError.UNEXPECTED, result.statusCode)
+                } catch (_: JSONException) {
+                    GitHubWorkflowRunResult.Failed(GitHubHttpError.UNEXPECTED, result.statusCode)
+                } catch (_: IllegalArgumentException) {
+                    GitHubWorkflowRunResult.Failed(GitHubHttpError.UNEXPECTED, result.statusCode)
+                }
+            }
+
+            is GitHubHttpResult.Failure -> {
+                GitHubWorkflowRunResult.Failed(result.error, result.statusCode, result.retryAtEpochMillis)
+            }
+        }
+    }
+
+    fun rerunFailedJobs(
+        runId: Long,
+        isOffline: Boolean = false,
+    ): GitHubActionRunMutationResult = mutateRun(runId, "rerun-failed-jobs", isOffline)
+
+    fun rerunAllJobs(
+        runId: Long,
+        isOffline: Boolean = false,
+    ): GitHubActionRunMutationResult = mutateRun(runId, "rerun", isOffline)
+
+    fun cancelRun(
+        runId: Long,
+        isOffline: Boolean = false,
+    ): GitHubActionRunMutationResult = mutateRun(runId, "cancel", isOffline)
+
+    private fun mutateRun(
+        runId: Long,
+        actionSuffix: String,
+        isOffline: Boolean,
+    ): GitHubActionRunMutationResult {
+        require(runId > 0)
+        if (isOffline) return GitHubActionRunMutationResult.Offline
+        val path = "${repositoryRoute()}/actions/runs/$runId/$actionSuffix"
+        return when (val result = client.post(path, accessToken = accessToken).execute()) {
+            is GitHubHttpResult.Success -> {
+                if (result.statusCode == ACTIONS_HTTP_CREATED || result.statusCode == ACTIONS_HTTP_ACCEPTED) {
+                    GitHubActionRunMutationResult.Success(result.statusCode)
+                } else {
+                    GitHubActionRunMutationResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+                }
+            }
+
+            is GitHubHttpResult.Failure -> {
+                GitHubActionRunMutationResult.Failure(result.error, result.statusCode, result.retryAtEpochMillis)
+            }
+        }
+    }
+
     private fun <T> pager(
         path: String,
         decode: (String) -> List<T>,
         key: (T) -> String,
     ) = GitHubPaginator(client, path, accessToken, decode, key)
 
-    private fun repositoryRoute() = "/repos/${encodePathSegment(repository.owner)}/${encodePathSegment(repository.name)}"
+    private fun repositoryRoute(): String {
+        val owner = encodeActionsPathSegment(repository.owner)
+        val name = encodeActionsPathSegment(repository.name)
+        return "/repos/$owner/$name"
+    }
+}
 
-    private fun encodePathSegment(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+private fun encodeActionsPathSegment(value: String): String {
+    val encoded = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+    return encoded.replace("+", "%20")
+}
+
+internal const val WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE =
+    "Modo offline: conecte-se à internet para gerenciar execuções do GitHub Actions."
+
+internal fun canCancelWorkflowRun(run: GitHubWorkflowRun): Boolean {
+    val normalizedStatus = run.status.lowercase()
+    return normalizedStatus in ACTIVE_WORKFLOW_RUN_STATUSES
+}
+
+internal fun canRerunAllJobs(run: GitHubWorkflowRun): Boolean = run.status.equals("completed", ignoreCase = true)
+
+internal fun canRerunFailedJobs(run: GitHubWorkflowRun): Boolean {
+    val conclusion = run.conclusion?.lowercase()
+    return canRerunAllJobs(run) && conclusion in RERUN_FAILED_CONCLUSIONS
+}
+
+internal fun availableWorkflowRunActions(run: GitHubWorkflowRun): List<GitHubWorkflowRunAction> =
+    when {
+        canCancelWorkflowRun(run) -> {
+            listOf(GitHubWorkflowRunAction.CANCEL)
+        }
+
+        canRerunFailedJobs(run) -> {
+            listOf(GitHubWorkflowRunAction.RERUN_FAILED_JOBS, GitHubWorkflowRunAction.RERUN_ALL_JOBS)
+        }
+
+        canRerunAllJobs(run) -> {
+            listOf(GitHubWorkflowRunAction.RERUN_ALL_JOBS)
+        }
+
+        else -> {
+            emptyList()
+        }
+    }
+
+internal fun workflowRunMutationSuccessMessage(action: GitHubWorkflowRunAction): String =
+    when (action) {
+        GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> "Reexecução dos jobs com falha solicitada."
+        GitHubWorkflowRunAction.RERUN_ALL_JOBS -> "Reexecução de todos os jobs solicitada."
+        GitHubWorkflowRunAction.CANCEL -> "Cancelamento da execução solicitado."
+    }
+
+internal fun workflowRunMutationErrorMessage(
+    action: GitHubWorkflowRunAction,
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String {
+    if (error == GitHubHttpError.RATE_LIMITED) return error.userMessage
+    return when (statusCode) {
+        ACTIONS_HTTP_UNAUTHORIZED -> {
+            GitHubHttpError.UNAUTHORIZED.userMessage
+        }
+
+        ACTIONS_HTTP_FORBIDDEN -> {
+            "Você não tem permissão para gerenciar execuções do GitHub Actions neste repositório."
+        }
+
+        ACTIONS_HTTP_NOT_FOUND -> {
+            "Esta execução não foi encontrada ou não está disponível para sua conta."
+        }
+
+        ACTIONS_HTTP_CONFLICT -> {
+            when (action) {
+                GitHubWorkflowRunAction.CANCEL -> {
+                    "Não foi possível cancelar esta execução porque ela já foi concluída " +
+                        "ou não pode ser interrompida no estado atual."
+                }
+
+                GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> {
+                    "Não foi possível reexecutar os jobs com falha no estado atual desta execução."
+                }
+
+                GitHubWorkflowRunAction.RERUN_ALL_JOBS -> {
+                    "Não foi possível reexecutar esta execução no estado atual."
+                }
+            }
+        }
+
+        else -> {
+            error.userMessage
+        }
+    }
 }
 
 internal fun workflowEventLabel(event: String): String =
@@ -220,6 +421,7 @@ internal fun workflowRunStatusLabel(status: String): String =
     when (status.lowercase()) {
         "queued", "requested", "waiting", "pending" -> "Na fila"
         "in_progress" -> "Em andamento"
+        "cancelling" -> "Cancelando"
         "completed" -> "Concluída"
         else -> "Estado desconhecido"
     }

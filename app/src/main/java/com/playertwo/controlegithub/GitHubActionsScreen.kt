@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -19,14 +21,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,14 +71,16 @@ internal fun GitHubActionsScreen(
     onSessionExpired: () -> Unit,
     isOffline: Boolean = false,
     isActive: Boolean = true,
+    initialSelectedRun: GitHubWorkflowRun? = null,
 ) {
     val offlineReconnect = LocalOfflineReconnect.current
+    val scope = rememberCoroutineScope()
     var refreshVersion by remember(repository.id, accessToken) { mutableIntStateOf(0) }
     var selectedWorkflow by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowSaver) {
         mutableStateOf<GitHubWorkflow?>(null)
     }
     var selectedRun by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubWorkflowRunSaver) {
-        mutableStateOf<GitHubWorkflowRun?>(null)
+        mutableStateOf(initialSelectedRun)
     }
     var selectedJob by rememberSaveable(repository.id, repository.fullName, stateSaver = GitHubActionJobSaver) {
         mutableStateOf<GitHubActionJob?>(null)
@@ -82,6 +88,10 @@ internal fun GitHubActionsScreen(
     var allRuns by rememberSaveable(repository.id, repository.fullName) { mutableStateOf(false) }
     var sessionExpiryReported by remember(repository.id, accessToken) { mutableStateOf(false) }
     var activeLoading by remember { mutableStateOf(false) }
+    var pendingDialogAction by remember(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
+    var pendingMutation by remember(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
+    var actionFeedback by remember(selectedRun?.id) { mutableStateOf<String?>(null) }
+    var actionError by remember(selectedRun?.id) { mutableStateOf<String?>(null) }
     val actions =
         remember(client, accessToken, repository) {
             GitHubActionsRepository(client, accessToken, repository)
@@ -94,6 +104,82 @@ internal fun GitHubActionsScreen(
             allRuns -> "Todas as execuções"
             else -> "GitHub Actions"
         }
+
+    fun reportSessionExpired() {
+        if (!sessionExpiryReported) {
+            sessionExpiryReported = true
+            onSessionExpired()
+        }
+    }
+
+    suspend fun refreshSelectedRun(runId: Long) {
+        when (val refreshed = withContext(Dispatchers.IO) { actions.getRun(runId) }) {
+            is GitHubWorkflowRunResult.Loaded -> {
+                if (selectedRun?.id == runId) {
+                    selectedRun = refreshed.run
+                }
+            }
+
+            is GitHubWorkflowRunResult.Failed -> {
+                if (refreshed.error == GitHubHttpError.UNAUTHORIZED) {
+                    reportSessionExpired()
+                }
+            }
+        }
+    }
+
+    fun executeRunAction(
+        run: GitHubWorkflowRun,
+        action: GitHubWorkflowRunAction,
+    ) {
+        if (pendingMutation != null) return
+        pendingMutation = action
+        actionError = null
+        actionFeedback = null
+        scope.launch {
+            try {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        when (action) {
+                            GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> {
+                                actions.rerunFailedJobs(run.id, isOffline = isOffline)
+                            }
+
+                            GitHubWorkflowRunAction.RERUN_ALL_JOBS -> {
+                                actions.rerunAllJobs(run.id, isOffline = isOffline)
+                            }
+
+                            GitHubWorkflowRunAction.CANCEL -> {
+                                actions.cancelRun(run.id, isOffline = isOffline)
+                            }
+                        }
+                    }
+                if (selectedRun?.id != run.id) return@launch
+                when (result) {
+                    is GitHubActionRunMutationResult.Success -> {
+                        actionFeedback = workflowRunMutationSuccessMessage(action)
+                        refreshSelectedRun(run.id)
+                        refreshVersion++
+                    }
+
+                    GitHubActionRunMutationResult.Offline -> {
+                        actionError = WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE
+                    }
+
+                    is GitHubActionRunMutationResult.Failure -> {
+                        actionError = workflowRunMutationErrorMessage(action, result.error, result.statusCode)
+                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                            reportSessionExpired()
+                        }
+                    }
+                }
+            } finally {
+                if (selectedRun?.id == run.id) {
+                    pendingMutation = null
+                }
+            }
+        }
+    }
 
     fun back() {
         when {
@@ -130,16 +216,20 @@ internal fun GitHubActionsScreen(
                     if (isOffline) {
                         offlineReconnect?.invoke()
                     } else {
+                        val currentRun = selectedRun
+                        if (currentRun != null && selectedJob == null) {
+                            scope.launch { refreshSelectedRun(currentRun.id) }
+                        }
                         refreshVersion++
                     }
                 },
-                enabled = !activeLoading && (!isOffline || offlineReconnect != null),
+                enabled = !activeLoading && pendingMutation == null && (!isOffline || offlineReconnect != null),
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
         }
 
-        if (isOffline) {
+        if (isOffline && (selectedRun == null || selectedJob != null)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -171,12 +261,7 @@ internal fun GitHubActionsScreen(
                     runNumber = run?.runNumber,
                     onLoadingChange = { activeLoading = it },
                     onRetry = { refreshVersion++ },
-                    onSessionExpired = {
-                        if (!sessionExpiryReported) {
-                            sessionExpiryReported = true
-                            onSessionExpired()
-                        }
-                    },
+                    onSessionExpired = ::reportSessionExpired,
                 )
             }
 
@@ -188,23 +273,56 @@ internal fun GitHubActionsScreen(
                     Text("Status: ${workflowRunStatusLabel(run.status)}")
                     Text("Conclusão: ${workflowConclusionLabel(run.conclusion, run.status)}")
                     run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (isOffline) {
+                        AccessibleStatusBanner(
+                            text = WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE,
+                            isError = false,
+                            leadingIcon = Icons.Outlined.Info,
+                            actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                            actionTestTag = "actions_offline_reconnect_button",
+                            onAction = offlineReconnect,
+                            modifier = Modifier.testTag("actions_offline_banner"),
+                        )
+                    }
+                    WorkflowRunActionControls(
+                        run = run,
+                        isOffline = isOffline,
+                        pendingMutation = pendingMutation,
+                        actionFeedback = actionFeedback,
+                        actionError = actionError,
+                        onActionClick = { pendingDialogAction = it },
+                    )
                     AccessibleSectionHeading("Jobs", fontSize = 18.sp)
                 }
-                val pager = remember(actions, refreshVersion, run.id) { actions.jobs(run.id) }
-                ActionsPagedList(
-                    modifier = Modifier.weight(1f),
-                    pager = pager,
-                    itemKey = { it.id },
-                    emptyMessage = "Esta execução ainda não tem jobs disponíveis.",
-                    onLoadingChange = { activeLoading = it },
-                    onSessionExpired = onSessionExpired,
-                ) { job ->
-                    ActionsCard {
-                        Text(job.name, fontWeight = FontWeight.SemiBold)
-                        Text("Status: ${actionJobStatusLabel(job.status)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Conclusão: ${workflowConclusionLabel(job.conclusion, job.status)}")
-                        TextButton(onClick = { selectedJob = job }) { Text("Ver logs") }
+                if (!isOffline) {
+                    val pager = remember(actions, refreshVersion, run.id) { actions.jobs(run.id) }
+                    ActionsPagedList(
+                        modifier = Modifier.weight(1f),
+                        pager = pager,
+                        itemKey = { it.id },
+                        emptyMessage = "Esta execução ainda não tem jobs disponíveis.",
+                        onLoadingChange = { activeLoading = it },
+                        onSessionExpired = ::reportSessionExpired,
+                    ) { job ->
+                        ActionsCard {
+                            Text(job.name, fontWeight = FontWeight.SemiBold)
+                            Text("Status: ${actionJobStatusLabel(job.status)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Conclusão: ${workflowConclusionLabel(job.conclusion, job.status)}")
+                            TextButton(onClick = { selectedJob = job }) { Text("Ver logs") }
+                        }
                     }
+                }
+                pendingDialogAction?.let { dialogAction ->
+                    WorkflowRunActionConfirmDialog(
+                        run = run,
+                        repository = repository,
+                        action = dialogAction,
+                        onConfirm = {
+                            pendingDialogAction = null
+                            executeRunAction(run, dialogAction)
+                        },
+                        onDismiss = { pendingDialogAction = null },
+                    )
                 }
             }
 
@@ -262,6 +380,191 @@ internal fun GitHubActionsScreen(
             }
         }
     }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun WorkflowRunActionControls(
+    run: GitHubWorkflowRun,
+    isOffline: Boolean,
+    pendingMutation: GitHubWorkflowRunAction?,
+    actionFeedback: String?,
+    actionError: String?,
+    onActionClick: (GitHubWorkflowRunAction) -> Unit,
+) {
+    val availableActions = availableWorkflowRunActions(run)
+    if (availableActions.isEmpty() && actionFeedback == null && actionError == null) return
+
+    val controlsEnabled = !isOffline && pendingMutation == null
+    val hasRerunFailed = GitHubWorkflowRunAction.RERUN_FAILED_JOBS in availableActions
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        availableActions.forEach { action ->
+            WorkflowRunActionButton(
+                action = action,
+                isPrimary =
+                    action == GitHubWorkflowRunAction.RERUN_FAILED_JOBS ||
+                        (action == GitHubWorkflowRunAction.RERUN_ALL_JOBS && !hasRerunFailed),
+                enabled = controlsEnabled,
+                isSubmitting = pendingMutation == action,
+                onClick = { onActionClick(action) },
+            )
+        }
+        actionFeedback?.let { feedback ->
+            AccessibleStatusBanner(
+                text = feedback,
+                isError = false,
+                leadingIcon = Icons.Outlined.Info,
+                modifier = Modifier.testTag("actions_run_action_status_banner"),
+            )
+        }
+        actionError?.let { errorMessage ->
+            AccessibleStatusBanner(
+                text = errorMessage,
+                isError = true,
+                modifier = Modifier.testTag("actions_run_action_error_banner"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkflowRunActionButton(
+    action: GitHubWorkflowRunAction,
+    isPrimary: Boolean,
+    enabled: Boolean,
+    isSubmitting: Boolean,
+    onClick: () -> Unit,
+) {
+    val (label, submittingLabel, tag) =
+        when (action) {
+            GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> {
+                Triple("Reexecutar jobs com falha", "Reexecutando…", "actions_rerun_failed_button")
+            }
+
+            GitHubWorkflowRunAction.RERUN_ALL_JOBS -> {
+                Triple("Reexecutar todos os jobs", "Reexecutando…", "actions_rerun_all_button")
+            }
+
+            GitHubWorkflowRunAction.CANCEL -> {
+                Triple("Cancelar execução", "Cancelando…", "actions_cancel_run_button")
+            }
+        }
+    val buttonModifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag(tag)
+    if (isPrimary) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(12.dp),
+            modifier = buttonModifier,
+        ) {
+            WorkflowRunActionButtonContent(label, submittingLabel, isSubmitting, isPrimary = true)
+        }
+    } else {
+        val colors =
+            if (action == GitHubWorkflowRunAction.CANCEL) {
+                ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            } else {
+                ButtonDefaults.outlinedButtonColors()
+            }
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(12.dp),
+            colors = colors,
+            modifier = buttonModifier,
+        ) {
+            WorkflowRunActionButtonContent(label, submittingLabel, isSubmitting, isPrimary = false)
+        }
+    }
+}
+
+@Composable
+private fun WorkflowRunActionButtonContent(
+    label: String,
+    submittingLabel: String,
+    isSubmitting: Boolean,
+    isPrimary: Boolean,
+) {
+    if (isSubmitting) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(16.dp).testTag("actions_run_action_progress"),
+            strokeWidth = 2.dp,
+            color = if (isPrimary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(submittingLabel)
+    } else {
+        Text(label)
+    }
+}
+
+@Composable
+private fun WorkflowRunActionConfirmDialog(
+    run: GitHubWorkflowRun,
+    repository: GitHubRepository,
+    action: GitHubWorkflowRunAction,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val dialogTitle =
+        when (action) {
+            GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> "Reexecutar jobs com falha?"
+            GitHubWorkflowRunAction.RERUN_ALL_JOBS -> "Reexecutar todos os jobs?"
+            GitHubWorkflowRunAction.CANCEL -> "Cancelar execução?"
+        }
+    val dialogBody =
+        when (action) {
+            GitHubWorkflowRunAction.RERUN_FAILED_JOBS -> {
+                "Deseja reexecutar apenas os jobs com falha da execução #${run.runNumber} em ${repository.fullName}?"
+            }
+
+            GitHubWorkflowRunAction.RERUN_ALL_JOBS -> {
+                "Deseja reexecutar todos os jobs da execução #${run.runNumber} em ${repository.fullName}?"
+            }
+
+            GitHubWorkflowRunAction.CANCEL -> {
+                "Deseja cancelar a execução #${run.runNumber} em ${repository.fullName}? " +
+                    "Os jobs em andamento serão interrompidos."
+            }
+        }
+    val confirmLabel =
+        when (action) {
+            GitHubWorkflowRunAction.RERUN_FAILED_JOBS,
+            GitHubWorkflowRunAction.RERUN_ALL_JOBS,
+            -> "Reexecutar"
+
+            GitHubWorkflowRunAction.CANCEL -> "Cancelar execução"
+        }
+    val dismissLabel =
+        when (action) {
+            GitHubWorkflowRunAction.CANCEL -> "Voltar"
+            else -> "Cancelar"
+        }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(dialogTitle) },
+        text = { Text(dialogBody) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.minTouchTargetHeight().testTag("actions_run_action_confirm_button"),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minTouchTargetHeight().testTag("actions_run_action_dismiss_button"),
+            ) {
+                Text(dismissLabel)
+            }
+        },
+    )
 }
 
 @Composable
