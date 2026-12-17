@@ -217,4 +217,13 @@ internal object AppIcons {
             "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
         )
     }
+
+    val DoneAll: ImageVector by lazy {
+        pathIcon(
+            "Outlined.DoneAll",
+            "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7z" +
+                "m4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41z" +
+                "M.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z",
+        )
+    }
 }

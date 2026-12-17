@@ -357,6 +357,7 @@ class GitHubPullRequestsScreenTest {
                 api.detailRequests.get() == 1 &&
                     api.commentRequests.get() == 1 &&
                     api.reviewRequests.get() == 1 &&
+                    api.reviewCommentRequests.get() == 1 &&
                     api.fileRequests.get() == 1
             }
             assertEquals(0, api.checkRequests.get())
@@ -376,6 +377,7 @@ class GitHubPullRequestsScreenTest {
                 api.detailRequests.get() == 2 &&
                     api.commentRequests.get() == 2 &&
                     api.reviewRequests.get() == 2 &&
+                    api.reviewCommentRequests.get() == 2 &&
                     api.fileRequests.get() == 2
             }
             assertEquals(1, api.checkRequests.get())
@@ -470,6 +472,10 @@ private class PullRequestApi(
                                     """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
                                 }
 
+                                request.startsWith("GET /repos/owner/project/pulls/27/comments") -> {
+                                    "[]"
+                                }
+
                                 request.startsWith("GET /repos/owner/project/issues/27/comments") -> {
                                     """[{"id":66,"body":"Fixture PR comment","created_at":"2026-10-01T09:00:00Z","user":{"login":"commenter"}}]"""
                                 }
@@ -537,6 +543,7 @@ private class ConcurrentPullRequestDetailApi(
     val detailRequests = AtomicInteger()
     val commentRequests = AtomicInteger()
     val reviewRequests = AtomicInteger()
+    val reviewCommentRequests = AtomicInteger()
     val fileRequests = AtomicInteger()
     val checkRequests = AtomicInteger()
     val statusRequests = AtomicInteger()
@@ -574,6 +581,10 @@ private class ConcurrentPullRequestDetailApi(
                                         reviewRequests.incrementAndGet()
                                     }
 
+                                    request.startsWith("GET /repos/owner/project/pulls/27/comments") -> {
+                                        reviewCommentRequests.incrementAndGet()
+                                    }
+
                                     request.startsWith("GET /repos/owner/project/pulls/27/files") -> {
                                         fileRequests.incrementAndGet()
                                     }
@@ -592,6 +603,7 @@ private class ConcurrentPullRequestDetailApi(
                                         isDetail -> """{"number":27,"title":"Fixture pull request","state":"open","merged_at":null,"body":"Fixture PR description","user":{"login":"fixture-author"},"labels":[{"name":"ready"}],"head":{"ref":"feature-branch","sha":"$headSha","repo":{"full_name":"owner/project"}},"base":{"ref":"main","repo":{"full_name":"owner/project"}}}"""
                                         request.startsWith("GET /repos/owner/project/issues/27/comments") -> """[{"id":66,"body":"Fixture PR comment","created_at":"2026-10-01T09:00:00Z","user":{"login":"commenter"}}]"""
                                         request.startsWith("GET /repos/owner/project/pulls/27/reviews") -> """[{"id":77,"state":"APPROVED","submitted_at":"2026-10-01T10:00:00Z","user":{"login":"reviewer"}}]"""
+                                        request.startsWith("GET /repos/owner/project/pulls/27/comments") -> "[]"
                                         request.startsWith("GET /repos/owner/project/pulls/27/files") -> """[{"filename":"src/Foo.kt","status":"modified","additions":1,"deletions":1,"changes":2,"patch":"@@ -1 +1 @@\n-old line\n+new line"}]"""
                                         request.startsWith("GET /repos/owner/project/commits/$headSha/check-runs") -> """{"total_count":1,"check_runs":[{"id":1,"name":"build-fixture","status":"completed","conclusion":"success","head_sha":"$headSha"}]}"""
                                         request.startsWith("GET /repos/owner/project/commits/$headSha/status") -> """{"state":"success","sha":"$headSha","statuses":[{"id":2,"context":"lint-fixture","state":"success","description":"Fixture pass"}]}"""
