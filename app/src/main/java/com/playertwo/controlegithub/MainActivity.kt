@@ -40,11 +40,10 @@ import androidx.compose.ui.zIndex
 import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +62,32 @@ class MainActivity : ComponentActivity() {
                 onDispose { cacheStore.close() }
             }
             val draftStore = remember(context) { DataStoreMarkdownDraftStore(context) }
+            val sessionCleanup =
+                remember(
+                    cacheStore,
+                    draftStore,
+                    recentRepositoriesStore,
+                    kanbanStore,
+                    favoritesStore,
+                    favoriteOperations,
+                ) {
+                    SessionCleanup(
+                        cacheStore = cacheStore,
+                        draftStore = draftStore,
+                        recentRepositoriesStore = recentRepositoriesStore,
+                        kanbanStore = kanbanStore,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                    )
+                }
+            val cancelBackgroundWork =
+                remember(this@MainActivity) {
+                    {
+                        SyncScheduler.cancel(this@MainActivity)
+                        LocalNotificationManager.cancelAll(this@MainActivity)
+                        cancelReleaseDownloads(this@MainActivity)
+                    }
+                }
             val sessions =
                 remember(context) {
                     GitHubSessionManager(
@@ -283,12 +308,12 @@ class MainActivity : ComponentActivity() {
                         onRetrySessionCleanup = {
                             scope.launch {
                                 try {
-                                    SyncScheduler.cancel(this@MainActivity)
-                                    LocalNotificationManager.cancelAll(this@MainActivity)
-                                    cancelReleaseDownloads(this@MainActivity)
+                                    cancelBackgroundWork()
                                     sessions.logout()
                                     sessionStorageError = false
                                     sessionRetry = false
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (_: Exception) {
                                     sessionStorageError = true
                                 } finally {
@@ -309,6 +334,8 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 true
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (_: Exception) {
                                 sessionStorageError = true
                                 false
@@ -317,27 +344,13 @@ class MainActivity : ComponentActivity() {
                         onSessionExpired = { expired ->
                             scope.launch {
                                 if (session?.accessToken == expired.accessToken) {
-                                    SyncScheduler.cancel(this@MainActivity)
-                                    LocalNotificationManager.cancelAll(this@MainActivity)
-                                    cancelReleaseDownloads(this@MainActivity)
-                                    val login = expired.user.login
-                                    withContext(Dispatchers.IO) {
-                                        try {
-                                            cacheStore.clear(login)
-                                        } catch (_: Exception) {
-                                        }
-                                        try {
-                                            markdownDraftWriter.clearAccount(draftStore, login)
-                                        } catch (_: Exception) {
-                                        }
-                                        try {
-                                            recentRepositoriesStore.clear(login)
-                                        } catch (_: Exception) {
-                                        }
-                                    }
+                                    cancelBackgroundWork()
+                                    sessionCleanup.clearOnSessionExpired(expired.user.login)
                                     try {
                                         sessions.logout()
                                         sessionStorageError = false
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
                                     } catch (_: Exception) {
                                         sessionStorageError = true
                                     } finally {
@@ -348,42 +361,26 @@ class MainActivity : ComponentActivity() {
                         },
                         onLogout = {
                             scope.launch {
-                                SyncScheduler.cancel(this@MainActivity)
-                                LocalNotificationManager.cancelAll(this@MainActivity)
-                                cancelReleaseDownloads(this@MainActivity)
                                 val login = session?.user?.login
-                                if (login != null) {
-                                    withContext(Dispatchers.IO) {
-                                        try {
-                                            cacheStore.clear(login)
-                                        } catch (_: Exception) {
-                                        }
-                                        try {
-                                            markdownDraftWriter.clearAccount(draftStore, login)
-                                        } catch (_: Exception) {
-                                        }
-                                        try {
-                                            recentRepositoriesStore.clear(login)
-                                        } catch (_: Exception) {
-                                        }
-                                    }
-                                }
                                 if (login == null) {
                                     try {
                                         sessions.logout()
+                                        cancelBackgroundWork()
                                         sessionStorageError = false
                                         session = null
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
                                     } catch (_: Exception) {
                                         sessionStorageError = true
                                     }
                                     return@launch
                                 }
                                 when (
-                                    logoutWithFavoriteCleanup(login, favoritesStore, favoriteOperations) {
-                                        clearKanbanBeforeLogout(login, kanbanStore)
-                                        clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
-                                        sessions.logout()
-                                    }
+                                    sessionCleanup.logoutWithDeferredCleanup(
+                                        login = login,
+                                        logout = sessions::logout,
+                                        cancelBackgroundWork = cancelBackgroundWork,
+                                    )
                                 ) {
                                     FavoriteLogoutResult.LOGGED_OUT -> {
                                         favoriteCleanupError = false
@@ -412,6 +409,8 @@ class MainActivity : ComponentActivity() {
                                 try {
                                     preferences.setThemeMode(mode)
                                     preferenceError = false
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (_: Exception) {
                                     preferenceError = true
                                 }
