@@ -474,7 +474,14 @@ class PullRequestMergeAndDiffUiTest {
     }
 
     private val subListEndpoints =
-        listOf("/files", "/check-runs", "/status", "/comments", "/reviews")
+        listOf(
+            "/files",
+            "/check-runs",
+            "/status",
+            "/issues/42/comments",
+            "/pulls/42/comments",
+            "/reviews",
+        )
 
     private data class RecordedRequest(
         val firstLine: String,
