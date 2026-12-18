@@ -282,6 +282,9 @@ internal fun GitHubIssuesScreen(
             issues = visibleIssues,
             selectedScope = selectedScope,
             selectedState = selectedState,
+            workFilter = workFilter,
+            knownLabels = knownLabels,
+            knownAuthors = knownAuthors,
             loading = loading,
             isOfflineCache = isOfflineCache,
             cachedAtMillis = cachedAtMillis,
@@ -291,6 +294,8 @@ internal fun GitHubIssuesScreen(
             kanbanMapping = kanbanMapping,
             onScopeChange = { selectedScope = it },
             onStateChange = { selectedState = it },
+            onFilterChange = { workFilter = it },
+            onSubmitSearch = triggerSearchSubmit,
             onRefresh = { refreshVersion++ },
             onRetry = { scope.launch { issuesState.loadNext() } },
             onLoadMore = { scope.launch { issuesState.loadNext() } },
@@ -507,6 +512,86 @@ private fun GitHubIssueFilterGroups(
     }
 }
 
+internal fun buildKanbanFilterSummary(
+    selectedScope: GitHubIssueScope,
+    selectedState: GitHubIssueState,
+    workFilter: WorkListFilter,
+): String {
+    val parts =
+        buildList {
+            add(selectedScope.label)
+            add(selectedState.label)
+            val activeQuery = workFilter.normalizedQuery
+            if (activeQuery.isNotEmpty()) {
+                add("Busca: $activeQuery")
+            }
+            workFilter.normalizedLabel?.let { label ->
+                add("Rótulo: $label")
+            }
+            workFilter.normalizedAuthor?.let { author ->
+                add("Autor: @$author")
+            }
+        }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+private fun KanbanFilterSummaryBar(
+    selectedScope: GitHubIssueScope,
+    selectedState: GitHubIssueState,
+    workFilter: WorkListFilter,
+    onClearFilters: () -> Unit,
+    onOpenFilters: () -> Unit,
+) {
+    val summaryText =
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append("Filtros: ")
+            }
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)) {
+                append(buildKanbanFilterSummary(selectedScope, selectedState, workFilter))
+            }
+        }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth().testTag("kanban_filter_summary"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = summaryText,
+                fontSize = 13.sp,
+                maxLines = if (workFilter.hasActiveCriteria) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (workFilter.hasActiveCriteria) {
+                TextButton(
+                    onClick = onClearFilters,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.minTouchTargetHeight().testTag("kanban_filter_clear_button"),
+                ) {
+                    Text("Limpar", fontSize = 13.sp)
+                }
+            }
+            OutlinedButton(
+                onClick = onOpenFilters,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.minTouchTargetHeight().testTag("kanban_filters_button"),
+            ) {
+                Icon(AppIcons.FilterList, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Filtros", fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun GitHubIssuesKanbanView(
@@ -515,6 +600,9 @@ private fun GitHubIssuesKanbanView(
     issues: List<GitHubIssue>,
     selectedScope: GitHubIssueScope,
     selectedState: GitHubIssueState,
+    workFilter: WorkListFilter,
+    knownLabels: List<String>,
+    knownAuthors: List<String>,
     loading: Boolean,
     isOfflineCache: Boolean,
     cachedAtMillis: Long?,
@@ -524,6 +612,8 @@ private fun GitHubIssuesKanbanView(
     kanbanMapping: Map<String, KanbanColumn>,
     onScopeChange: (GitHubIssueScope) -> Unit,
     onStateChange: (GitHubIssueState) -> Unit,
+    onFilterChange: (WorkListFilter) -> Unit,
+    onSubmitSearch: () -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
@@ -547,6 +637,7 @@ private fun GitHubIssuesKanbanView(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
+                        .imePadding()
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -572,6 +663,16 @@ private fun GitHubIssuesKanbanView(
                     selectedState = selectedState,
                     onScopeChange = onScopeChange,
                     onStateChange = onStateChange,
+                )
+                WorkListSearchFilterBar(
+                    filter = workFilter,
+                    onFilterChange = onFilterChange,
+                    onSubmitSearch = onSubmitSearch,
+                    searchLabel = "Buscar issues",
+                    searchPlaceholder = "Título, número ou termo",
+                    availableLabels = knownLabels,
+                    availableAuthors = knownAuthors,
+                    tagPrefix = "kanban",
                 )
                 if (selectedState == GitHubIssueState.OPEN) {
                     Surface(
@@ -670,57 +771,13 @@ private fun GitHubIssuesKanbanView(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("kanban_filter_summary"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text =
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                    append("Filtros: ")
-                                }
-                                withStyle(
-                                    SpanStyle(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                ) {
-                                    append("${selectedScope.label} · ${selectedState.label}")
-                                }
-                            },
-                        fontSize = 13.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(
-                        onClick = { showFilterSheet = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier =
-                            Modifier
-                                .minTouchTargetHeight()
-                                .testTag("kanban_filters_button"),
-                    ) {
-                        Icon(
-                            AppIcons.FilterList,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Filtros", fontSize = 13.sp)
-                    }
-                }
-            }
+            KanbanFilterSummaryBar(
+                selectedScope = selectedScope,
+                selectedState = selectedState,
+                workFilter = workFilter,
+                onClearFilters = { onFilterChange(workFilter.cleared()) },
+                onOpenFilters = { showFilterSheet = true },
+            )
 
             if (isOfflineCache) {
                 OfflineCacheBadge(cachedAtMillis)

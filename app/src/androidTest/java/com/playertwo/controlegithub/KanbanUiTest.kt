@@ -343,6 +343,185 @@ class KanbanUiTest {
             compose.onNodeWithText("Todas").assertIsSelected()
         }
     }
+
+    @Test
+    fun kanbanSummaryShowsActiveListFiltersAndClearsInOneTap() {
+        MockKanbanWorkFilterServer().use { server ->
+            val store = TestMemoryKanbanStore()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssuesScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = GitHubHttpClient(server.baseUri),
+                        session = fixtureSession("kanban-list-filter-user"),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        kanbanStore = store,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Corrigir erro de login").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Apply a label filter in Issues list mode
+            compose.onNodeWithTag("issues_filter_label").performClick()
+            compose.onNodeWithTag("issues_label_dialog_option_bug").performClick()
+            compose.waitUntil(10_000) {
+                server.requests.any { it.contains("labels=bug") } &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isEmpty()
+            }
+
+            // Switch to Kanban board and verify active filter summary and Limpar button
+            compose.onNodeWithTag("filter_chip_kanban").performClick()
+            compose.onNodeWithTag("kanban_filter_summary").assertIsDisplayed()
+            compose
+                .onNodeWithText("Filtros: Atribuídas a mim · Abertas · Rótulo: bug")
+                .assertIsDisplayed()
+            compose.onNodeWithTag("kanban_filter_clear_button").assertIsDisplayed()
+            compose.onNodeWithText("Corrigir erro de login").assertIsDisplayed()
+            compose.onNodeWithText("Ajustar paleta de cores").assertDoesNotExist()
+
+            // Clear filters in one tap from Kanban banner
+            compose.onNodeWithTag("kanban_filter_clear_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("kanban_filter_clear_button").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Filtros: Atribuídas a mim · Abertas").assertIsDisplayed()
+            compose.onNodeWithText("Corrigir erro de login").assertIsDisplayed()
+            compose.onNodeWithText("Ajustar paleta de cores").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun kanbanFilterSheetExposesSearchAndAuthorFiltersDirectly() {
+        MockKanbanWorkFilterServer().use { server ->
+            val store = TestMemoryKanbanStore()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssuesScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = GitHubHttpClient(server.baseUri),
+                        session = fixtureSession("kanban-direct-filter-user"),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        kanbanStore = store,
+                        initialKanban = true,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Corrigir erro de login").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("kanban_filter_clear_button").assertDoesNotExist()
+
+            // Open Filtros do quadro and apply search query + author filter
+            compose.onNodeWithTag("kanban_filters_button").performClick()
+            compose.onNodeWithTag("kanban_search_input").performTextInput("login")
+            compose.onNodeWithTag("kanban_search_input").performImeAction()
+            compose.onNodeWithTag("kanban_filter_author").performClick()
+            compose.onNodeWithTag("kanban_author_dialog_option_alice").performClick()
+            compose.onNodeWithTag("kanban_filter_sheet_done").performClick()
+
+            compose.waitUntil(10_000) {
+                server.requests.any {
+                    it.contains("/search/issues?q=") &&
+                        it.contains("login") &&
+                        it.contains("author%3Aalice")
+                } &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isEmpty()
+            }
+
+            compose
+                .onNodeWithText("Filtros: Atribuídas a mim · Abertas · Busca: login · Autor: @alice")
+                .assertIsDisplayed()
+            compose.onNodeWithTag("kanban_filter_clear_button").assertIsDisplayed()
+            compose.onNodeWithText("Corrigir erro de login").assertIsDisplayed()
+            compose.onNodeWithText("Ajustar paleta de cores").assertDoesNotExist()
+
+            // Clear from banner and verify board restores all issues
+            compose.onNodeWithTag("kanban_filter_clear_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("kanban_filter_clear_button").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Filtros: Atribuídas a mim · Abertas").assertIsDisplayed()
+        }
+    }
+}
+
+private class MockKanbanWorkFilterServer : AutoCloseable {
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    val baseUri = java.net.URI("http://127.0.0.1:${server.localPort}/")
+    val requests = CopyOnWriteArrayList<String>()
+
+    private val bugIssueRest =
+        """{"number":18,"title":"Corrigir erro de login","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"alice"},"labels":[{"name":"bug"}]}"""
+    private val uiIssueRest =
+        """{"number":19,"title":"Ajustar paleta de cores","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/19","repository":{"full_name":"fixture-owner/fixture-repo"},"user":{"login":"bob"},"labels":[{"name":"ui"}]}"""
+    private val bugIssueSearch =
+        """{"number":18,"title":"Corrigir erro de login","state":"open","html_url":"https://github.com/fixture-owner/fixture-repo/issues/18","repository_url":"https://api.github.com/repos/fixture-owner/fixture-repo","user":{"login":"alice"},"labels":[{"name":"bug"}]}"""
+
+    private val worker =
+        Thread {
+            while (!server.isClosed) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val request = reader.readLine() ?: return@use
+                        requests += request
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+
+                        val body =
+                            when {
+                                request.startsWith("GET /search/issues") -> {
+                                    """{"total_count":1,"incomplete_results":false,"items":[$bugIssueSearch]}"""
+                                }
+
+                                request.contains("labels=bug") -> {
+                                    "[$bugIssueRest]"
+                                }
+
+                                else -> {
+                                    "[$bugIssueRest,$uiIssueRest]"
+                                }
+                            }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write(
+                                (
+                                    "HTTP/1.1 200 OK\r\n" +
+                                        "Content-Type: application/json\r\n" +
+                                        "Content-Length: ${bytes.size}\r\n" +
+                                        "Connection: close\r\n\r\n"
+                                ).toByteArray(StandardCharsets.US_ASCII),
+                            )
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+    override fun close() {
+        runCatching { server.close() }
+        runCatching { worker.interrupt() }
+    }
 }
 
 private class MockIssuesServer(

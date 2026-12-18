@@ -370,6 +370,44 @@ class WorkListFiltersTest {
         assertEquals(listOf(31), loadedPrs.page.items.map(GitHubPullRequest::number))
     }
 
+    @Test fun workListFilterHasActiveCriteriaExcludesSortOnlyChanges() {
+        assertFalse(WorkListFilter().hasActiveCriteria)
+        assertFalse(WorkListFilter(query = "   ", label = " ", author = "@").hasActiveCriteria)
+        assertFalse(WorkListFilter(sort = WorkItemSort.COMMENTS_DESC).hasActiveCriteria)
+        assertTrue(WorkListFilter(sort = WorkItemSort.COMMENTS_DESC).hasActiveFilters)
+
+        assertTrue(WorkListFilter(query = "login").hasActiveCriteria)
+        assertTrue(WorkListFilter(label = "bug").hasActiveCriteria)
+        assertTrue(WorkListFilter(author = "@alice").hasActiveCriteria)
+    }
+
+    @Test fun buildKanbanFilterSummaryAppendsActiveQueryLabelAndAuthor() {
+        assertEquals(
+            "Atribuídas a mim · Abertas",
+            buildKanbanFilterSummary(
+                GitHubIssueScope.ASSIGNED,
+                GitHubIssueState.OPEN,
+                WorkListFilter(),
+            ),
+        )
+        assertEquals(
+            "Atribuídas a mim · Abertas",
+            buildKanbanFilterSummary(
+                GitHubIssueScope.ASSIGNED,
+                GitHubIssueState.OPEN,
+                WorkListFilter(sort = WorkItemSort.CREATED_ASC),
+            ),
+        )
+        assertEquals(
+            "Criadas por mim · Todas · Busca: login timeout · Rótulo: bug · Autor: @alice",
+            buildKanbanFilterSummary(
+                GitHubIssueScope.CREATED,
+                GitHubIssueState.ALL,
+                WorkListFilter(query = "  login   timeout ", label = " bug ", author = "@alice"),
+            ),
+        )
+    }
+
     @Test fun workListFilterSaverRoundTripsState() {
         val original =
             WorkListFilter(
