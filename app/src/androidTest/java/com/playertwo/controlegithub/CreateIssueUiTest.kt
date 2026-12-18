@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.espresso.Espresso
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -295,6 +296,137 @@ class CreateIssueUiTest {
         }
     }
 
+    @Test
+    fun createIssueWithLabelsAndAssigneesSubmitsSelectedMetadata() {
+        CreateIssueMockServer(
+            responseStatus = 201,
+            responseBody =
+                """
+                {
+                    "id": 202,
+                    "number": 55,
+                    "title": "Issue com metadados",
+                    "state": "open",
+                    "html_url": "https://github.com/acme/app/issues/55",
+                    "labels": [{"name": "bug"}, {"name": "ui"}],
+                    "assignees": [{"login": "alice"}]
+                }
+                """.trimIndent(),
+            labelsResponseBody = """[{"name":"bug","color":"d73a4a"},{"name":"ui","color":"0075ca"}]""",
+            assigneesResponseBody = """[{"login":"alice"},{"login":"bob"}]""",
+        ).use { server ->
+            val client = server.client()
+            var createdIssue: GitHubIssue? = null
+
+            compose.setContent {
+                GitHubCreateIssueScreen(
+                    modifier = Modifier,
+                    client = client,
+                    accessToken = "test-token",
+                    repositoryFullName = "acme/app",
+                    isOffline = false,
+                    onIssueCreated = { createdIssue = it },
+                    onCancel = {},
+                    onSessionExpired = {},
+                )
+            }
+
+            compose.onNodeWithTag("create_issue_title_input").performTextInput("Issue com metadados")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("create_issue_labels_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("create_issue_labels_picker_option_bug")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_labels_picker_option_bug").performClick()
+            compose.onNodeWithTag("create_issue_labels_picker_option_ui").performClick()
+            compose.onNodeWithTag("create_issue_labels_picker_done_button").performClick()
+
+            compose.onNodeWithTag("create_issue_assignees_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("create_issue_assignees_picker_option_alice")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_assignees_picker_search_input").performTextInput("ali")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("create_issue_assignees_picker_option_alice").performClick()
+            compose.onNodeWithTag("create_issue_assignees_picker_done_button").performClick()
+
+            compose.onNodeWithTag("create_issue_label_chip_bug").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("create_issue_assignee_chip_alice").performScrollTo().assertIsDisplayed()
+
+            compose.onNodeWithTag("create_issue_submit_button").performClick()
+
+            compose.waitUntil(10_000) { createdIssue != null }
+
+            val postRequest = server.requests.first { it.firstLine.startsWith("POST /repos/acme/app/issues") }
+            assertTrue(postRequest.body.contains("\"labels\":[\"bug\",\"ui\"]"))
+            assertTrue(postRequest.body.contains("\"assignees\":[\"alice\"]"))
+            assertEquals(55, createdIssue?.number)
+        }
+    }
+
+    @Test
+    fun createIssueMetadataFailureShowsRetryWithoutBlockingSubmit() {
+        CreateIssueMockServer(
+            responseStatus = 201,
+            responseBody =
+                """
+                {
+                    "id": 203,
+                    "number": 56,
+                    "title": "Issue sem metadados",
+                    "state": "open",
+                    "html_url": "https://github.com/acme/app/issues/56"
+                }
+                """.trimIndent(),
+            labelsStatus = 403,
+        ).use { server ->
+            val client = server.client()
+            var createdIssue: GitHubIssue? = null
+
+            compose.setContent {
+                GitHubCreateIssueScreen(
+                    modifier = Modifier,
+                    client = client,
+                    accessToken = "test-token",
+                    repositoryFullName = "acme/app",
+                    isOffline = false,
+                    onIssueCreated = { createdIssue = it },
+                    onCancel = {},
+                    onSessionExpired = {},
+                )
+            }
+
+            compose.onNodeWithTag("create_issue_title_input").performTextInput("Issue sem metadados")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("create_issue_labels_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("create_issue_labels_picker_retry_button")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_labels_picker_done_button").performClick()
+
+            compose.onNodeWithTag("create_issue_labels_inline_retry").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("create_issue_submit_button").assertIsEnabled()
+            compose.onNodeWithTag("create_issue_submit_button").performClick()
+
+            compose.waitUntil(10_000) { createdIssue != null }
+            assertEquals(56, createdIssue?.number)
+        }
+    }
+
     private data class RecordedRequest(
         val firstLine: String,
         val authHeader: String?,
@@ -305,6 +437,9 @@ class CreateIssueUiTest {
         private val responseStatus: Int,
         private val responseBody: String,
         private val delayMillis: Long = 0,
+        private val labelsStatus: Int = 200,
+        private val labelsResponseBody: String = "[]",
+        private val assigneesResponseBody: String = "[]",
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -342,16 +477,35 @@ class CreateIssueUiTest {
 
                             requests += RecordedRequest(firstLine, authHeader, body)
 
+                            val (resolvedStatus, resolvedBody) =
+                                when {
+                                    firstLine.startsWith("GET ") && firstLine.contains("/labels") -> {
+                                        labelsStatus to
+                                            if (labelsStatus == 200) {
+                                                labelsResponseBody
+                                            } else {
+                                                """{"message":"Forbidden"}"""
+                                            }
+                                    }
+
+                                    firstLine.startsWith("GET ") && firstLine.contains("/assignees") -> {
+                                        200 to assigneesResponseBody
+                                    }
+
+                                    else -> {
+                                        responseStatus to responseBody
+                                    }
+                                }
                             val statusText =
-                                when (responseStatus) {
+                                when (resolvedStatus) {
                                     201 -> "Created"
                                     403 -> "Forbidden"
                                     404 -> "Not Found"
                                     else -> "OK"
                                 }
-                            val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
+                            val bytes = resolvedBody.toByteArray(StandardCharsets.UTF_8)
                             socket.getOutputStream().apply {
-                                write("HTTP/1.1 $responseStatus $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write("HTTP/1.1 $resolvedStatus $statusText\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
                                 write(bytes)
                                 flush()
                             }

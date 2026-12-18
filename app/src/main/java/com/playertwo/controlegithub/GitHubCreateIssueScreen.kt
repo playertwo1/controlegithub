@@ -51,7 +51,9 @@ import kotlinx.coroutines.withContext
 internal fun hasUnsavedCreateIssueDraft(
     title: String,
     body: String,
-): Boolean = title.isNotEmpty() || body.isNotEmpty()
+    labels: List<String> = emptyList(),
+    assignees: List<String> = emptyList(),
+): Boolean = title.isNotEmpty() || body.isNotEmpty() || labels.isNotEmpty() || assignees.isNotEmpty()
 
 @Composable
 internal fun GitHubCreateIssueScreen(
@@ -68,11 +70,25 @@ internal fun GitHubCreateIssueScreen(
 ) {
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    var selectedLabels by rememberSaveable(repositoryFullName, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var selectedAssignees by rememberSaveable(repositoryFullName, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var activePicker by remember(repositoryFullName) { mutableStateOf<IssueMetadataPickerKind?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var titleError by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by rememberSaveable(repositoryFullName) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val metadataController =
+        rememberRepositoryIssueMetadataController(
+            client = client,
+            accessToken = accessToken,
+            repository = repositoryFullName,
+            onUnauthorized = onSessionExpired,
+        )
     val drafts = LocalMarkdownDraftStore.current
     val draftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new") }
     val titleDraftKey = accountLogin?.let { markdownDraftKey(it, repositoryFullName, "issue-new-title") }
@@ -126,7 +142,7 @@ internal fun GitHubCreateIssueScreen(
 
     fun requestCancel() {
         if (submitting) return
-        if (hasUnsavedCreateIssueDraft(title, body)) {
+        if (hasUnsavedCreateIssueDraft(title, body, selectedLabels, selectedAssignees)) {
             showDiscardDialog = true
         } else {
             confirmDiscardAndExit()
@@ -221,6 +237,8 @@ internal fun GitHubCreateIssueScreen(
                                 draftRestoredNotice = false
                                 title = ""
                                 body = ""
+                                selectedLabels = emptyList()
+                                selectedAssignees = emptyList()
                                 titleError = null
                                 scope.launch { clearAllDrafts() }
                             },
@@ -278,6 +296,25 @@ internal fun GitHubCreateIssueScreen(
                 onDraftRestored = { draftRestoredNotice = true },
             )
 
+            IssueMetadataSection(
+                selectedLabels = selectedLabels,
+                selectedAssignees = selectedAssignees,
+                availableLabels = metadataController.labels,
+                enabled = !submitting && !isOffline,
+                testTagPrefix = "create_issue",
+                labelsError = metadataController.labelsError,
+                assigneesError = metadataController.assigneesError,
+                onOpenPicker = { kind ->
+                    metadataController.ensureLoaded(kind)
+                    activePicker = kind
+                },
+                onRemoveLabel = { label -> selectedLabels = toggleMetadataSelection(selectedLabels, label) },
+                onRemoveAssignee = { login ->
+                    selectedAssignees = toggleMetadataSelection(selectedAssignees, login)
+                },
+                onRetryMetadata = { kind -> metadataController.reload(kind) },
+            )
+
             if (errorMessage != null) {
                 AccessibleStatusBanner(
                     text = errorMessage.orEmpty(),
@@ -332,6 +369,8 @@ internal fun GitHubCreateIssueScreen(
                                             repository = repositoryFullName,
                                             title = trimmedTitle,
                                             body = body.takeIf(String::isNotBlank),
+                                            labels = selectedLabels,
+                                            assignees = selectedAssignees,
                                             isOffline = isOffline,
                                         )
                                     }
@@ -361,6 +400,10 @@ internal fun GitHubCreateIssueScreen(
                                             errorMessage = "Você não tem permissão para abrir issues neste repositório."
                                         } else if (result.statusCode == 404) {
                                             errorMessage = "Repositório não encontrado no GitHub."
+                                        } else if (result.statusCode == ISSUE_HTTP_UNPROCESSABLE_ENTITY) {
+                                            errorMessage =
+                                                "Não foi possível validar os dados da issue " +
+                                                "(verifique rótulos e responsáveis selecionados)."
                                         } else {
                                             errorMessage = result.error.userMessage
                                         }
@@ -389,6 +432,32 @@ internal fun GitHubCreateIssueScreen(
                 }
             }
         }
+    }
+
+    activePicker?.let { kind ->
+        IssueMetadataPickerSheet(
+            model =
+                buildIssueMetadataPickerSheetModel(
+                    kind = kind,
+                    controller = metadataController,
+                    selectedLabels = selectedLabels,
+                    selectedAssignees = selectedAssignees,
+                    testTagPrefix = "create_issue",
+                ),
+            onToggleOption = { key ->
+                when (kind) {
+                    IssueMetadataPickerKind.LABELS -> {
+                        selectedLabels = toggleMetadataSelection(selectedLabels, key)
+                    }
+
+                    IssueMetadataPickerKind.ASSIGNEES -> {
+                        selectedAssignees = toggleMetadataSelection(selectedAssignees, key)
+                    }
+                }
+            },
+            onRetry = { metadataController.reload(kind) },
+            onDismiss = { activePicker = null },
+        )
     }
 
     if (showDiscardDialog) {
