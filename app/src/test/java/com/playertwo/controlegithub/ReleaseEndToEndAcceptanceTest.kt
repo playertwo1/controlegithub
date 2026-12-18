@@ -57,7 +57,7 @@ class ReleaseEndToEndAcceptanceTest {
         val hashBytes = digest.digest(releaseApk.readBytes())
         val hex = hashBytes.joinToString("") { "%02x".format(it) }
 
-        val expectedHash = "de62797c92ff7ff91b2a895f6d0cf69d5891ae0a270240158d8ea5f9cd4ead21"
+        val expectedHash = "32407e61ad9ca3c1106c292b4dbed57f5e751bae9124ecd33410056c54fe4f43"
         assertEquals("O hash SHA-256 do APK de release deve corresponder ao auditado", expectedHash, hex.lowercase())
     }
 
@@ -68,7 +68,7 @@ class ReleaseEndToEndAcceptanceTest {
         assertTrue("docs/RELEASE.md deve existir", releaseDoc.exists())
         val docText = releaseDoc.readText(Charsets.UTF_8)
 
-        val expectedHash = "DE62797C92FF7FF91B2A895F6D0CF69D5891AE0A270240158D8EA5F9CD4EAD21"
+        val expectedHash = "32407E61AD9CA3C1106C292B4DBED57F5E751BAE9124ECD33410056C54FE4F43"
         assertTrue("docs/RELEASE.md deve documentar o hash SHA-256 oficial", docText.contains(expectedHash))
 
         val buildGradle = File(root, "app/build.gradle.kts")

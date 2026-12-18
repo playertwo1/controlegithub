@@ -10,12 +10,12 @@ Canal oficial: https://github.com/playertwo1/controlegithub/releases/tag/v2.11.0
 
 ## Artefato
 
-- **Arquivo:** ControleGitHub-v2.11.0.apk (pendente de assinatura)
+- **Arquivo:** ControleGitHub-v2.11.0.apk (2.297.378 bytes)
 - **Pacote:** com.playertwo.controlegithub
 - **Versão:** 2.11.0 (versionCode = 116)
 - **Requisitos:** Android 8.0 (API 26) ou superior
-- **SHA-256:** pendente (preencher após assinatura)
-- **Certificado de assinatura:** pendente (deve ser o mesmo da v2.10.0 para instalar como atualização)
+- **SHA-256:** 32407E61AD9CA3C1106C292B4DBED57F5E751BAE9124ECD33410056C54FE4F43
+- **Certificado de assinatura:** c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec (APK Signature Scheme v2), o mesmo da v2.10.0, então instala como atualização.
 
 ## Validação
 

@@ -7,10 +7,9 @@
 - Com conta conectada (listas, `PATCH`, sincronização, download), chave de produção e aparelho físico: **NOT_RUN**.
 - Na próxima release, atualizar o SHA-256 fixado em `ReleaseEndToEndAcceptanceTest`.
 
-## Release v2.11.0 (2026-12-18) — preparação local
+## Release v2.11.0 (2026-12-18)
 
-- Versão `2.11.0`, código `116`. APK de produção `ControleGitHub-v2.11.0.apk`: **pendente** (assinatura feita pelo coordenador; SHA-256, tamanho e certificado ainda não registrados).
-- Ao assinar, atualizar `SHA256SUMS.txt`, o hash fixado em `ReleaseDeliveryVerificationTest` e `ReleaseEndToEndAcceptanceTest`, `docs/RELEASE.md` e `docs/RELEASE_NOTES_v2.11.0.md`.
+- APK de produção `ControleGitHub-v2.11.0.apk`, versão `2.11.0`, código `116`, `2.297.378` bytes, SHA-256 `32407E61AD9CA3C1106C292B4DBED57F5E751BAE9124ECD33410056C54FE4F43`, mesmo certificado da v2.10.0 (`c622fc49…a2ec`).
 
 ## Release v2.10.0 (2026-12-14)
 
