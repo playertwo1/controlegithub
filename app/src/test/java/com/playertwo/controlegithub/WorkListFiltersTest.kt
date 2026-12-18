@@ -59,6 +59,81 @@ class WorkListFiltersTest {
         )
     }
 
+    @Test fun createdScopePreservesAuthorMeAndIgnoresConflictingAuthorFilter() {
+        val staleAuthorOnly = WorkListFilter(author = "@alice")
+        assertFalse(githubIssuesUsesSearchEndpoint(staleAuthorOnly, GitHubIssueScope.CREATED))
+        assertTrue(githubIssuesUsesSearchEndpoint(staleAuthorOnly, GitHubIssueScope.ASSIGNED))
+        assertEquals(
+            githubIssuesPath(GitHubIssueScope.CREATED, GitHubIssueState.OPEN),
+            githubIssuesPath(GitHubIssueScope.CREATED, GitHubIssueState.OPEN, staleAuthorOnly),
+        )
+        assertFalse(staleAuthorOnly.forIssueScope(GitHubIssueScope.CREATED).hasActiveFilters)
+        assertEquals(staleAuthorOnly, staleAuthorOnly.forIssueScope(GitHubIssueScope.ASSIGNED))
+
+        val staleAuthorWithLabel =
+            WorkListFilter(
+                label = "bug",
+                author = "@alice",
+                sort = WorkItemSort.UPDATED_DESC,
+            )
+        assertFalse(githubIssuesUsesSearchEndpoint(staleAuthorWithLabel, GitHubIssueScope.CREATED))
+        assertEquals(
+            "/issues?filter=created&state=open&pulls=false" +
+                "&labels=bug&sort=updated&direction=desc&per_page=50",
+            githubIssuesPath(GitHubIssueScope.CREATED, GitHubIssueState.OPEN, staleAuthorWithLabel),
+        )
+
+        val staleAuthorWithQuery = WorkListFilter(author = "@alice", query = "crash")
+        assertTrue(githubIssuesUsesSearchEndpoint(staleAuthorWithQuery, GitHubIssueScope.CREATED))
+        val searchPath =
+            githubIssuesPath(GitHubIssueScope.CREATED, GitHubIssueState.OPEN, staleAuthorWithQuery)
+        assertEquals(
+            "/search/issues?q=is%3Aissue+author%3A%40me+state%3Aopen+crash&sort=updated&order=desc&per_page=50",
+            searchPath,
+        )
+        assertFalse(searchPath.contains("author%3Aalice"))
+    }
+
+    @Test fun createdScopeOfflineFallbackIgnoresStaleAuthorFilter() {
+        val cache = FakeWorkListCacheStore()
+        val offlineClient = GitHubHttpClient(URI.create("http://127.0.0.1:1/"))
+        val cachedCreatedIssuesJson = """[
+            {
+                "number": 7,
+                "title": "Crash ao abrir tela",
+                "state": "open",
+                "repository": { "full_name": "acme/Mobile" },
+                "html_url": "https://github.com/acme/Mobile/issues/7",
+                "user": { "login": "octocat" },
+                "assignees": [],
+                "labels": [{ "name": "bug" }],
+                "updated_at": "2026-10-20T12:00:00Z"
+            }
+        ]"""
+        cache.put(
+            "octocat",
+            githubIssuesPath(GitHubIssueScope.CREATED, GitHubIssueState.OPEN),
+            cachedCreatedIssuesJson,
+            200,
+        )
+
+        val result =
+            GitHubIssuePager(
+                client = offlineClient,
+                accessToken = "token",
+                scope = GitHubIssueScope.CREATED,
+                state = GitHubIssueState.OPEN,
+                cacheStore = cache,
+                accountLogin = "octocat",
+                workFilter = WorkListFilter(query = "crash", author = "@alice"),
+            ).loadNext()
+
+        assertTrue(result is GitHubPageResult.Loaded)
+        val loaded = result as GitHubPageResult.Loaded
+        assertTrue(loaded.isOfflineCache)
+        assertEquals(listOf(7), loaded.items.map(GitHubIssue::number))
+    }
+
     @Test fun repositoryIssuesPathUsesRestForLabelCreatorSortAndSearchForKeyword() {
         val restFilter =
             WorkListFilter(

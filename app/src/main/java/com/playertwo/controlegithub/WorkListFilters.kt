@@ -145,9 +145,18 @@ internal fun formatSearchAuthorQualifier(rawAuthor: String?): String? {
     return sanitized?.let { "author:$it" }
 }
 
-internal fun githubIssuesUsesSearchEndpoint(filter: WorkListFilter): Boolean {
-    val hasQuery = filter.normalizedQuery.isNotEmpty()
-    return hasQuery || filter.normalizedAuthor != null
+internal fun WorkListFilter.forIssueScope(scope: GitHubIssueScope): WorkListFilter {
+    val dropAuthor = scope == GitHubIssueScope.CREATED && author != null
+    return if (dropAuthor) copy(author = null) else this
+}
+
+internal fun githubIssuesUsesSearchEndpoint(
+    filter: WorkListFilter,
+    scope: GitHubIssueScope = GitHubIssueScope.ASSIGNED,
+): Boolean {
+    val scopedFilter = filter.forIssueScope(scope)
+    val hasQuery = scopedFilter.normalizedQuery.isNotEmpty()
+    return hasQuery || scopedFilter.normalizedAuthor != null
 }
 
 internal fun githubRepositoryIssuesUsesSearchEndpoint(filter: WorkListFilter): Boolean {
@@ -164,12 +173,14 @@ internal fun githubIssuesPath(
     scope: GitHubIssueScope,
     state: GitHubIssueState,
     filter: WorkListFilter,
-): String =
-    when {
-        !filter.hasActiveFilters -> githubIssuesPath(scope, state)
-        !githubIssuesUsesSearchEndpoint(filter) -> buildRestIssuesPath(scope, state, filter)
-        else -> buildSearchIssuesPath(scope, state, filter)
+): String {
+    val scopedFilter = filter.forIssueScope(scope)
+    return when {
+        !scopedFilter.hasActiveFilters -> githubIssuesPath(scope, state)
+        !githubIssuesUsesSearchEndpoint(scopedFilter, scope) -> buildRestIssuesPath(scope, state, scopedFilter)
+        else -> buildSearchIssuesPath(scope, state, scopedFilter)
     }
+}
 
 private fun buildRestIssuesPath(
     scope: GitHubIssueScope,
@@ -201,7 +212,7 @@ private fun buildSearchIssuesPath(
             add("is:issue")
             when (scope) {
                 GitHubIssueScope.ASSIGNED -> add("assignee:@me")
-                GitHubIssueScope.CREATED -> if (filter.normalizedAuthor == null) add("author:@me")
+                GitHubIssueScope.CREATED -> add("author:@me")
                 GitHubIssueScope.ALL -> add("involves:@me")
             }
             when (state) {
@@ -210,7 +221,9 @@ private fun buildSearchIssuesPath(
                 GitHubIssueState.ALL -> Unit
             }
             filter.normalizedLabel?.let(::formatSearchLabelQualifier)?.let(::add)
-            formatSearchAuthorQualifier(filter.author)?.let(::add)
+            if (scope != GitHubIssueScope.CREATED) {
+                formatSearchAuthorQualifier(filter.author)?.let(::add)
+            }
             if (filter.normalizedQuery.isNotEmpty()) add(filter.normalizedQuery)
         }
     return buildSearchEndpointPath(qualifiers, filter.sort)
