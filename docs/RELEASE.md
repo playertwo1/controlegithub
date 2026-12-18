@@ -2,6 +2,14 @@
 
 Última atualização: 5 de dezembro de 2026
 
+## Release v2.11.0
+
+- Pacote: `com.playertwo.controlegithub`
+- Versão: `2.11.0` (`versionCode = 116`)
+- Arquivo: `ControleGitHub-v2.11.0.apk` (pendente de assinatura)
+- SHA-256: pendente (preencher após assinatura)
+- Notas: [RELEASE_NOTES_v2.11.0.md](RELEASE_NOTES_v2.11.0.md)
+
 ## Release v2.10.0
 
 - Pacote: `com.playertwo.controlegithub`

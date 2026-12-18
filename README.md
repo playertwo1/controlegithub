@@ -10,7 +10,7 @@
 
 O **ControleGitHub** é um cliente Android nativo para acompanhar seus repositórios, issues, pull requests, notificações e GitHub Actions em um só lugar. A interface em português é feita com Kotlin e Jetpack Compose; o aplicativo conversa diretamente com a API do GitHub, sem servidor intermediário próprio.
 
-[Baixar a versão 2.10.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.10.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
+[Baixar a versão 2.11.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.11.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
 
 ## Conteúdo
 
