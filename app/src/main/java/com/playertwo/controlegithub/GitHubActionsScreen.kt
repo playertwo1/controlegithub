@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
@@ -20,11 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -88,10 +92,10 @@ internal fun GitHubActionsScreen(
     var allRuns by rememberSaveable(repository.id, repository.fullName) { mutableStateOf(false) }
     var sessionExpiryReported by remember(repository.id, accessToken) { mutableStateOf(false) }
     var activeLoading by remember { mutableStateOf(false) }
-    var pendingDialogAction by remember(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
+    var pendingDialogAction by rememberSaveable(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
     var pendingMutation by remember(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
-    var actionFeedback by remember(selectedRun?.id) { mutableStateOf<String?>(null) }
-    var actionError by remember(selectedRun?.id) { mutableStateOf<String?>(null) }
+    var actionFeedback by rememberSaveable(selectedRun?.id) { mutableStateOf<String?>(null) }
+    var actionError by rememberSaveable(selectedRun?.id) { mutableStateOf<String?>(null) }
     val actions =
         remember(client, accessToken, repository) {
             GitHubActionsRepository(client, accessToken, repository)
@@ -267,34 +271,53 @@ internal fun GitHubActionsScreen(
 
             selectedRun != null -> {
                 val run = selectedRun!!
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(run.workflowName ?: selectedWorkflow?.name ?: "Workflow indisponível", fontWeight = FontWeight.SemiBold)
-                    Text("Branch: ${run.branch ?: "Indisponível"} · Evento: ${workflowEventLabel(run.event)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Status: ${workflowRunStatusLabel(run.status)}")
-                    Text("Conclusão: ${workflowConclusionLabel(run.conclusion, run.status)}")
-                    run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    if (isOffline) {
-                        AccessibleStatusBanner(
-                            text = WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE,
-                            isError = false,
-                            leadingIcon = Icons.Outlined.Info,
-                            actionLabel = if (offlineReconnect != null) "Reconectar" else null,
-                            actionTestTag = "actions_offline_reconnect_button",
-                            onAction = offlineReconnect,
-                            modifier = Modifier.testTag("actions_offline_banner"),
+                val runHeader: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(run.workflowName ?: selectedWorkflow?.name ?: "Workflow indisponível", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Branch: ${run.branch ?: "Indisponível"} · Evento: ${workflowEventLabel(run.event)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Text("Status: ${workflowRunStatusLabel(run.status)}")
+                        Text("Conclusão: ${workflowConclusionLabel(run.conclusion, run.status)}")
+                        run.createdAt?.let { Text("Iniciada: ${formatActionsDate(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (isOffline) {
+                            AccessibleStatusBanner(
+                                text = WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE,
+                                isError = false,
+                                leadingIcon = Icons.Outlined.Info,
+                                actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                                actionTestTag = "actions_offline_reconnect_button",
+                                onAction = offlineReconnect,
+                                modifier = Modifier.testTag("actions_offline_banner"),
+                            )
+                        }
+                        WorkflowRunActionControls(
+                            run = run,
+                            isOffline = isOffline,
+                            pendingMutation = pendingMutation,
+                            actionFeedback = actionFeedback,
+                            actionError = actionError,
+                            onActionClick = { pendingDialogAction = it },
+                        )
+                        AccessibleSectionHeading("Jobs", fontSize = 18.sp)
                     }
-                    WorkflowRunActionControls(
-                        run = run,
-                        isOffline = isOffline,
-                        pendingMutation = pendingMutation,
-                        actionFeedback = actionFeedback,
-                        actionError = actionError,
-                        onActionClick = { pendingDialogAction = it },
-                    )
-                    AccessibleSectionHeading("Jobs", fontSize = 18.sp)
                 }
-                if (!isOffline) {
+                if (isOffline) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                    ) {
+                        runHeader()
+                    }
+                } else {
                     val pager = remember(actions, refreshVersion, run.id) { actions.jobs(run.id) }
                     ActionsPagedList(
                         modifier = Modifier.weight(1f),
@@ -303,6 +326,7 @@ internal fun GitHubActionsScreen(
                         emptyMessage = "Esta execução ainda não tem jobs disponíveis.",
                         onLoadingChange = { activeLoading = it },
                         onSessionExpired = ::reportSessionExpired,
+                        headerContent = runHeader,
                     ) { job ->
                         ActionsCard {
                             Text(job.name, fontWeight = FontWeight.SemiBold)
@@ -502,6 +526,17 @@ private fun WorkflowRunActionButtonContent(
 }
 
 @Composable
+internal fun workflowRunConfirmButtonColors(action: GitHubWorkflowRunAction): ButtonColors =
+    if (action == GitHubWorkflowRunAction.CANCEL) {
+        ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        )
+    } else {
+        ButtonDefaults.buttonColors()
+    }
+
+@Composable
 private fun WorkflowRunActionConfirmDialog(
     run: GitHubWorkflowRun,
     repository: GitHubRepository,
@@ -551,6 +586,7 @@ private fun WorkflowRunActionConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                colors = workflowRunConfirmButtonColors(action),
                 modifier = Modifier.minTouchTargetHeight().testTag("actions_run_action_confirm_button"),
             ) {
                 Text(confirmLabel)
@@ -588,6 +624,7 @@ private fun RunCard(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun <T> ActionsPagedList(
     modifier: Modifier,
@@ -596,6 +633,7 @@ private fun <T> ActionsPagedList(
     emptyMessage: String,
     onLoadingChange: (Boolean) -> Unit,
     onSessionExpired: () -> Unit,
+    headerContent: (@Composable () -> Unit)? = null,
     item: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -638,6 +676,11 @@ private fun <T> ActionsPagedList(
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (headerContent != null) {
+            item(key = "actions_list_header") {
+                headerContent()
+            }
+        }
         if (loading && !loaded) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
