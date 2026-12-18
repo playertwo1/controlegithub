@@ -1,5 +1,9 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -79,6 +83,15 @@ internal sealed interface RefLoad {
     data object Unauthorized : RefLoad
 
     data object Failed : RefLoad
+}
+
+internal sealed interface CodeRefsLoad {
+    data class Loaded(
+        val refs: List<String>,
+        val partialFailure: Boolean,
+    ) : CodeRefsLoad
+
+    data object Unauthorized : CodeRefsLoad
 }
 
 internal fun codeLanguage(name: String): CodeLanguage =
@@ -179,6 +192,36 @@ internal fun loadRefNames(
 
         is GitHubHttpResult.Failure -> {
             if (result.error == GitHubHttpError.UNAUTHORIZED) RefLoad.Unauthorized else RefLoad.Failed
+        }
+    }
+
+internal suspend fun loadRepositoryRefs(
+    client: GitHubHttpClient,
+    accessToken: String,
+    owner: String,
+    name: String,
+    defaultBranch: String,
+): CodeRefsLoad =
+    withContext(Dispatchers.IO) {
+        coroutineScope {
+            val branchesDeferred = async { loadRefNames(client, accessToken, owner, name, "branches") }
+            val tagsDeferred = async { loadRefNames(client, accessToken, owner, name, "tags") }
+            val branches = branchesDeferred.await()
+            val tags = tagsDeferred.await()
+            if (branches is RefLoad.Unauthorized || tags is RefLoad.Unauthorized) {
+                CodeRefsLoad.Unauthorized
+            } else {
+                val merged =
+                    (
+                        listOf(defaultBranch) +
+                            (branches as? RefLoad.Found)?.names.orEmpty() +
+                            (tags as? RefLoad.Found)?.names.orEmpty()
+                    ).distinct()
+                CodeRefsLoad.Loaded(
+                    refs = merged,
+                    partialFailure = branches is RefLoad.Failed || tags is RefLoad.Failed,
+                )
+            }
         }
     }
 
