@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +126,10 @@ internal fun GitHubIssueDetailScreen(
     var commentSubmitting by remember { mutableStateOf(false) }
     var commentError by remember { mutableStateOf<String?>(null) }
     var commentFieldError by remember { mutableStateOf<String?>(null) }
+    val commentReactionCache = remember(issue.identity, session.accessToken, refreshVersion) { CommentReactionCache() }
+    var userReactionsByComment by remember(issue.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<Map<Long, Set<ReactionType>>>(emptyMap())
+    }
 
     var editingIssue by rememberSaveable(issue.identity) { mutableStateOf(false) }
     var editTitle by rememberSaveable(issue.identity) { mutableStateOf("") }
@@ -676,7 +681,48 @@ internal fun GitHubIssueDetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                comments.forEach { comment -> IssueCommentCard(comment) }
+                val commentActionContext =
+                    CommentActionContext(
+                        client = client,
+                        accessToken = session.accessToken,
+                        repository = displayedDetail.issue.repository,
+                        currentUserLogin = session.user.login,
+                        isOffline = effectiveOffline,
+                        reactionCache = commentReactionCache,
+                        mentionLogins = mentions.logins,
+                        mentionsLoading = mentions.loading,
+                        onSessionExpired = ::reportSessionExpiredOnce,
+                    )
+                comments.forEach { comment ->
+                    key(comment.id) {
+                        IssueCommentCard(
+                            comment = comment,
+                            userReactions = userReactionsByComment[comment.id].orEmpty(),
+                            actionContext = commentActionContext,
+                            onCommentUpdated = { updated ->
+                                commentsState.updateItems { items ->
+                                    items.map { item ->
+                                        if (item.id == comment.id) {
+                                            item.copy(body = updated.body, reactions = updated.reactions)
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                }
+                            },
+                            onCommentDeleted = {
+                                commentsState.updateItems { items -> items.filterNot { it.id == comment.id } }
+                                userReactionsByComment = userReactionsByComment - comment.id
+                            },
+                            onReactionsChanged = { reactions, userReactions ->
+                                commentsState.updateItems { items ->
+                                    items.map { if (it.id == comment.id) it.copy(reactions = reactions) else it }
+                                }
+                                userReactionsByComment = userReactionsByComment + (comment.id to userReactions)
+                            },
+                        )
+                    }
+                }
                 commentsError?.let { message ->
                     GitHubErrorBanner(
                         message = message,
@@ -821,23 +867,46 @@ internal fun GitHubIssueDetailScreen(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
-private fun IssueCommentCard(comment: GitHubIssueComment) {
+private fun IssueCommentCard(
+    comment: GitHubIssueComment,
+    userReactions: Set<ReactionType>,
+    actionContext: CommentActionContext,
+    onCommentUpdated: (GitHubIssueComment) -> Unit,
+    onCommentDeleted: () -> Unit,
+    onReactionsChanged: (CommentReactionCounts, Set<ReactionType>) -> Unit,
+) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(comment.author?.let { "@$it" } ?: "Autor indisponível", fontWeight = FontWeight.SemiBold)
-            comment.createdAt?.let { instant ->
-                Text(
-                    DateTimeFormatter
-                        .ofLocalizedDateTime(FormatStyle.MEDIUM)
-                        .withLocale(Locale.forLanguageTag("pt-BR"))
-                        .withZone(ZoneId.systemDefault())
-                        .format(instant),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-            GitHubMarkdownContent(comment.body?.takeIf(String::isNotBlank) ?: "Comentário sem texto.")
+        Column(Modifier.padding(16.dp)) {
+            CommentActionsAndReactions(
+                comment =
+                    CommentCardState(
+                        commentId = comment.id,
+                        author = comment.author,
+                        body = comment.body,
+                        reactions = comment.reactions,
+                        userReactions = userReactions,
+                    ),
+                context = actionContext,
+                onCommentUpdated = onCommentUpdated,
+                onCommentDeleted = onCommentDeleted,
+                onReactionsChanged = onReactionsChanged,
+                headerSubtitle =
+                    comment.createdAt?.let { instant ->
+                        {
+                            Text(
+                                DateTimeFormatter
+                                    .ofLocalizedDateTime(FormatStyle.MEDIUM)
+                                    .withLocale(Locale.forLanguageTag("pt-BR"))
+                                    .withZone(ZoneId.systemDefault())
+                                    .format(instant),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    },
+            )
         }
     }
 }
