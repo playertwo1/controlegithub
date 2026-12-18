@@ -65,6 +65,9 @@ class ThemePreferencesTest {
             assertContrast(scheme.primary, scheme.background)
             assertContrast(scheme.primary, scheme.surface)
             assertContrast(scheme.onPrimary, scheme.primary)
+            assertContrast(scheme.onPrimaryContainer, scheme.primaryContainer)
+            assertContrast(scheme.onSurfaceVariant, scheme.primaryContainer)
+            assertContrast(scheme.primary, scheme.primaryContainer)
             assertContrast(scheme.onSecondaryContainer, scheme.secondaryContainer)
         }
     }

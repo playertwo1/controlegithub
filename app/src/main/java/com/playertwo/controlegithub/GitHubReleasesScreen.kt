@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -245,9 +244,11 @@ internal fun GitHubReleasesScreen(
             }
             if ((result as? GitHubPageResult.Loaded)?.hasNext == true) {
                 item {
-                    OutlinedButton(onClick = { loadMoreVersion++ }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (loading) "Carregando…" else "Carregar mais")
-                    }
+                    PagedLoadMoreButton(
+                        label = "Carregar mais",
+                        loading = loading,
+                        onClick = { loadMoreVersion++ },
+                    )
                 }
             }
         }
@@ -293,20 +294,20 @@ private fun ReleaseDetail(
     isLatest: Boolean,
 ) {
     val context = LocalContext.current
-    var openError by remember(release.id) { mutableStateOf(false) }
-    var operationError by remember(release.id) { mutableStateOf<String?>(null) }
-    var notificationWarning by remember(release.id) { mutableStateOf(false) }
-    var pendingNotificationAsset by remember(release.id) { mutableStateOf<GitHubReleaseAsset?>(null) }
-    var pendingDestinationAsset by remember(release.id) { mutableStateOf<GitHubReleaseAsset?>(null) }
-    var pendingInstallUri by remember(release.id) { mutableStateOf<Uri?>(null) }
-    var showInstallPermission by remember(release.id) { mutableStateOf(false) }
+    var openError by rememberSaveable(release.id) { mutableStateOf(false) }
+    var operationError by rememberSaveable(release.id) { mutableStateOf<String?>(null) }
+    var notificationWarning by rememberSaveable(release.id) { mutableStateOf(false) }
+    var pendingNotificationAssetId by rememberSaveable(release.id) { mutableStateOf<Long?>(null) }
+    var pendingDestinationAssetId by rememberSaveable(release.id) { mutableStateOf<Long?>(null) }
+    var pendingInstallUriString by rememberSaveable(release.id) { mutableStateOf<String?>(null) }
+    var showInstallPermission by rememberSaveable(release.id) { mutableStateOf(false) }
     val workInfoByAsset = remember(repository.id, release.id) { mutableStateMapOf<Long, WorkInfo>() }
     val checksumAsset = remember(release) { release.assets.firstOrNull(GitHubReleaseAsset::isChecksum) }
 
     val destinationPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val asset = pendingDestinationAsset
-            pendingDestinationAsset = null
+            val asset = resolveReleaseAssetById(release.assets, pendingDestinationAssetId)
+            pendingDestinationAssetId = null
             val uri = result.data?.data
             if (asset != null && result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
                 val flags = result.data?.flags ?: 0
@@ -338,7 +339,7 @@ private fun ReleaseDetail(
                 operationError = "Não foi possível iniciar o download. Tente novamente."
             }
         } else {
-            pendingDestinationAsset = asset
+            pendingDestinationAssetId = asset.id
             val intent =
                 Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -356,14 +357,15 @@ private fun ReleaseDetail(
     val notificationPermission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) notificationWarning = true
-            pendingNotificationAsset?.let(continueDownload)
-            pendingNotificationAsset = null
+            val asset = resolveReleaseAssetById(release.assets, pendingNotificationAssetId)
+            pendingNotificationAssetId = null
+            asset?.let(continueDownload)
         }
 
     val installSettings =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            val uri = pendingInstallUri
-            pendingInstallUri = null
+            val uri = pendingInstallUriString?.takeIf(String::isNotBlank)?.toUri()
+            pendingInstallUriString = null
             if (uri != null) {
                 if (context.packageManager.canRequestPackageInstalls()) {
                     openApkInstaller(context, uri) { operationError = it }
@@ -386,7 +388,7 @@ private fun ReleaseDetail(
     fun requestDownload(asset: GitHubReleaseAsset) {
         operationError = null
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingNotificationAsset = asset
+            pendingNotificationAssetId = asset.id
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             continueDownload(asset)
@@ -402,7 +404,7 @@ private fun ReleaseDetail(
         if (context.packageManager.canRequestPackageInstalls()) {
             openApkInstaller(context, uri) { operationError = it }
         } else {
-            pendingInstallUri = uri
+            pendingInstallUriString = uri.toString()
             showInstallPermission = true
         }
     }
@@ -533,7 +535,7 @@ private fun ReleaseDetail(
         AlertDialog(
             onDismissRequest = {
                 showInstallPermission = false
-                pendingInstallUri = null
+                pendingInstallUriString = null
             },
             title = { Text("Permitir instalação manual") },
             text = { Text("O Android pede que você permita ao ControleGitHub abrir o instalador de APKs. A instalação ainda exige sua confirmação no instalador do sistema.") },
@@ -544,6 +546,7 @@ private fun ReleaseDetail(
                     try {
                         installSettings.launch(settingsIntent)
                     } catch (_: ActivityNotFoundException) {
+                        pendingInstallUriString = null
                         operationError = "Não foi possível abrir as configurações de instalação deste app."
                     }
                 }) { Text("Abrir configurações") }
@@ -551,12 +554,17 @@ private fun ReleaseDetail(
             dismissButton = {
                 TextButton(onClick = {
                     showInstallPermission = false
-                    pendingInstallUri = null
+                    pendingInstallUriString = null
                 }) { Text("Cancelar") }
             },
         )
     }
 }
+
+internal fun resolveReleaseAssetById(
+    assets: List<GitHubReleaseAsset>,
+    assetId: Long?,
+): GitHubReleaseAsset? = assetId?.let { id -> assets.firstOrNull { it.id == id } }
 
 private fun downloadProgressLabel(info: WorkInfo): String {
     val downloaded = info.progress.getLong(ReleaseDownloadKeys.DOWNLOADED, 0)
