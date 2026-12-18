@@ -31,7 +31,11 @@ class ReleaseDeliveryVerificationTest {
         val declaredFilename = parts[1].removePrefix("*")
 
         assertEquals("Hash no SHA256SUMS.txt deve coincidir com o hash oficial da release", canonicalSha256, declaredHash)
-        assertEquals("Nome do artefato deve ser ControleGitHub-v2.11.0.apk", "ControleGitHub-v2.11.0.apk", declaredFilename)
+        assertEquals(
+            "Nome do artefato deve ser ControleGitHub-v2.11.0.apk",
+            "ControleGitHub-v2.11.0.apk",
+            declaredFilename,
+        )
     }
 
     @Test
@@ -54,7 +58,11 @@ class ReleaseDeliveryVerificationTest {
             }
         }
         val computedHash = digest.digest().joinToString("") { "%02X".format(it) }
-        assertEquals("O hash real de ControleGitHub-v2.11.0.apk deve bater com SHA256SUMS.txt", expectedHash, computedHash)
+        assertEquals(
+            "O hash real de ControleGitHub-v2.11.0.apk deve bater com SHA256SUMS.txt",
+            expectedHash,
+            computedHash,
+        )
     }
 
     @Test
