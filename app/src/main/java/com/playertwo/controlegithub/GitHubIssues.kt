@@ -181,9 +181,10 @@ internal class GitHubIssuePager(
     private val decode: (String) -> List<GitHubIssue> = { parseGitHubIssues(it) },
     private val workFilter: WorkListFilter = WorkListFilter(),
 ) {
+    private val effectiveWorkFilter = workFilter.forIssueScope(scope)
     private val defaultPath = githubIssuesPath(scope, state)
     private val activeDecode: (String) -> List<GitHubIssue> =
-        if (githubIssuesUsesSearchEndpoint(workFilter)) {
+        if (githubIssuesUsesSearchEndpoint(effectiveWorkFilter, scope)) {
             { parseGitHubIssueSearch(it) }
         } else {
             decode
@@ -191,7 +192,7 @@ internal class GitHubIssuePager(
     private val pager =
         GitHubPaginator(
             client = client,
-            firstPath = githubIssuesPath(scope, state, workFilter),
+            firstPath = githubIssuesPath(scope, state, effectiveWorkFilter),
             accessToken = accessToken,
             decode = activeDecode,
             itemKey = GitHubIssue::identity,
@@ -202,11 +203,11 @@ internal class GitHubIssuePager(
     fun loadNext(): GitHubPageResult<GitHubIssue> =
         resolveOfflineFilteredPageFallback(
             result = pager.loadNext(),
-            workFilter = workFilter,
+            workFilter = effectiveWorkFilter,
             cacheStore = cacheStore,
             accountLogin = accountLogin,
             defaultPath = defaultPath,
-            decodeAndFilter = { payload -> filterIssuesLocally(decode(payload), workFilter) },
+            decodeAndFilter = { payload -> filterIssuesLocally(decode(payload), effectiveWorkFilter) },
         )
 
     fun cancel() = pager.cancel()

@@ -81,11 +81,19 @@ internal fun WorkListSearchFilterBar(
     availableAuthors: List<String>,
     tagPrefix: String,
     modifier: Modifier = Modifier,
+    showAuthorFilter: Boolean = true,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     var showLabelDialog by rememberSaveable(tagPrefix) { mutableStateOf(false) }
     var showAuthorDialog by rememberSaveable(tagPrefix) { mutableStateOf(false) }
     var showSortDialog by rememberSaveable(tagPrefix) { mutableStateOf(false) }
+    val displayFilter = if (showAuthorFilter) filter else filter.copy(author = null)
+
+    LaunchedEffect(showAuthorFilter) {
+        if (!showAuthorFilter) {
+            showAuthorDialog = false
+        }
+    }
 
     if (showLabelDialog) {
         WorkListValuePickerDialog(
@@ -104,7 +112,7 @@ internal fun WorkListSearchFilterBar(
         )
     }
 
-    if (showAuthorDialog) {
+    if (showAuthorFilter && showAuthorDialog) {
         WorkListValuePickerDialog(
             title = "Filtrar por autor",
             fieldLabel = "Usuário do GitHub",
@@ -196,18 +204,20 @@ internal fun WorkListSearchFilterBar(
                         .testTag("${tagPrefix}_filter_label"),
             )
 
-            val activeAuthor = filter.normalizedAuthor
-            FilterChip(
-                selected = activeAuthor != null,
-                onClick = { showAuthorDialog = true },
-                label = {
-                    Text(if (activeAuthor != null) "Autor: @$activeAuthor" else "Autor")
-                },
-                modifier =
-                    Modifier
-                        .minTouchTargetHeight()
-                        .testTag("${tagPrefix}_filter_author"),
-            )
+            if (showAuthorFilter) {
+                val activeAuthor = filter.normalizedAuthor
+                FilterChip(
+                    selected = activeAuthor != null,
+                    onClick = { showAuthorDialog = true },
+                    label = {
+                        Text(if (activeAuthor != null) "Autor: @$activeAuthor" else "Autor")
+                    },
+                    modifier =
+                        Modifier
+                            .minTouchTargetHeight()
+                            .testTag("${tagPrefix}_filter_author"),
+                )
+            }
 
             val isCustomSort = filter.sort != WorkItemSort.DEFAULT
             FilterChip(
@@ -223,9 +233,9 @@ internal fun WorkListSearchFilterBar(
             )
         }
 
-        if (filter.hasActiveFilters) {
+        if (displayFilter.hasActiveFilters) {
             ActiveWorkFilterChipsRow(
-                filter = filter,
+                filter = displayFilter,
                 onFilterChange = onFilterChange,
                 tagPrefix = tagPrefix,
             )

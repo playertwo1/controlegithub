@@ -107,8 +107,14 @@ internal fun GitHubIssuesScreen(
         mutableStateOf(WorkListFilter())
     }
     val (searchSubmitVersion, triggerSearchSubmit) = rememberSearchSubmitTrigger()
-    val effectiveFilter = rememberDebouncedWorkFilter(workFilter, searchSubmitVersion)
+    val effectiveFilter = rememberDebouncedWorkFilter(workFilter, searchSubmitVersion).forIssueScope(selectedScope)
     val pagerFilter = if (session?.isOffline == true) WorkListFilter() else effectiveFilter
+    val updateScope: (GitHubIssueScope) -> Unit = { nextScope ->
+        selectedScope = nextScope
+        if (nextScope == GitHubIssueScope.CREATED && workFilter.author != null) {
+            workFilter = workFilter.copy(author = null)
+        }
+    }
     var refreshVersion by rememberSaveable(session?.user?.login) { mutableIntStateOf(0) }
     val pager =
         remember(client, session?.accessToken, selectedScope, selectedState, pagerFilter, refreshVersion, cacheStore) {
@@ -289,7 +295,7 @@ internal fun GitHubIssuesScreen(
             retryAt = retryAt,
             hasNext = hasNext,
             kanbanMapping = kanbanMapping,
-            onScopeChange = { selectedScope = it },
+            onScopeChange = updateScope,
             onStateChange = { selectedState = it },
             onRefresh = { refreshVersion++ },
             onRetry = { scope.launch { issuesState.loadNext() } },
@@ -394,7 +400,7 @@ internal fun GitHubIssuesScreen(
                         GitHubIssueFilterGroups(
                             selectedScope = selectedScope,
                             selectedState = selectedState,
-                            onScopeChange = { selectedScope = it },
+                            onScopeChange = updateScope,
                             onStateChange = { selectedState = it },
                         )
                     }
@@ -408,6 +414,7 @@ internal fun GitHubIssuesScreen(
                             availableLabels = knownLabels,
                             availableAuthors = knownAuthors,
                             tagPrefix = "issues",
+                            showAuthorFilter = selectedScope != GitHubIssueScope.CREATED,
                         )
                     }
                     item(key = "issues-loading") {
@@ -435,7 +442,7 @@ internal fun GitHubIssuesScreen(
                     item(key = "issues-empty") {
                         if (loaded && visibleIssues.isEmpty() && errorMessage == null) {
                             WorkListEmptyState(
-                                hasActiveFilters = workFilter.hasActiveFilters,
+                                hasActiveFilters = workFilter.forIssueScope(selectedScope).hasActiveFilters,
                                 defaultMessage = "Nenhuma issue encontrada com estes filtros.",
                                 filteredMessage = "Nenhuma issue corresponde à busca ou aos filtros ativos.",
                                 onClearFilters = { workFilter = workFilter.cleared() },
