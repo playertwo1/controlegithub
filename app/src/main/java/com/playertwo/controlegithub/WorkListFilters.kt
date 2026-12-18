@@ -75,12 +75,14 @@ internal data class WorkListFilter(
     val normalizedAuthor: String?
         get() = sanitizeAuthorLogin(author)
 
-    val hasActiveFilters: Boolean
+    val hasActiveCriteria: Boolean
         get() =
             normalizedQuery.isNotEmpty() ||
                 normalizedLabel != null ||
-                normalizedAuthor != null ||
-                sort != WorkItemSort.DEFAULT
+                normalizedAuthor != null
+
+    val hasActiveFilters: Boolean
+        get() = hasActiveCriteria || sort != WorkItemSort.DEFAULT
 
     fun cleared(): WorkListFilter = WorkListFilter()
 }
