@@ -126,10 +126,13 @@ internal fun ControleTheme(
     }
 }
 
+@Suppress("MagicNumber")
 internal val LightColors =
     lightColorScheme(
         primary = Color(0xFF0052A4),
         onPrimary = Color.White,
+        primaryContainer = Color(0xFFE3EEFC),
+        onPrimaryContainer = Color(0xFF0F2F57),
         secondaryContainer = Color(0xFFD7E5F8),
         onSecondaryContainer = Color(0xFF17365D),
         background = Color(0xFFF7F8FA),
@@ -140,10 +143,13 @@ internal val LightColors =
         outlineVariant = Color(0xFFD5D9DF),
     )
 
+@Suppress("MagicNumber")
 internal val DarkColors =
     darkColorScheme(
         primary = Color(0xFF80B3FF),
         onPrimary = Color(0xFF06254B),
+        primaryContainer = Color(0xFF122B4F),
+        onPrimaryContainer = Color(0xFFD6E7FF),
         secondaryContainer = Color(0xFF153562),
         onSecondaryContainer = Color(0xFFD6E7FF),
         background = Color(0xFF080808),
