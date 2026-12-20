@@ -90,6 +90,59 @@ class GitHubNotificationTriageTest {
     }
 
     @Test
+    fun activeNotificationFilterCountAndSummaryLabelsCoverDefaultsAndCombinations() {
+        assertEquals(
+            0,
+            activeNotificationFilterCount(
+                NotificationReadFilter.ALL,
+                NotificationTypeFilter.ALL,
+                NotificationReasonFilter.ALL,
+            ),
+        )
+        assertEquals(
+            1,
+            activeNotificationFilterCount(
+                NotificationReadFilter.UNREAD,
+                NotificationTypeFilter.ALL,
+                NotificationReasonFilter.ALL,
+            ),
+        )
+        assertEquals(
+            2,
+            activeNotificationFilterCount(
+                NotificationReadFilter.READ,
+                NotificationTypeFilter.ISSUE,
+                NotificationReasonFilter.ALL,
+            ),
+        )
+        assertEquals(
+            3,
+            activeNotificationFilterCount(
+                NotificationReadFilter.UNREAD,
+                NotificationTypeFilter.PULL_REQUEST,
+                NotificationReasonFilter.REVIEW_REQUESTED,
+            ),
+        )
+        assertEquals("1 filtro ativo", notificationActiveFilterSummaryLabel(1))
+        assertEquals("2 filtros ativos", notificationActiveFilterSummaryLabel(2))
+        assertEquals("3 filtros ativos", notificationActiveFilterSummaryLabel(3))
+    }
+
+    @Test
+    fun notificationFilteredEmptyPaginationHintFormatsSingularAndPlural() {
+        assertEquals(
+            "Os filtros consideram apenas a notificação carregada até agora. " +
+                "Você pode carregar mais páginas abaixo.",
+            notificationFilteredEmptyPaginationHint(1),
+        )
+        assertEquals(
+            "Os filtros consideram apenas as 5 notificações carregadas até agora. " +
+                "Você pode carregar mais páginas abaixo.",
+            notificationFilteredEmptyPaginationHint(5),
+        )
+    }
+
+    @Test
     fun allFourTriageEndpointsSendExpectedRequestsAndBodies() {
         TriageTestServer(
             responses =

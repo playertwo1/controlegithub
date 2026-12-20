@@ -17,6 +17,7 @@ internal data class GitHubIssueComment(
     val author: String?,
     val body: String?,
     val createdAt: Instant?,
+    val reactions: CommentReactionCounts = CommentReactionCounts(),
 )
 
 internal sealed interface GitHubIssueDetailResult {
@@ -285,6 +286,7 @@ internal fun parseGitHubIssueComments(json: String): List<GitHubIssueComment> {
                     author = author,
                     body = runCatching { comment.optionalIssueDetailString("body") }.getOrNull(),
                     createdAt = createdAt,
+                    reactions = parseCommentReactionCounts(comment.optJSONObject("reactions")),
                 ),
             )
         }
@@ -387,7 +389,8 @@ internal fun parseCreatedIssueComment(json: String): GitHubIssueComment {
         runCatching {
             obj.optionalIssueDetailString("created_at")?.let(Instant::parse)
         }.getOrNull()
-    return GitHubIssueComment(id, author, body, createdAt)
+    val reactions = parseCommentReactionCounts(obj.optJSONObject("reactions"))
+    return GitHubIssueComment(id, author, body, createdAt, reactions)
 }
 
 internal fun createIssueComment(

@@ -576,6 +576,13 @@ internal fun GitHubNotificationsScreen(
             !markingAllRead &&
             !(loading && notifications.isEmpty()) &&
             (effectiveNotifications.any { it.unread } || hasNext)
+    val activeFilterCount = activeNotificationFilterCount(readFilter, typeFilter, reasonFilter)
+
+    fun clearNotificationFilters() {
+        readFilter = NotificationReadFilter.ALL
+        typeFilter = NotificationTypeFilter.ALL
+        reasonFilter = NotificationReasonFilter.ALL
+    }
 
     if (showMarkAllDialog) {
         MarkAllReadConfirmationDialog(
@@ -657,6 +664,12 @@ internal fun GitHubNotificationsScreen(
             FilterRow(reasonFilter.label, NotificationReasonFilter.entries.map { it.label }) { label ->
                 reasonFilter = NotificationReasonFilter.entries.first { it.label == label }
             }
+            if (activeFilterCount > 0) {
+                NotificationActiveFilterSummaryRow(
+                    activeFilterCount = activeFilterCount,
+                    onClearFilters = ::clearNotificationFilters,
+                )
+            }
         }
         if (isOfflineCache || isOffline) {
             item {
@@ -696,14 +709,18 @@ internal fun GitHubNotificationsScreen(
             )
         if (loaded && filtered.isEmpty() && errorMessage == null) {
             item {
-                Text(
-                    if (notifications.isEmpty()) {
-                        "Nenhuma notificação."
-                    } else {
-                        "Nenhuma notificação encontrada com estes filtros."
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (notifications.isEmpty()) {
+                    Text(
+                        "Nenhuma notificação.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    NotificationFilteredEmptyState(
+                        loadedCount = effectiveNotifications.size,
+                        hasNext = hasNext,
+                        onClearFilters = ::clearNotificationFilters,
+                    )
+                }
             }
         }
         items(filtered, key = GitHubNotification::id) { notification ->

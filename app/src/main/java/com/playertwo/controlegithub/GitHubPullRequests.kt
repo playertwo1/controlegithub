@@ -78,6 +78,7 @@ internal data class GitHubPullRequestComment(
     val author: String?,
     val body: String?,
     val createdAt: Instant?,
+    val reactions: CommentReactionCounts = CommentReactionCounts(),
 )
 
 internal data class GitHubPullRequestReview(
@@ -522,6 +523,7 @@ internal fun parseGitHubPullRequestComments(json: String): List<GitHubPullReques
                     author = runCatching { item.optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank) }.getOrNull(),
                     body = runCatching { item.optionalString("body") }.getOrNull(),
                     createdAt = runCatching { item.optionalString("created_at")?.let(Instant::parse) }.getOrNull(),
+                    reactions = parseCommentReactionCounts(item.optJSONObject("reactions")),
                 ),
             )
         }
@@ -1199,7 +1201,8 @@ internal fun parseCreatedPullRequestComment(json: String): GitHubPullRequestComm
         runCatching {
             obj.optionalString("created_at")?.let(Instant::parse)
         }.getOrNull()
-    return GitHubPullRequestComment(id, author, body, createdAt)
+    val reactions = parseCommentReactionCounts(obj.optJSONObject("reactions"))
+    return GitHubPullRequestComment(id, author, body, createdAt, reactions)
 }
 
 internal fun createPullRequestComment(
