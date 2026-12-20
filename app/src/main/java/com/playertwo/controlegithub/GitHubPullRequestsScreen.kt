@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -749,6 +750,15 @@ internal fun GitHubPullRequestDetailScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests")
                 }
                 Spacer(Modifier.weight(1f))
+                githubPullRequestBrowserUrl(pullRequest.repository, pullRequest.number)?.let { browserUrl ->
+                    val browserContext = LocalContext.current
+                    TextButton(
+                        onClick = { openExternalUriSafely(browserContext, browserUrl) },
+                        modifier = Modifier.testTag("pr_open_in_browser_button"),
+                    ) {
+                        Text("Abrir no navegador")
+                    }
+                }
                 IconButton(onClick = onAppearance, enabled = !prMutationInFlight) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações de aparência")
                 }
@@ -927,6 +937,34 @@ internal fun GitHubPullRequestDetailScreen(
                             )
                             if (value.labels.isNotEmpty()) {
                                 Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
+                            }
+                            if (value.state == GitHubPullRequestState.OPEN) {
+                                val ciLoaded = checksLoaded && statusLoaded
+                                if (!ciLoaded) {
+                                    Text(
+                                        "Verificando CI…",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("pr_ci_verdict"),
+                                    )
+                                } else {
+                                    val verdict = resolvePullRequestCiVerdict(checks, combinedStatus)
+                                    Text(
+                                        when (verdict) {
+                                            PullRequestCiVerdict.GREEN -> "✓ ${verdict.label}"
+                                            PullRequestCiVerdict.FAILING -> "✗ ${verdict.label}"
+                                            PullRequestCiVerdict.PENDING -> "… ${verdict.label}"
+                                            PullRequestCiVerdict.NONE -> verdict.label
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        color =
+                                            when (verdict) {
+                                                PullRequestCiVerdict.GREEN -> MaterialTheme.colorScheme.primary
+                                                PullRequestCiVerdict.FAILING -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        modifier = Modifier.testTag("pr_ci_verdict"),
+                                    )
+                                }
                             }
                             PullRequestReviewersSection(
                                 reviewers = value.requestedReviewers,

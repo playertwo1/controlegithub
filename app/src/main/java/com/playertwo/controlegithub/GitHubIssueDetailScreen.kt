@@ -55,13 +55,13 @@ internal fun hasUnsavedIssueEditChanges(
     detail: GitHubIssueDetail,
     editTitle: String,
     editBody: String,
-    editLabels: String,
-    editAssignees: String,
+    editLabels: List<String>,
+    editAssignees: List<String>,
 ): Boolean =
     editTitle != detail.issue.title ||
         editBody != detail.body.orEmpty() ||
-        editLabels != detail.issue.labels.joinToString(", ") ||
-        editAssignees != detail.issue.assignees.joinToString(", ")
+        editLabels != detail.issue.labels ||
+        editAssignees != detail.issue.assignees
 
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -134,12 +134,24 @@ internal fun GitHubIssueDetailScreen(
     var editingIssue by rememberSaveable(issue.identity) { mutableStateOf(false) }
     var editTitle by rememberSaveable(issue.identity) { mutableStateOf("") }
     var editBody by rememberSaveable(issue.identity) { mutableStateOf("") }
-    var editLabels by rememberSaveable(issue.identity) { mutableStateOf("") }
-    var editAssignees by rememberSaveable(issue.identity) { mutableStateOf("") }
+    var editLabels by rememberSaveable(issue.identity, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var editAssignees by rememberSaveable(issue.identity, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var activeEditPicker by remember(issue.identity) { mutableStateOf<IssueMetadataPickerKind?>(null) }
     var editSubmitting by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var editTitleError by remember { mutableStateOf<String?>(null) }
     var showDiscardEditDialog by rememberSaveable(issue.identity) { mutableStateOf(false) }
+    val metadataController =
+        rememberRepositoryIssueMetadataController(
+            client = client,
+            accessToken = session.accessToken,
+            repository = issue.repository,
+            onUnauthorized = ::reportSessionExpiredOnce,
+        )
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-comment")
     val editDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-edit")
@@ -170,6 +182,7 @@ internal fun GitHubIssueDetailScreen(
 
     fun exitEditMode() {
         showDiscardEditDialog = false
+        activeEditPicker = null
         scope.launch {
             deleteMarkdownDraft(drafts, editDraftKey)
             editingIssue = false
@@ -334,19 +347,23 @@ internal fun GitHubIssueDetailScreen(
                         mentionLogins = mentions.logins,
                         mentionsLoading = mentions.loading,
                     )
-                    OutlinedTextField(
-                        value = editLabels,
-                        onValueChange = { editLabels = it },
-                        label = { Text("Rótulos (separados por vírgula)") },
+                    IssueMetadataSection(
+                        selectedLabels = editLabels,
+                        selectedAssignees = editAssignees,
+                        availableLabels = metadataController.labels,
                         enabled = !editSubmitting,
-                        modifier = Modifier.fillMaxWidth().testTag("issue_edit_labels_input"),
-                    )
-                    OutlinedTextField(
-                        value = editAssignees,
-                        onValueChange = { editAssignees = it },
-                        label = { Text("Responsáveis (logins separados por vírgula)") },
-                        enabled = !editSubmitting,
-                        modifier = Modifier.fillMaxWidth().testTag("issue_edit_assignees_input"),
+                        testTagPrefix = "issue_edit",
+                        labelsError = metadataController.labelsError,
+                        assigneesError = metadataController.assigneesError,
+                        onOpenPicker = { kind ->
+                            metadataController.ensureLoaded(kind)
+                            activeEditPicker = kind
+                        },
+                        onRemoveLabel = { label -> editLabels = toggleMetadataSelection(editLabels, label) },
+                        onRemoveAssignee = { login ->
+                            editAssignees = toggleMetadataSelection(editAssignees, login)
+                        },
+                        onRetryMetadata = { kind -> metadataController.reload(kind) },
                     )
                     if (editError != null) {
                         AccessibleStatusBanner(
@@ -376,8 +393,8 @@ internal fun GitHubIssueDetailScreen(
                                 editTitleError = null
                                 editError = null
                                 editSubmitting = true
-                                val parsedLabels = editLabels.split(',').map(String::trim).filter(String::isNotEmpty)
-                                val parsedAssignees = editAssignees.split(',').map(String::trim).filter(String::isNotEmpty)
+                                val labelsToSave = editLabels
+                                val assigneesToSave = editAssignees
                                 scope.launch {
                                     val result =
                                         withContext(Dispatchers.IO) {
@@ -387,8 +404,8 @@ internal fun GitHubIssueDetailScreen(
                                                 currentIssue = displayedDetail.issue,
                                                 title = trimmed,
                                                 body = editBody.trim().takeIf(String::isNotBlank),
-                                                labels = parsedLabels,
-                                                assignees = parsedAssignees,
+                                                labels = labelsToSave,
+                                                assignees = assigneesToSave,
                                                 isOffline = effectiveOffline,
                                             )
                                         }
@@ -424,6 +441,10 @@ internal fun GitHubIssueDetailScreen(
                                                 }
                                                 if (result.statusCode == 403) {
                                                     editError = "Você não tem permissão para editar esta issue."
+                                                } else if (result.statusCode == ISSUE_HTTP_UNPROCESSABLE_ENTITY) {
+                                                    editError =
+                                                        "Não foi possível validar as alterações da issue " +
+                                                        "(verifique rótulos e responsáveis selecionados)."
                                                 } else {
                                                     editError = result.error.userMessage
                                                 }
@@ -447,6 +468,31 @@ internal fun GitHubIssueDetailScreen(
                                 Text("Salvar alterações")
                             }
                         }
+                    }
+                    activeEditPicker?.let { kind ->
+                        IssueMetadataPickerSheet(
+                            model =
+                                buildIssueMetadataPickerSheetModel(
+                                    kind = kind,
+                                    controller = metadataController,
+                                    selectedLabels = editLabels,
+                                    selectedAssignees = editAssignees,
+                                    testTagPrefix = "issue_edit",
+                                ),
+                            onToggleOption = { key ->
+                                when (kind) {
+                                    IssueMetadataPickerKind.LABELS -> {
+                                        editLabels = toggleMetadataSelection(editLabels, key)
+                                    }
+
+                                    IssueMetadataPickerKind.ASSIGNEES -> {
+                                        editAssignees = toggleMetadataSelection(editAssignees, key)
+                                    }
+                                }
+                            },
+                            onRetry = { metadataController.reload(kind) },
+                            onDismiss = { activeEditPicker = null },
+                        )
                     }
                     if (showDiscardEditDialog) {
                         AlertDialog(
@@ -491,12 +537,9 @@ internal fun GitHubIssueDetailScreen(
                                 onClick = {
                                     editTitle = displayedDetail.issue.title
                                     editBody = displayedDetail.body.orEmpty()
-                                    editLabels =
-                                        displayedDetail.issue.labels
-                                            .joinToString(", ")
-                                    editAssignees =
-                                        displayedDetail.issue.assignees
-                                            .joinToString(", ")
+                                    editLabels = displayedDetail.issue.labels
+                                    editAssignees = displayedDetail.issue.assignees
+                                    activeEditPicker = null
                                     editError = null
                                     editTitleError = null
                                     editingIssue = true

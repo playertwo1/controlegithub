@@ -77,7 +77,7 @@ internal fun GitHubRepositoryWorkScreen(
     externalRefreshVersion: Int = 0,
 ) {
     var selectedTab by rememberSaveable(repository.id, session.accessToken) {
-        mutableStateOf(RepositoryWorkTab.ISSUES)
+        mutableStateOf(RepositoryWorkTab.PULL_REQUESTS)
     }
     var selectedState by rememberSaveable(repository.id, session.accessToken) {
         mutableStateOf(GitHubIssueState.OPEN)
@@ -676,6 +676,14 @@ private fun RepositoryPullRequestCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
         )
+        formatPullRequestAge(pullRequest.createdAt)?.let { age ->
+            Text(
+                "Criado $age",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.testTag("repo_pull_age"),
+            )
+        }
         if (pullRequest.labels.isNotEmpty()) {
             Text(
                 pullRequest.labels.joinToString(" · "),
