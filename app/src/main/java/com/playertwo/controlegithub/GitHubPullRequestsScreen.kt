@@ -529,6 +529,11 @@ internal fun GitHubPullRequestDetailScreen(
     }
     val prMutationInFlight =
         commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging || inlineSubmitting
+    val commentReactionCache =
+        remember(pullRequest.identity, session.accessToken, refreshVersion) { CommentReactionCache() }
+    var userReactionsByComment by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<Map<Long, Set<ReactionType>>>(emptyMap())
+    }
     val scope = rememberCoroutineScope()
     val filesPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
@@ -1064,8 +1069,45 @@ internal fun GitHubPullRequestDetailScreen(
                         if (commentsLoaded && comments.isEmpty() && commentsError == null) Text("Esta pull request ainda não tem comentários.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                itemsIndexed(comments, key = { index, comment -> "pr_comment_${comment.id}_$index" }) { _, comment ->
-                    PullRequestCommentCard(comment)
+                val commentActionContext =
+                    CommentActionContext(
+                        client = client,
+                        accessToken = session.accessToken,
+                        repository = value.repository,
+                        currentUserLogin = session.user.login,
+                        isOffline = effectiveOffline,
+                        reactionCache = commentReactionCache,
+                        mentionLogins = mentions.logins,
+                        mentionsLoading = mentions.loading,
+                        onSessionExpired = ::reportSessionExpiredOnce,
+                    )
+                itemsIndexed(comments, key = { _, comment -> "pr_comment_${comment.id}" }) { _, comment ->
+                    PullRequestCommentCard(
+                        comment = comment,
+                        userReactions = userReactionsByComment[comment.id].orEmpty(),
+                        actionContext = commentActionContext,
+                        onCommentUpdated = { updated ->
+                            commentsState.updateItems { items ->
+                                items.map { item ->
+                                    if (item.id == comment.id) {
+                                        item.copy(body = updated.body, reactions = updated.reactions)
+                                    } else {
+                                        item
+                                    }
+                                }
+                            }
+                        },
+                        onCommentDeleted = {
+                            commentsState.updateItems { items -> items.filterNot { it.id == comment.id } }
+                            userReactionsByComment = userReactionsByComment - comment.id
+                        },
+                        onReactionsChanged = { reactions, userReactions ->
+                            commentsState.updateItems { items ->
+                                items.map { if (it.id == comment.id) it.copy(reactions = reactions) else it }
+                            }
+                            userReactionsByComment = userReactionsByComment + (comment.id to userReactions)
+                        },
+                    )
                 }
                 commentsError?.let { message ->
                     item(key = "pr_comments_error") {
@@ -1529,12 +1571,32 @@ internal fun GitHubPullRequestDetailScreen(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
-private fun PullRequestCommentCard(comment: GitHubPullRequestComment) {
+private fun PullRequestCommentCard(
+    comment: GitHubPullRequestComment,
+    userReactions: Set<ReactionType>,
+    actionContext: CommentActionContext,
+    onCommentUpdated: (GitHubIssueComment) -> Unit,
+    onCommentDeleted: () -> Unit,
+    onReactionsChanged: (CommentReactionCounts, Set<ReactionType>) -> Unit,
+) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(comment.author?.let { "@$it" } ?: "Autor indisponível", fontWeight = FontWeight.SemiBold)
-            GitHubMarkdownContent(comment.body?.takeIf(String::isNotBlank) ?: "Comentário sem texto.")
+        Column(Modifier.padding(16.dp)) {
+            CommentActionsAndReactions(
+                comment =
+                    CommentCardState(
+                        commentId = comment.id,
+                        author = comment.author,
+                        body = comment.body,
+                        reactions = comment.reactions,
+                        userReactions = userReactions,
+                    ),
+                context = actionContext,
+                onCommentUpdated = onCommentUpdated,
+                onCommentDeleted = onCommentDeleted,
+                onReactionsChanged = onReactionsChanged,
+            )
         }
     }
 }
