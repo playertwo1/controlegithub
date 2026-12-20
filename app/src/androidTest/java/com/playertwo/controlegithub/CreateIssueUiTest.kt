@@ -140,6 +140,8 @@ class CreateIssueUiTest {
 
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Título importante que não pode sumir")
             compose.onNodeWithTag("create_issue_body_input").performTextInput("Corpo detalhado do rascunho")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
 
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
@@ -152,6 +154,7 @@ class CreateIssueUiTest {
 
             compose
                 .onNodeWithText("Você não tem permissão para abrir issues neste repositório.")
+                .performScrollTo()
                 .assertIsDisplayed()
 
             // Draft must be preserved intact!

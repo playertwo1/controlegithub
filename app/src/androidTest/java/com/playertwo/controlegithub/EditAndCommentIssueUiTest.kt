@@ -378,6 +378,9 @@ class EditAndCommentIssueUiTest {
             compose.waitUntil(15_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
 
             compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithTag("issue_edit_discard_confirm_button").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("issue_edit_discard_confirm_button").assertIsDisplayed()
 
             // Keep editing preserves edits
@@ -386,6 +389,9 @@ class EditAndCommentIssueUiTest {
 
             // Confirming discard exits edit mode and deletes stored draft
             compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithTag("issue_edit_discard_confirm_button").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("issue_edit_discard_confirm_button").performClick()
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty() &&
