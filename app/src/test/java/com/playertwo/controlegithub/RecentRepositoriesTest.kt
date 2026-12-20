@@ -1,30 +1,23 @@
 package com.playertwo.controlegithub
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import kotlinx.coroutines.CoroutineScope
+import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 class RecentRepositoriesTest {
-    @get:Rule
-    val tempFolder = TemporaryFolder()
-
     @Test
     fun `applyRecentVisit orders by MRU and deduplicates case-insensitively without exceeding 10 items`() {
         var list = emptyList<RecentRepositoryEntry>()
@@ -217,41 +210,44 @@ class RecentRepositoriesTest {
     @Test
     fun `data store observe emits live updates on recordVisit and clear`() =
         runBlocking {
-            val file = File(tempFolder.newFolder("recent-prefs"), "recent_repositories.preferences_pb")
-            val job = SupervisorJob()
-            val scope = CoroutineScope(job + Dispatchers.IO)
-            try {
-                val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
-                val store = DataStoreRecentRepositoriesStore(dataStore)
-                val firstEntry =
-                    RecentRepositoryEntry(
-                        id = 10L,
-                        owner = "octocat",
-                        name = "one",
-                        fullName = "octocat/one",
-                    )
-                val secondEntry =
-                    RecentRepositoryEntry(
-                        id = 20L,
-                        owner = "octocat",
-                        name = "two",
-                        fullName = "octocat/two",
-                    )
+            val dataStore =
+                object : DataStore<Preferences> {
+                    private val state = MutableStateFlow(emptyPreferences())
+                    override val data: Flow<Preferences> = state
 
-                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                        val updated = transform(state.value)
+                        state.value = updated
+                        return updated
+                    }
+                }
+            val store = DataStoreRecentRepositoriesStore(dataStore)
+            val firstEntry =
+                RecentRepositoryEntry(
+                    id = 10L,
+                    owner = "octocat",
+                    name = "one",
+                    fullName = "octocat/one",
+                )
+            val secondEntry =
+                RecentRepositoryEntry(
+                    id = 20L,
+                    owner = "octocat",
+                    name = "two",
+                    fullName = "octocat/two",
+                )
 
-                store.recordVisit("OctoCat", firstEntry)
-                assertEquals(listOf(firstEntry), store.observe("octocat").first())
+            assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
 
-                store.recordVisit("octocat", secondEntry)
-                assertEquals(listOf(secondEntry, firstEntry), store.observe("OCTOCAT").first())
+            store.recordVisit("OctoCat", firstEntry)
+            assertEquals(listOf(firstEntry), store.observe("octocat").first())
 
-                store.clear("octocat")
-                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
-                assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("  ").first())
-            } finally {
-                job.cancelAndJoin()
-            }
+            store.recordVisit("octocat", secondEntry)
+            assertEquals(listOf(secondEntry, firstEntry), store.observe("OCTOCAT").first())
+
+            store.clear("octocat")
+            assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("octocat").first())
+            assertEquals(emptyList<RecentRepositoryEntry>(), store.observe("  ").first())
         }
 
     @Test

@@ -603,6 +603,7 @@ class GitHubRepositoryDetailScreenTest {
             openDetail(api)
 
             compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
+            compose.onNodeWithTag("repo_work_tab_issues").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/issues?state=open&per_page=50") } &&
                     compose.onAllNodesWithText("Corrigir sincronização offline").fetchSemanticsNodes().isNotEmpty()
@@ -625,7 +626,7 @@ class GitHubRepositoryDetailScreenTest {
 
             compose.onNodeWithTag("repo_work_tab_pulls").performClick()
             compose.waitUntil(10_000) {
-                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=open&per_page=50") } &&
+                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=open&sort=created&direction=desc&per_page=50") } &&
                     compose
                         .onAllNodesWithText("Implementar aba de PRs do repositório")
                         .fetchSemanticsNodes()
@@ -656,6 +657,7 @@ class GitHubRepositoryDetailScreenTest {
             openDetail(api)
 
             compose.onNodeWithTag("repository_work_button").performScrollTo().performClick()
+            compose.onNodeWithTag("repo_work_tab_issues").performClick()
             compose.waitUntil(10_000) {
                 api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/issues?state=open&per_page=50") }
             }
@@ -664,9 +666,9 @@ class GitHubRepositoryDetailScreenTest {
             compose.onNodeWithTag("repo_work_tab_pulls").performClick()
             compose.onNodeWithTag("repo_work_state_closed").performClick()
             compose.waitUntil(10_000) {
-                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") }
+                api.responsesSent.any { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&sort=created&direction=desc&per_page=50") }
             }
-            val closedPullsRequestsBefore = api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") }
+            val closedPullsRequestsBefore = api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&sort=created&direction=desc&per_page=50") }
 
             compose.onNodeWithTag("repo_work_new_issue_button").performClick()
             compose.waitUntil(10_000) {
@@ -677,7 +679,7 @@ class GitHubRepositoryDetailScreenTest {
 
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("repo_work_created_issue_banner").fetchSemanticsNodes().isNotEmpty() &&
-                    api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&per_page=50") } > closedPullsRequestsBefore
+                    api.paths.count { it.startsWith("GET /repos/acme/Mobile/pulls?state=closed&sort=created&direction=desc&per_page=50") } > closedPullsRequestsBefore
             }
 
             compose.onNodeWithTag("repo_work_tab_pulls").assertIsSelected()
@@ -1356,7 +1358,8 @@ class GitHubRepositoryDetailScreenTest {
                             }
                             val isSocialRequest =
                                 requestLine.contains("/user/starred/") ||
-                                    requestLine.contains("/subscription ")
+                                    requestLine.contains("/subscription ") ||
+                                    requestLine.startsWith("POST /graphql")
                             if (!isSocialRequest) {
                                 requestCount.incrementAndGet()
                             }

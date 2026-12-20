@@ -631,6 +631,23 @@ class GitHubRepositoriesFilterScreenTest {
                                 }
                                 return@use
                             }
+                            if (requestLine.startsWith("POST /graphql")) {
+                                // Resumo opcional de PRs: responde vazio sem contar como requisição de repositórios.
+                                val body = """{"data":{}}""".toByteArray(StandardCharsets.UTF_8)
+                                val headers =
+                                    (
+                                        "HTTP/1.1 200 OK\r\n" +
+                                            "Content-Type: application/json\r\n" +
+                                            "Content-Length: ${body.size}\r\n" +
+                                            "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.UTF_8)
+                                socket.getOutputStream().apply {
+                                    write(headers)
+                                    write(body)
+                                    flush()
+                                }
+                                return@use
+                            }
                             if (searchOverride != null && requestLine.contains("/search/repositories")) {
                                 searchRequestCount.incrementAndGet()
                                 val body = searchOverride.toByteArray(StandardCharsets.UTF_8)

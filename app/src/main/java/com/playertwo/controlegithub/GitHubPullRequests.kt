@@ -43,6 +43,7 @@ internal data class GitHubPullRequest(
     val author: String?,
     val labels: List<String>,
     val updatedAt: Instant?,
+    val createdAt: Instant? = null,
 ) {
     val identity: String get() = "${repository.lowercase(Locale.ROOT)}/$number"
 }
@@ -342,7 +343,8 @@ internal fun githubRepositoryPullRequestsPath(
 ): String {
     val parts = repository.split('/')
     require(parts.size == 2 && parts.none { it.isBlank() || it == "." || it == ".." })
-    return "/repos/${encodePullRequestSegment(parts[0])}/${encodePullRequestSegment(parts[1])}/pulls?state=${state.queryValue}&per_page=50"
+    val base = "/repos/${encodePullRequestSegment(parts[0])}/${encodePullRequestSegment(parts[1])}/pulls"
+    return "$base?state=${state.queryValue}&sort=created&direction=desc&per_page=50"
 }
 
 internal fun parseGitHubRepositoryPullRequests(
@@ -409,14 +411,8 @@ private fun JSONObject.toRepositoryPullRequest(repository: String): GitHubPullRe
         repository = repository,
         author = optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank),
         labels = optionalLabels("labels"),
-        updatedAt =
-            optionalString("updated_at")?.let { raw ->
-                try {
-                    Instant.parse(raw)
-                } catch (_: Exception) {
-                    null
-                }
-            },
+        updatedAt = optionalInstant("updated_at"),
+        createdAt = optionalInstant("created_at"),
     )
 }
 
@@ -1056,14 +1052,8 @@ private fun JSONObject.toGitHubPullRequest(filter: GitHubPullRequestFilter): Git
         repository = repository,
         author = optJSONObject("user")?.optionalString("login")?.takeIf(String::isNotBlank),
         labels = optionalLabels("labels"),
-        updatedAt =
-            optionalString("updated_at")?.let { raw ->
-                try {
-                    Instant.parse(raw)
-                } catch (_: Exception) {
-                    null
-                }
-            },
+        updatedAt = optionalInstant("updated_at"),
+        createdAt = optionalInstant("created_at"),
     )
 }
 
@@ -1582,3 +1572,8 @@ private const val HTTP_FORBIDDEN = 403
 private const val HTTP_METHOD_NOT_ALLOWED = 405
 private const val HTTP_CONFLICT = 409
 private const val HTTP_UNPROCESSABLE_ENTITY = 422
+
+private fun JSONObject.optionalInstant(key: String): Instant? {
+    val raw = optionalString(key) ?: return null
+    return runCatching { Instant.parse(raw) }.getOrNull()
+}

@@ -9,6 +9,16 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+### Adicionado
+
+- Cartões de repositório mostram PRs abertos, quantos estão verdes para merge e quantos precisam ser vistos (uma consulta GraphQL por lote de 20 repositórios; sem dados se a consulta falhar).
+- Tela de PR: veredito de CI no topo ("Tudo verde", "com falha", "em andamento") e botão "Abrir no navegador".
+- Lista de PRs do repositório em ordem cronológica (mais novos primeiro) com a idade ("Criado há 3 dias").
+
+### Alterado
+
+- A tela Issues e PRs do repositório abre direto na aba Pull requests.
+
 ### Alterado
 
 - Compose BOM `2024.12.01` → `2026.06.01` (o mais novo compatível com `compileSdk = 36`).

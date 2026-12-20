@@ -102,6 +102,7 @@ class GitHubPullRequestsScreenTest {
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("build-fixture"))
             compose.onNodeWithText("build-fixture").assertIsDisplayed()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Sucesso"))
             compose.onNodeWithText("Sucesso").assertIsDisplayed()
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("lint-fixture"))
             compose.onNodeWithText("lint-fixture").assertExists()
