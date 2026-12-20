@@ -82,6 +82,12 @@ internal fun GitHubRepositoryWorkScreen(
     var selectedState by rememberSaveable(repository.id, session.accessToken) {
         mutableStateOf(GitHubIssueState.OPEN)
     }
+    var workFilter by rememberSaveable(repository.id, session.accessToken, stateSaver = WorkListFilterSaver) {
+        mutableStateOf(WorkListFilter())
+    }
+    val (searchSubmitVersion, triggerSearchSubmit) = rememberSearchSubmitTrigger()
+    val effectiveFilter = rememberDebouncedWorkFilter(workFilter, searchSubmitVersion)
+    val pagerFilter = if (isOffline) WorkListFilter() else effectiveFilter
     var refreshVersion by rememberSaveable(repository.id, session.accessToken) {
         mutableIntStateOf(0)
     }
@@ -92,6 +98,7 @@ internal fun GitHubRepositoryWorkScreen(
             session.accessToken,
             repository.fullName,
             selectedState,
+            pagerFilter,
             refreshVersion,
             externalRefreshVersion,
             cacheStore,
@@ -103,6 +110,7 @@ internal fun GitHubRepositoryWorkScreen(
                 state = selectedState,
                 cacheStore = cacheStore,
                 accountLogin = session.user.login,
+                workFilter = pagerFilter,
             )
         }
 
@@ -113,6 +121,7 @@ internal fun GitHubRepositoryWorkScreen(
             session.accessToken,
             repository.fullName,
             pullState,
+            pagerFilter,
             refreshVersion,
             externalRefreshVersion,
             cacheStore,
@@ -124,6 +133,7 @@ internal fun GitHubRepositoryWorkScreen(
                 state = pullState,
                 cacheStore = cacheStore,
                 accountLogin = session.user.login,
+                workFilter = pagerFilter,
             )
         }
 
@@ -169,6 +179,33 @@ internal fun GitHubRepositoryWorkScreen(
     val pullsCachedAtMillis = pullsState.cachedAtMillis
     val pullsError = pullsState.errorMessage
     val pullsRetryAt = pullsState.retryAt
+
+    val visibleIssues =
+        remember(issues, effectiveFilter, isOffline) {
+            if (isOffline) filterIssuesLocally(issues, effectiveFilter) else issues
+        }
+    val visiblePullRequests =
+        remember(pullRequests, effectiveFilter, isOffline) {
+            if (isOffline) filterPullRequestsLocally(pullRequests, effectiveFilter) else pullRequests
+        }
+    var knownLabels by remember(repository.id, session.accessToken) { mutableStateOf(emptyList<String>()) }
+    var knownAuthors by remember(repository.id, session.accessToken) {
+        mutableStateOf(listOf(session.user.login))
+    }
+    LaunchedEffect(issues, pullRequests, session.user.login) {
+        knownLabels =
+            mergeDistinctSortedLabels(
+                knownLabels,
+                issues.flatMap(GitHubIssue::labels) + pullRequests.flatMap(GitHubPullRequest::labels),
+            )
+        knownAuthors =
+            mergeDistinctSortedAuthors(
+                knownAuthors,
+                issues.mapNotNull(GitHubIssue::author) +
+                    pullRequests.mapNotNull(GitHubPullRequest::author) +
+                    listOf(session.user.login),
+            )
+    }
 
     val appNavigator = LocalAppNavigator.current
     var selectedIssue by rememberSaveable(repository.id, session.accessToken, stateSaver = GitHubIssueSaver) {
@@ -354,6 +391,23 @@ internal fun GitHubRepositoryWorkScreen(
             }
         }
 
+        item(key = "repo-work-search-filter") {
+            WorkListSearchFilterBar(
+                filter = workFilter,
+                onFilterChange = { workFilter = it },
+                onSubmitSearch = triggerSearchSubmit,
+                searchLabel =
+                    when (selectedTab) {
+                        RepositoryWorkTab.ISSUES -> "Buscar issues"
+                        RepositoryWorkTab.PULL_REQUESTS -> "Buscar pull requests"
+                    },
+                searchPlaceholder = "Título, número ou termo",
+                availableLabels = knownLabels,
+                availableAuthors = knownAuthors,
+                tagPrefix = "repo_work",
+            )
+        }
+
         val createdIssue = createdIssueBanner
         if (createdIssue != null) {
             item(key = "repo-work-created-issue") {
@@ -414,7 +468,7 @@ internal fun GitHubRepositoryWorkScreen(
 
         when (selectedTab) {
             RepositoryWorkTab.ISSUES -> {
-                if (issuesLoading && issues.isEmpty()) {
+                if (issuesLoading && visibleIssues.isEmpty()) {
                     item(key = "repo-issues-loading") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -431,15 +485,19 @@ internal fun GitHubRepositoryWorkScreen(
                         }
                     }
                 }
-                if (issuesLoaded && issues.isEmpty() && issuesError == null) {
+                if (issuesLoaded && visibleIssues.isEmpty() && issuesError == null) {
                     item(key = "repo-issues-empty") {
-                        Text(
-                            "Nenhuma issue encontrada neste repositório para o filtro selecionado.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        WorkListEmptyState(
+                            hasActiveFilters = workFilter.hasActiveFilters,
+                            defaultMessage = "Nenhuma issue encontrada neste repositório para o filtro selecionado.",
+                            filteredMessage =
+                                "Nenhuma issue deste repositório corresponde à busca ou aos filtros ativos.",
+                            onClearFilters = { workFilter = workFilter.cleared() },
+                            tagPrefix = "repo_work_issues",
                         )
                     }
                 }
-                items(issues, key = GitHubIssue::identity) { issue ->
+                items(visibleIssues, key = GitHubIssue::identity) { issue ->
                     RepositoryIssueCard(
                         issue = issue,
                         onClick = {
@@ -474,7 +532,7 @@ internal fun GitHubRepositoryWorkScreen(
             }
 
             RepositoryWorkTab.PULL_REQUESTS -> {
-                if (pullsLoading && pullRequests.isEmpty()) {
+                if (pullsLoading && visiblePullRequests.isEmpty()) {
                     item(key = "repo-pulls-loading") {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -491,15 +549,20 @@ internal fun GitHubRepositoryWorkScreen(
                         }
                     }
                 }
-                if (pullsLoaded && pullRequests.isEmpty() && pullsError == null) {
+                if (pullsLoaded && visiblePullRequests.isEmpty() && pullsError == null) {
                     item(key = "repo-pulls-empty") {
-                        Text(
-                            "Nenhum pull request encontrado neste repositório para o filtro selecionado.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        WorkListEmptyState(
+                            hasActiveFilters = workFilter.hasActiveFilters,
+                            defaultMessage =
+                                "Nenhum pull request encontrado neste repositório para o filtro selecionado.",
+                            filteredMessage =
+                                "Nenhum pull request deste repositório corresponde à busca ou aos filtros ativos.",
+                            onClearFilters = { workFilter = workFilter.cleared() },
+                            tagPrefix = "repo_work_pulls",
                         )
                     }
                 }
-                items(pullRequests, key = GitHubPullRequest::identity) { pullRequest ->
+                items(visiblePullRequests, key = GitHubPullRequest::identity) { pullRequest ->
                     RepositoryPullRequestCard(
                         pullRequest = pullRequest,
                         onClick = {

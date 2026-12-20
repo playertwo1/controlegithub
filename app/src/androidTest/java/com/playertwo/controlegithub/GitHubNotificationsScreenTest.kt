@@ -595,12 +595,14 @@ class GitHubNotificationsScreenTest {
     fun alertFindsExactReleaseOnSecondReleasesPage() {
         val thread = """{"id":"thread-rel-p2","unread":true,"reason":"subscribed","updated_at":"2026-10-01T12:00:00Z","subject":{"title":"Release v0","type":"Release","url":"https://api.github.com/repos/other-owner/other-repo/releases/8"},"repository":{"id":42,"full_name":"other-owner/other-repo"}}"""
         val page1 = """[{"id":9,"tag_name":"v1","name":"Com APK","draft":false,"prerelease":false,"published_at":"2026-10-18T00:00:00Z","assets":[{"id":250251,"name":"app-release.apk","size":128,"download_count":1,"content_type":"application/vnd.android.package-archive","browser_download_url":"https://github.com/other-owner/other-repo/releases/download/v1/app-release.apk"}]}]"""
-        val page2 = """[{"id":8,"tag_name":"v0","name":"Sem pacote","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"id":3,"name":"notes.txt","size":12,"download_count":0,"content_type":"text/plain"}]}]"""
+        val singleRelease = """{"id":8,"tag_name":"v0","name":"Sem pacote","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"id":3,"name":"notes.txt","size":12,"download_count":0,"content_type":"text/plain"}]}"""
+        val page2 = "[$singleRelease]"
         val responses =
             otherRepoResponses() +
                 mapOf(
                     "/notifications/threads/thread-rel-p2" to thread,
                     "/repos/other-owner/other-repo/releases?per_page=30" to page1,
+                    "/repos/other-owner/other-repo/releases/8" to singleRelease,
                     "/repos/other-owner/other-repo/releases?per_page=30&page=2" to page2,
                 )
         NotificationsScreenApi(
@@ -630,7 +632,22 @@ class GitHubNotificationsScreenTest {
                 compose.onAllNodesWithText("notes.txt", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Sem pacote").assertIsDisplayed()
-            assertTrue(api.requests.any { it.contains("/repos/other-owner/other-repo/releases?per_page=30&page=2") })
+            assertTrue(api.requests.any { it.contains("/repos/other-owner/other-repo/releases/8") })
+            assertTrue(api.requests.none { it.contains("/repos/other-owner/other-repo/releases?per_page=30&page=2") })
+
+            compose.onNodeWithContentDescription("Voltar").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Carregar mais").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().size)
+            compose.onNodeWithText("Com APK").assertIsDisplayed()
+
+            compose.onNodeWithText("Carregar mais").performClick()
+            compose.waitUntil(10_000) {
+                api.requests.any { it.contains("/repos/other-owner/other-repo/releases?per_page=30&page=2") }
+            }
+            compose.waitForIdle()
+            assertEquals(1, compose.onAllNodesWithText("Sem pacote").fetchSemanticsNodes().size)
         }
     }
 
@@ -873,6 +890,102 @@ class GitHubNotificationsScreenTest {
             compose.onNodeWithTag("notification-card-mark-read-thread-1").assertIsNotEnabled()
             compose.onNodeWithTag("notification-card-done-thread-1").assertIsNotEnabled()
             compose.onNodeWithTag("notification-card-mute-thread-1").assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun activeFilterSummaryCountsNonDefaultFiltersAndResetsAllInOneTap() {
+        val mixedItems =
+            """
+            [
+              {"id":"t-unread-issue","unread":true,"reason":"assign","updated_at":"2026-10-01T12:00:00Z",
+               "subject":{"title":"Assigned unread issue","type":"Issue","url":"https://api.github.com/repos/fixture-owner/fixture-repo/issues/1"},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}},
+              {"id":"t-read-pr","unread":false,"reason":"review_requested","updated_at":"2026-10-01T11:00:00Z",
+               "subject":{"title":"Reviewed pull request","type":"PullRequest","url":"https://api.github.com/repos/fixture-owner/fixture-repo/pulls/2"},
+               "repository":{"id":1,"full_name":"fixture-owner/fixture-repo"}}
+            ]
+            """
+        NotificationsScreenApi(notificationsJson = mixedItems).use { api ->
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Assigned unread issue").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Reviewed pull request").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("notifications-active-filters-summary").assertDoesNotExist()
+
+            compose.onNode(hasText("Não lidas") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithTag("notifications-active-filters-summary").assertIsDisplayed()
+            compose.onNodeWithText("1 filtro ativo").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-clear-filters").assertIsDisplayed()
+
+            compose.onNode(hasText("Issue") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithText("2 filtros ativos").assertIsDisplayed()
+
+            compose.onNode(hasText("Atribuída") and isSelectable()).performScrollTo().performClick()
+            compose.onNodeWithText("3 filtros ativos").assertIsDisplayed()
+            compose.onNodeWithText("Assigned unread issue").assertIsDisplayed()
+            compose.onNodeWithText("Reviewed pull request").assertDoesNotExist()
+
+            compose.onNodeWithTag("notifications-clear-filters").performClick()
+
+            compose.onNodeWithTag("notifications-active-filters-summary").assertDoesNotExist()
+            compose.onNode(hasText("Todas") and isSelectable()).assertIsSelected()
+            compose.onNode(hasText("Todos") and isSelectable()).assertIsSelected()
+            compose.onNode(hasText("Todos os motivos") and isSelectable()).assertIsSelected()
+            compose.onNodeWithText("Assigned unread issue").assertIsDisplayed()
+            compose.onNodeWithText("Reviewed pull request").assertIsDisplayed()
+            assertEquals(1, api.requests.count { it.startsWith("GET /notifications") })
+        }
+    }
+
+    @Test
+    fun filteredEmptyStateShowsResetButtonAndPaginationHintWhenMorePagesExist() {
+        NotificationsScreenApi(
+            notificationsJson = NOTIFICATION,
+            secondPageJson = notificationPage(2, 3),
+        ).use { api ->
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNode(hasText("Lidas") and isSelectable()).performScrollTo().performClick()
+
+            compose.onNodeWithTag("notifications-filtered-empty").assertIsDisplayed()
+            compose.onNodeWithText("Nenhuma notificação encontrada com estes filtros.").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-empty-pagination-hint").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-empty-clear-filters").assertIsDisplayed()
+            compose.onNodeWithText("Carregar mais notificações").assertIsDisplayed()
+
+            compose.onNodeWithTag("notifications-empty-clear-filters").performClick()
+
+            compose.onNodeWithTag("notifications-filtered-empty").assertDoesNotExist()
+            compose.onNodeWithTag("notifications-active-filters-summary").assertDoesNotExist()
+            compose.onNodeWithText("Fixture notification").assertIsDisplayed()
+            assertEquals(1, api.requests.count { it.startsWith("GET /notifications") })
+        }
+    }
+
+    @Test
+    fun filteredEmptyStateOmitsPaginationHintWhenNoMorePagesExist() {
+        NotificationsScreenApi(notificationsJson = NOTIFICATION).use { api ->
+            showNotifications(api)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNode(hasText("Lidas") and isSelectable()).performScrollTo().performClick()
+
+            compose.onNodeWithTag("notifications-filtered-empty").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-empty-clear-filters").assertIsDisplayed()
+            compose.onNodeWithTag("notifications-empty-pagination-hint").assertDoesNotExist()
+
+            compose.onNodeWithTag("notifications-empty-clear-filters").performClick()
+
+            compose.onNodeWithTag("notifications-filtered-empty").assertDoesNotExist()
+            compose.onNodeWithText("Fixture notification").assertIsDisplayed()
         }
     }
 

@@ -64,6 +64,14 @@ class ResponsiveLayoutUiTest {
             SessionCredentials("fixture-token"),
         )
 
+    /** Rola a lista principal até [text] ficar composto (o LazyColumn só compõe itens visíveis). */
+    private fun scrollListToText(text: String) {
+        compose.waitUntil(30_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text)) }
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun repositoryDetailChipsWrapAndKeyValueRowsStaySeparatedAt360dpAndLargeFontScale() {
         ResponsiveMockServer().use { server ->
@@ -552,7 +560,7 @@ class ResponsiveLayoutUiTest {
                 }
             }
             compose.waitUntil(30_000) {
-                compose.onAllNodesWithText("Fixture PR 1").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Pull requests").fetchSemanticsNodes().isNotEmpty()
             }
 
             val viewport = compose.onNodeWithTag("narrow_viewport").getUnclippedBoundsInRoot()
@@ -563,9 +571,9 @@ class ResponsiveLayoutUiTest {
 
             compose.onNodeWithText("Fechadas").performClick().assertIsSelected()
             compose.waitUntil(30_000) { server.requests.any { it.contains("state%3Aclosed") } }
-            compose.waitUntil(30_000) {
-                compose.onAllNodesWithText("Fixture PR 1").fetchSemanticsNodes().isNotEmpty()
-            }
+            // A barra de busca e os filtros (#59) empurram a lista para fora da janela de 640dp:
+            // a primeira PR só é composta depois de rolar a lista até ela.
+            scrollListToText("Fixture PR 1")
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Fixture PR 12"))
             compose.onNodeWithText("Fixture PR 12").assertIsDisplayed()
         }

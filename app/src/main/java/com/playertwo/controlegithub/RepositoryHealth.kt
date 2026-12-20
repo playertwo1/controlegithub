@@ -1,9 +1,16 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class RepositoryHealthStatus(
     val label: String,
@@ -30,6 +37,7 @@ internal data class RepositoryEmptyProbeResult(
 )
 
 internal const val MAX_EMPTY_CANDIDATE_CHECKS_PER_BATCH = 10
+internal const val EMPTY_CANDIDATE_PROBE_CONCURRENCY = 4
 
 internal fun isEmptyRepositoryCandidate(
     archived: Boolean,
@@ -81,31 +89,72 @@ internal fun confirmRepositoryEmpty(
     }
 }
 
-internal fun checkEmptyRepositoryCandidates(
+internal suspend fun checkEmptyRepositoryCandidates(
     repositories: List<GitHubRepository>,
     existingResults: Map<Long, RepositoryEmptyStatus>,
     maxChecks: Int = MAX_EMPTY_CANDIDATE_CHECKS_PER_BATCH,
     isCancelled: () -> Boolean = { false },
-    probe: (GitHubRepository) -> RepositoryEmptyProbeResult,
+    probe: suspend (GitHubRepository) -> RepositoryEmptyProbeResult,
 ): Map<Long, RepositoryEmptyStatus> {
-    if (maxChecks <= 0) return existingResults
     val candidates =
-        repositories
-            .asSequence()
-            .filter { it.isEmptyCandidate && it.id !in existingResults }
-            .distinctBy(GitHubRepository::id)
-            .take(maxChecks)
-            .toList()
+        if (maxChecks <= 0) {
+            emptyList()
+        } else {
+            repositories
+                .asSequence()
+                .filter { it.isEmptyCandidate && it.id !in existingResults }
+                .distinctBy(GitHubRepository::id)
+                .take(maxChecks)
+                .toList()
+        }
     if (candidates.isEmpty()) return existingResults
 
+    val semaphore = Semaphore(permits = EMPTY_CANDIDATE_PROBE_CONCURRENCY)
+    val stopBatch = AtomicBoolean(false)
+    val results =
+        coroutineScope {
+            candidates
+                .map { candidate ->
+                    async {
+                        probeEmptyRepositoryCandidate(candidate, semaphore, stopBatch, isCancelled, probe)
+                    }
+                }.awaitAll()
+        }
     val updated = existingResults.toMutableMap()
-    for (candidate in candidates) {
-        if (isCancelled()) break
-        val result = probe(candidate)
-        if (result.stopBatch) break
-        updated[candidate.id] = result.status
+    for (entry in results) {
+        if (entry != null) updated[entry.first] = entry.second
     }
     return updated
+}
+
+private suspend fun probeEmptyRepositoryCandidate(
+    candidate: GitHubRepository,
+    semaphore: Semaphore,
+    stopBatch: AtomicBoolean,
+    isCancelled: () -> Boolean,
+    probe: suspend (GitHubRepository) -> RepositoryEmptyProbeResult,
+): Pair<Long, RepositoryEmptyStatus>? {
+    if (stopBatch.get() || isCancelled()) return null
+    return semaphore.withPermit {
+        if (stopBatch.get() || isCancelled()) {
+            null
+        } else {
+            val result =
+                try {
+                    probe(candidate)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    RepositoryEmptyProbeResult(RepositoryEmptyStatus.UNCONFIRMED)
+                }
+            if (result.stopBatch) {
+                stopBatch.set(true)
+                null
+            } else {
+                candidate.id to result.status
+            }
+        }
+    }
 }
 
 internal data class RepositoryHealth(

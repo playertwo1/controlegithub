@@ -101,20 +101,16 @@ internal fun GitHubCodeBrowserScreen(
             return@LaunchedEffect
         }
         refLoadFailed = false
-        val branches = withContext(Dispatchers.IO) { loadRefNames(client, accessToken, owner, name, "branches") }
-        if (branches is RefLoad.Unauthorized) {
-            onSessionExpired()
-            return@LaunchedEffect
+        when (val result = loadRepositoryRefs(client, accessToken, owner, name, defaultBranch)) {
+            CodeRefsLoad.Unauthorized -> {
+                onSessionExpired()
+            }
+
+            is CodeRefsLoad.Loaded -> {
+                refLoadFailed = result.partialFailure
+                refs = result.refs
+            }
         }
-        val tags = withContext(Dispatchers.IO) { loadRefNames(client, accessToken, owner, name, "tags") }
-        if (tags is RefLoad.Unauthorized) {
-            onSessionExpired()
-            return@LaunchedEffect
-        }
-        refLoadFailed = branches is RefLoad.Failed || tags is RefLoad.Failed
-        refs =
-            (listOf(defaultBranch) + (branches as? RefLoad.Found)?.names.orEmpty() + (tags as? RefLoad.Found)?.names.orEmpty())
-                .distinct()
     }
     LaunchedEffect(path, activeRef, isOffline, retry) {
         if (isOffline || activeRef.isNullOrBlank()) return@LaunchedEffect

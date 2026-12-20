@@ -522,6 +522,9 @@ class GitHubRepositoryDetailScreenTest {
                             .isNotEmpty()
                 }
                 compose.onNodeWithText("Versão 1.0", useUnmergedTree = true).performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("Cancelar", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.onNodeWithText("Cancelar", useUnmergedTree = true).performScrollTo().performClick()
                 compose.waitUntil(10_000) { !mediaStoreRowExists(resolver, destination) }
             }

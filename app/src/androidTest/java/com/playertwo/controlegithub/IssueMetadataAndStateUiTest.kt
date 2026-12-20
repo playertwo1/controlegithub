@@ -3,6 +3,7 @@ package com.playertwo.controlegithub
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -139,16 +140,47 @@ class IssueMetadataAndStateUiTest {
             compose.onNodeWithTag("issue_edit_button").performClick()
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("issue_edit_labels_input").fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithTag("issue_edit_assignees_input").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("issue_edit_labels_picker_button").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("issue_edit_assignees_picker_button").fetchSemanticsNodes().isNotEmpty()
             }
 
-            compose.onNodeWithTag("issue_edit_labels_input").performTextClearance()
-            compose.onNodeWithTag("issue_edit_labels_input").performTextInput("enhancement, ui")
-            compose.onNodeWithTag("issue_edit_assignees_input").performTextClearance()
-            compose.onNodeWithTag("issue_edit_assignees_input").performTextInput("alice, bob")
+            // Raw comma-separated text inputs must be removed
+            compose.onAllNodesWithTag("issue_edit_labels_input").assertCountEquals(0)
+            compose.onAllNodesWithTag("issue_edit_assignees_input").assertCountEquals(0)
 
-            compose.onNodeWithTag("issue_edit_save_button").performClick()
+            // Remove existing "bug" label via chip and select "enhancement" + "ui" via picker
+            compose.onNodeWithTag("issue_edit_label_chip_bug").performScrollTo().performClick()
+            compose.onNodeWithTag("issue_edit_labels_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("issue_edit_labels_picker_option_enhancement")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_labels_picker_search_input").performTextInput("enh")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("issue_edit_labels_picker_option_enhancement").performClick()
+            compose.onNodeWithTag("issue_edit_labels_picker_search_input").performTextClearance()
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("issue_edit_labels_picker_option_ui").performClick()
+            compose.onNodeWithTag("issue_edit_labels_picker_done_button").performClick()
+
+            // Remove existing "dev1" assignee and pick "alice" + "bob"
+            compose.onNodeWithTag("issue_edit_assignee_chip_dev1").performScrollTo().performClick()
+            compose.onNodeWithTag("issue_edit_assignees_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("issue_edit_assignees_picker_option_alice")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_assignees_picker_option_alice").performClick()
+            compose.onNodeWithTag("issue_edit_assignees_picker_option_bob").performClick()
+            compose.onNodeWithTag("issue_edit_assignees_picker_done_button").performClick()
+
+            compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
@@ -161,6 +193,47 @@ class IssueMetadataAndStateUiTest {
             val patch = server.requests.first { it.firstLine.startsWith("PATCH") }
             assertTrue(patch.body.contains("\"labels\":[\"enhancement\",\"ui\"]"))
             assertTrue(patch.body.contains("\"assignees\":[\"alice\",\"bob\"]"))
+        }
+    }
+
+    @Test
+    fun editIssueMetadataFailureShowsRetryWithoutBlockingSave() {
+        StateMockServer(labelsStatus = 500).use { server ->
+            val client = server.client()
+
+            compose.setContent {
+                GitHubIssueDetailScreen(
+                    modifier = Modifier,
+                    client = client,
+                    session = fixtureSession(),
+                    issue = fixtureIssue(),
+                    onBack = {},
+                    onSessionExpired = {},
+                    onAppearance = {},
+                    isOffline = false,
+                )
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_labels_picker_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_labels_picker_button").performScrollTo().performClick()
+
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("issue_edit_labels_picker_retry_button")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_labels_picker_done_button").performClick()
+
+            compose.onNodeWithTag("issue_edit_labels_inline_retry").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("issue_edit_save_button").performScrollTo().assertIsEnabled()
         }
     }
 
@@ -280,6 +353,7 @@ class IssueMetadataAndStateUiTest {
         private val patchStatus: Int = 200,
         private val patchDelayMillis: Long = 0,
         private val initialState: GitHubIssueState = GitHubIssueState.OPEN,
+        private val labelsStatus: Int = 200,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -327,6 +401,23 @@ class IssueMetadataAndStateUiTest {
                             val statusText: String
 
                             when {
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/labels") -> {
+                                    status = labelsStatus
+                                    statusText = if (labelsStatus == 200) "OK" else "Server Error"
+                                    responseBody =
+                                        if (labelsStatus == 200) {
+                                            """[{"name":"bug","color":"d73a4a"},{"name":"enhancement","color":"a2eeef"},{"name":"ui","color":"0075ca"}]"""
+                                        } else {
+                                            """{"message":"Server Error"}"""
+                                        }
+                                }
+
+                                firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/assignees") -> {
+                                    status = 200
+                                    statusText = "OK"
+                                    responseBody = """[{"login":"dev1"},{"login":"alice"},{"login":"bob"}]"""
+                                }
+
                                 firstLine.startsWith("GET /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
                                     status = 200
                                     statusText = "OK"

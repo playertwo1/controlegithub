@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,13 +55,13 @@ internal fun hasUnsavedIssueEditChanges(
     detail: GitHubIssueDetail,
     editTitle: String,
     editBody: String,
-    editLabels: String,
-    editAssignees: String,
+    editLabels: List<String>,
+    editAssignees: List<String>,
 ): Boolean =
     editTitle != detail.issue.title ||
         editBody != detail.body.orEmpty() ||
-        editLabels != detail.issue.labels.joinToString(", ") ||
-        editAssignees != detail.issue.assignees.joinToString(", ")
+        editLabels != detail.issue.labels ||
+        editAssignees != detail.issue.assignees
 
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -125,16 +126,32 @@ internal fun GitHubIssueDetailScreen(
     var commentSubmitting by remember { mutableStateOf(false) }
     var commentError by remember { mutableStateOf<String?>(null) }
     var commentFieldError by remember { mutableStateOf<String?>(null) }
+    val commentReactionCache = remember(issue.identity, session.accessToken, refreshVersion) { CommentReactionCache() }
+    var userReactionsByComment by remember(issue.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<Map<Long, Set<ReactionType>>>(emptyMap())
+    }
 
     var editingIssue by rememberSaveable(issue.identity) { mutableStateOf(false) }
     var editTitle by rememberSaveable(issue.identity) { mutableStateOf("") }
     var editBody by rememberSaveable(issue.identity) { mutableStateOf("") }
-    var editLabels by rememberSaveable(issue.identity) { mutableStateOf("") }
-    var editAssignees by rememberSaveable(issue.identity) { mutableStateOf("") }
+    var editLabels by rememberSaveable(issue.identity, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var editAssignees by rememberSaveable(issue.identity, stateSaver = StringListSaver) {
+        mutableStateOf(emptyList())
+    }
+    var activeEditPicker by remember(issue.identity) { mutableStateOf<IssueMetadataPickerKind?>(null) }
     var editSubmitting by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var editTitleError by remember { mutableStateOf<String?>(null) }
     var showDiscardEditDialog by rememberSaveable(issue.identity) { mutableStateOf(false) }
+    val metadataController =
+        rememberRepositoryIssueMetadataController(
+            client = client,
+            accessToken = session.accessToken,
+            repository = issue.repository,
+            onUnauthorized = ::reportSessionExpiredOnce,
+        )
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-comment")
     val editDraftKey = markdownDraftKey(session.user.login, issue.repository, "issue-${issue.number}-edit")
@@ -165,6 +182,7 @@ internal fun GitHubIssueDetailScreen(
 
     fun exitEditMode() {
         showDiscardEditDialog = false
+        activeEditPicker = null
         scope.launch {
             deleteMarkdownDraft(drafts, editDraftKey)
             editingIssue = false
@@ -329,19 +347,23 @@ internal fun GitHubIssueDetailScreen(
                         mentionLogins = mentions.logins,
                         mentionsLoading = mentions.loading,
                     )
-                    OutlinedTextField(
-                        value = editLabels,
-                        onValueChange = { editLabels = it },
-                        label = { Text("Rótulos (separados por vírgula)") },
+                    IssueMetadataSection(
+                        selectedLabels = editLabels,
+                        selectedAssignees = editAssignees,
+                        availableLabels = metadataController.labels,
                         enabled = !editSubmitting,
-                        modifier = Modifier.fillMaxWidth().testTag("issue_edit_labels_input"),
-                    )
-                    OutlinedTextField(
-                        value = editAssignees,
-                        onValueChange = { editAssignees = it },
-                        label = { Text("Responsáveis (logins separados por vírgula)") },
-                        enabled = !editSubmitting,
-                        modifier = Modifier.fillMaxWidth().testTag("issue_edit_assignees_input"),
+                        testTagPrefix = "issue_edit",
+                        labelsError = metadataController.labelsError,
+                        assigneesError = metadataController.assigneesError,
+                        onOpenPicker = { kind ->
+                            metadataController.ensureLoaded(kind)
+                            activeEditPicker = kind
+                        },
+                        onRemoveLabel = { label -> editLabels = toggleMetadataSelection(editLabels, label) },
+                        onRemoveAssignee = { login ->
+                            editAssignees = toggleMetadataSelection(editAssignees, login)
+                        },
+                        onRetryMetadata = { kind -> metadataController.reload(kind) },
                     )
                     if (editError != null) {
                         AccessibleStatusBanner(
@@ -371,8 +393,8 @@ internal fun GitHubIssueDetailScreen(
                                 editTitleError = null
                                 editError = null
                                 editSubmitting = true
-                                val parsedLabels = editLabels.split(',').map(String::trim).filter(String::isNotEmpty)
-                                val parsedAssignees = editAssignees.split(',').map(String::trim).filter(String::isNotEmpty)
+                                val labelsToSave = editLabels
+                                val assigneesToSave = editAssignees
                                 scope.launch {
                                     val result =
                                         withContext(Dispatchers.IO) {
@@ -382,8 +404,8 @@ internal fun GitHubIssueDetailScreen(
                                                 currentIssue = displayedDetail.issue,
                                                 title = trimmed,
                                                 body = editBody.trim().takeIf(String::isNotBlank),
-                                                labels = parsedLabels,
-                                                assignees = parsedAssignees,
+                                                labels = labelsToSave,
+                                                assignees = assigneesToSave,
                                                 isOffline = effectiveOffline,
                                             )
                                         }
@@ -419,6 +441,10 @@ internal fun GitHubIssueDetailScreen(
                                                 }
                                                 if (result.statusCode == 403) {
                                                     editError = "Você não tem permissão para editar esta issue."
+                                                } else if (result.statusCode == ISSUE_HTTP_UNPROCESSABLE_ENTITY) {
+                                                    editError =
+                                                        "Não foi possível validar as alterações da issue " +
+                                                        "(verifique rótulos e responsáveis selecionados)."
                                                 } else {
                                                     editError = result.error.userMessage
                                                 }
@@ -442,6 +468,31 @@ internal fun GitHubIssueDetailScreen(
                                 Text("Salvar alterações")
                             }
                         }
+                    }
+                    activeEditPicker?.let { kind ->
+                        IssueMetadataPickerSheet(
+                            model =
+                                buildIssueMetadataPickerSheetModel(
+                                    kind = kind,
+                                    controller = metadataController,
+                                    selectedLabels = editLabels,
+                                    selectedAssignees = editAssignees,
+                                    testTagPrefix = "issue_edit",
+                                ),
+                            onToggleOption = { key ->
+                                when (kind) {
+                                    IssueMetadataPickerKind.LABELS -> {
+                                        editLabels = toggleMetadataSelection(editLabels, key)
+                                    }
+
+                                    IssueMetadataPickerKind.ASSIGNEES -> {
+                                        editAssignees = toggleMetadataSelection(editAssignees, key)
+                                    }
+                                }
+                            },
+                            onRetry = { metadataController.reload(kind) },
+                            onDismiss = { activeEditPicker = null },
+                        )
                     }
                     if (showDiscardEditDialog) {
                         AlertDialog(
@@ -486,12 +537,9 @@ internal fun GitHubIssueDetailScreen(
                                 onClick = {
                                     editTitle = displayedDetail.issue.title
                                     editBody = displayedDetail.body.orEmpty()
-                                    editLabels =
-                                        displayedDetail.issue.labels
-                                            .joinToString(", ")
-                                    editAssignees =
-                                        displayedDetail.issue.assignees
-                                            .joinToString(", ")
+                                    editLabels = displayedDetail.issue.labels
+                                    editAssignees = displayedDetail.issue.assignees
+                                    activeEditPicker = null
                                     editError = null
                                     editTitleError = null
                                     editingIssue = true
@@ -676,7 +724,48 @@ internal fun GitHubIssueDetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                comments.forEach { comment -> IssueCommentCard(comment) }
+                val commentActionContext =
+                    CommentActionContext(
+                        client = client,
+                        accessToken = session.accessToken,
+                        repository = displayedDetail.issue.repository,
+                        currentUserLogin = session.user.login,
+                        isOffline = effectiveOffline,
+                        reactionCache = commentReactionCache,
+                        mentionLogins = mentions.logins,
+                        mentionsLoading = mentions.loading,
+                        onSessionExpired = ::reportSessionExpiredOnce,
+                    )
+                comments.forEach { comment ->
+                    key(comment.id) {
+                        IssueCommentCard(
+                            comment = comment,
+                            userReactions = userReactionsByComment[comment.id].orEmpty(),
+                            actionContext = commentActionContext,
+                            onCommentUpdated = { updated ->
+                                commentsState.updateItems { items ->
+                                    items.map { item ->
+                                        if (item.id == comment.id) {
+                                            item.copy(body = updated.body, reactions = updated.reactions)
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                }
+                            },
+                            onCommentDeleted = {
+                                commentsState.updateItems { items -> items.filterNot { it.id == comment.id } }
+                                userReactionsByComment = userReactionsByComment - comment.id
+                            },
+                            onReactionsChanged = { reactions, userReactions ->
+                                commentsState.updateItems { items ->
+                                    items.map { if (it.id == comment.id) it.copy(reactions = reactions) else it }
+                                }
+                                userReactionsByComment = userReactionsByComment + (comment.id to userReactions)
+                            },
+                        )
+                    }
+                }
                 commentsError?.let { message ->
                     GitHubErrorBanner(
                         message = message,
@@ -821,23 +910,46 @@ internal fun GitHubIssueDetailScreen(
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
-private fun IssueCommentCard(comment: GitHubIssueComment) {
+private fun IssueCommentCard(
+    comment: GitHubIssueComment,
+    userReactions: Set<ReactionType>,
+    actionContext: CommentActionContext,
+    onCommentUpdated: (GitHubIssueComment) -> Unit,
+    onCommentDeleted: () -> Unit,
+    onReactionsChanged: (CommentReactionCounts, Set<ReactionType>) -> Unit,
+) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(comment.author?.let { "@$it" } ?: "Autor indisponível", fontWeight = FontWeight.SemiBold)
-            comment.createdAt?.let { instant ->
-                Text(
-                    DateTimeFormatter
-                        .ofLocalizedDateTime(FormatStyle.MEDIUM)
-                        .withLocale(Locale.forLanguageTag("pt-BR"))
-                        .withZone(ZoneId.systemDefault())
-                        .format(instant),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-            GitHubMarkdownContent(comment.body?.takeIf(String::isNotBlank) ?: "Comentário sem texto.")
+        Column(Modifier.padding(16.dp)) {
+            CommentActionsAndReactions(
+                comment =
+                    CommentCardState(
+                        commentId = comment.id,
+                        author = comment.author,
+                        body = comment.body,
+                        reactions = comment.reactions,
+                        userReactions = userReactions,
+                    ),
+                context = actionContext,
+                onCommentUpdated = onCommentUpdated,
+                onCommentDeleted = onCommentDeleted,
+                onReactionsChanged = onReactionsChanged,
+                headerSubtitle =
+                    comment.createdAt?.let { instant ->
+                        {
+                            Text(
+                                DateTimeFormatter
+                                    .ofLocalizedDateTime(FormatStyle.MEDIUM)
+                                    .withLocale(Locale.forLanguageTag("pt-BR"))
+                                    .withZone(ZoneId.systemDefault())
+                                    .format(instant),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    },
+            )
         }
     }
 }

@@ -1,13 +1,19 @@
 package com.playertwo.controlegithub
 
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class GitHubCodeBrowserTest {
     @Test fun contentsPathUsesRefAndDoesNotGuessBranch() {
@@ -98,6 +104,89 @@ class GitHubCodeBrowserTest {
             assertEquals(RefLoad.Failed, loadRefNames(server.client(), "token", "acme", "app", "branches"))
         }
     }
+
+    @Test fun loadRepositoryRefsFetchesBranchesAndTagsConcurrently() =
+        runBlocking {
+            val bothArrived = CountDownLatch(2)
+            val inFlight = AtomicInteger(0)
+            val maxInFlight = AtomicInteger(0)
+            val executor = Executors.newCachedThreadPool()
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.executor = executor
+            server.createContext("/") { exchange ->
+                val current = inFlight.incrementAndGet()
+                maxInFlight.accumulateAndGet(current, Math::max)
+                try {
+                    bothArrived.countDown()
+                    assertTrue(
+                        "Expected branches and tags requests in flight together",
+                        bothArrived.await(2, TimeUnit.SECONDS),
+                    )
+                    val path = exchange.requestURI.rawPath
+                    val body =
+                        if (path.endsWith("/branches")) {
+                            """[{"name":"main"},{"name":"develop"}]"""
+                        } else {
+                            """[{"name":"v1.0"},{"name":"main"}]"""
+                        }
+                    val bytes = body.toByteArray()
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                } finally {
+                    inFlight.decrementAndGet()
+                }
+            }
+            server.start()
+            try {
+                val client = GitHubHttpClient(URI.create("http://127.0.0.1:${server.address.port}/"))
+                val loaded = loadRepositoryRefs(client, "token", "acme", "app", "main") as CodeRefsLoad.Loaded
+                assertEquals(listOf("main", "develop", "v1.0"), loaded.refs)
+                assertFalse(loaded.partialFailure)
+                assertTrue("Expected >= 2 in-flight requests, got ${maxInFlight.get()}", maxInFlight.get() >= 2)
+            } finally {
+                server.stop(0)
+                executor.shutdownNow()
+            }
+        }
+
+    @Test fun loadRepositoryRefsIsolatesPartialFailuresAndDetectsUnauthorized() =
+        runBlocking {
+            val responses =
+                mutableMapOf(
+                    "/repos/acme/app/branches" to (200 to """[{"name":"develop"}]"""),
+                    "/repos/acme/app/tags" to (500 to """{"message":"server error"}"""),
+                )
+            val executor = Executors.newCachedThreadPool()
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.executor = executor
+            server.createContext("/") { exchange ->
+                val (status, body) = responses[exchange.requestURI.rawPath] ?: (404 to "{}")
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            server.start()
+            try {
+                val client = GitHubHttpClient(URI.create("http://127.0.0.1:${server.address.port}/"))
+
+                val branchesOnly = loadRepositoryRefs(client, "token", "acme", "app", "main") as CodeRefsLoad.Loaded
+                assertEquals(listOf("main", "develop"), branchesOnly.refs)
+                assertTrue(branchesOnly.partialFailure)
+
+                responses["/repos/acme/app/branches"] = 500 to """{"message":"server error"}"""
+                responses["/repos/acme/app/tags"] = 200 to """[{"name":"v2.0"}]"""
+                val tagsOnly = loadRepositoryRefs(client, "token", "acme", "app", "main") as CodeRefsLoad.Loaded
+                assertEquals(listOf("main", "v2.0"), tagsOnly.refs)
+                assertTrue(tagsOnly.partialFailure)
+
+                responses["/repos/acme/app/branches"] = 200 to """[{"name":"develop"}]"""
+                responses["/repos/acme/app/tags"] = 401 to """{"message":"unauthorized"}"""
+                assertEquals(CodeRefsLoad.Unauthorized, loadRepositoryRefs(client, "token", "acme", "app", "main"))
+            } finally {
+                server.stop(0)
+                executor.shutdownNow()
+            }
+        }
 
     private fun codeServer(
         status: Int,

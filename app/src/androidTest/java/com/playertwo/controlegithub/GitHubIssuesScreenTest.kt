@@ -51,6 +51,12 @@ class GitHubIssuesScreenTest {
                 Thread.sleep(60_000)
             }
 
+            // A barra de busca/filtros (#59) empurrou a lista: o botão fica abaixo da área visível
+            // e o LazyColumn ainda não o compõe. Rola a lista até ele aparecer.
+            repeat(3) {
+                compose.onRoot().performTouchInput { swipeUp() }
+                compose.waitForIdle()
+            }
             compose.onNodeWithText("Carregar mais issues").performClick()
             compose.waitUntil(10_000) {
                 api.requests.size == 2 &&

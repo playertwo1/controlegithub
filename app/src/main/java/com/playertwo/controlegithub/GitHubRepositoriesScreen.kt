@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.Collections
 import java.util.Locale
 
 @Composable
@@ -267,7 +268,7 @@ internal fun GitHubRepositoriesScreen(
         if (activeSession.isOffline || isOfflineCache) return@LaunchedEffect
         val existing = emptyProbeResults
         if (repositories.none { it.isEmptyCandidate && it.id !in existing }) return@LaunchedEffect
-        var activeCall: GitHubHttpCall? = null
+        val activeCalls = Collections.synchronizedSet(mutableSetOf<GitHubHttpCall>())
         try {
             val updated =
                 withContext(Dispatchers.IO) {
@@ -281,13 +282,13 @@ internal fun GitHubRepositoriesScreen(
                             accessToken = activeSession.accessToken,
                             owner = candidate.owner,
                             name = candidate.name,
-                            onCallCreated = { activeCall = it },
+                            onCallCreated = { activeCalls.add(it) },
                         )
                     }
                 }
             if (updated != existing) emptyProbeResults = updated
         } finally {
-            activeCall?.cancel()
+            synchronized(activeCalls) { activeCalls.toList() }.forEach(GitHubHttpCall::cancel)
         }
     }
     val resolvedRepositories =

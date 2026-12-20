@@ -24,6 +24,18 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Compose BOM `2024.12.01` → `2026.06.01` (o mais novo compatível com `compileSdk = 36`).
 - A release usa R8 e redução de recursos. Em build local com chave de teste, o APK caiu de `12.866.779` para `2.095.731` bytes. Guarde `app/build/outputs/mapping/release/mapping.txt` de cada release para ler pilhas de erro.
 
+## [2.11.0] — 2026-12-18
+
+### Adicionado
+
+- Barra de busca e filtros compartilhada nas listas de Issues e Pull Requests.
+- Botões de reexecutar e cancelar no detalhe de execução do GitHub Actions.
+
+### Alterado
+
+- Buscas de branches e tags em paralelo, e verificações de repositórios vazios em paralelo.
+- Release de destino buscada diretamente em paralelo com a primeira página.
+
 ## [2.10.0] — 2026-12-14
 
 ### Adicionado

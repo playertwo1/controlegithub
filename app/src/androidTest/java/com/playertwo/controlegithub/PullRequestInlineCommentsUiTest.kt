@@ -1,6 +1,9 @@
 package com.playertwo.controlegithub
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertEquals
@@ -212,6 +216,91 @@ class PullRequestInlineCommentsUiTest {
             assertTrue(server.requests.none { it.firstLine.startsWith("POST ") })
         }
     }
+
+    @Test
+    fun wideFirstDiffSegmentRemainsHorizontallyScrollableWhenTrailingSegmentIsNarrow() {
+        val tailMarker = "TAIL_MARKER_END"
+        val wideLine =
+            "+val veryLongConfigurationIdentifierForHorizontalScrollRegression = " +
+                "\"${"segment0_payload_".repeat(8)}$tailMarker\""
+        val patch =
+            """
+            @@ -10,2 +10,3 @@
+            $wideLine
+             val shortTrailingLine = true
+            """.trimIndent()
+        val anchor = DiffLineAnchor(line = 10, side = PullRequestDiffSide.RIGHT)
+        val thread = fixtureInlineThread(id = 901L, path = "WideDiff.kt", line = 10)
+
+        compose.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                UnifiedDiffBlock(
+                    patch = patch,
+                    inlineState = UnifiedDiffInlineState(threadsByAnchor = mapOf(anchor to listOf(thread))),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("pr_diff_horizontal_scroll").assertIsDisplayed()
+        compose.onNodeWithTag("inline_thread_901").assertIsDisplayed()
+        compose.onNodeWithTag("pr_diff_horizontal_scroll_1").assertIsDisplayed()
+
+        val firstMaxScroll = horizontalScrollRange("pr_diff_horizontal_scroll").maxValue()
+        val secondMaxScroll = horizontalScrollRange("pr_diff_horizontal_scroll_1").maxValue()
+        assertTrue(
+            "Segmento 0 largo deve manter alcance horizontal > 0, mas maxValue=$firstMaxScroll",
+            firstMaxScroll > 0f,
+        )
+        assertEquals(0f, secondMaxScroll, 0.01f)
+
+        compose
+            .onNodeWithTag("pr_diff_horizontal_scroll")
+            .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                scrollBy(firstMaxScroll, 0f)
+            }
+        compose.waitForIdle()
+
+        val scrolledFirstValue = horizontalScrollRange("pr_diff_horizontal_scroll").value()
+        val secondValueAfterScroll = horizontalScrollRange("pr_diff_horizontal_scroll_1").value()
+        assertTrue(
+            "Scroll horizontal do segmento 0 deveria avançar, mas value=$scrolledFirstValue",
+            scrolledFirstValue > 0f,
+        )
+        assertEquals(0f, secondValueAfterScroll, 0.01f)
+        compose.onNodeWithText(tailMarker, substring = true).assertIsDisplayed()
+    }
+
+    private fun horizontalScrollRange(tag: String): ScrollAxisRange {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        return node.config[SemanticsProperties.HorizontalScrollAxisRange]
+    }
+
+    private fun fixtureInlineThread(
+        id: Long,
+        path: String,
+        line: Int,
+    ): PullRequestInlineThread =
+        PullRequestInlineThread(
+            rootCommentId = id,
+            path = path,
+            line = line,
+            originalLine = line,
+            side = PullRequestDiffSide.RIGHT,
+            isOutdated = false,
+            comments =
+                listOf(
+                    GitHubPullRequestReviewComment(
+                        id = id,
+                        path = path,
+                        line = line,
+                        originalLine = line,
+                        side = PullRequestDiffSide.RIGHT,
+                        body = "Comentário entre segmentos.",
+                        author = "mariana",
+                        createdAt = null,
+                    ),
+                ),
+        )
 
     private data class RecordedRequest(
         val firstLine: String,

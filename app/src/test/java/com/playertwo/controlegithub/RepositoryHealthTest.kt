@@ -151,71 +151,72 @@ class RepositoryHealthTest {
     }
 
     @Test
-    fun checkEmptyRepositoryCandidatesOnlyProbesUncachedCandidatesUpToLimitAndStopsOnNetworkError() {
-        fun repo(
-            id: Long,
-            sizeKb: Long?,
-            archived: Boolean = false,
-        ) = GitHubRepository(
-            id = id,
-            name = "r$id",
-            fullName = "me/r$id",
-            owner = "me",
-            isPrivate = false,
-            description = null,
-            language = null,
-            stars = 0,
-            pushedAt = daysAgo(10),
-            archived = archived,
-            sizeKb = sizeKb,
-        )
-
-        val repos =
-            listOf(
-                repo(1, sizeKb = 12L), // non-candidate
-                repo(2, sizeKb = 0L, archived = true), // archived -> never candidate
-                repo(3, sizeKb = 0L), // already cached
-                repo(4, sizeKb = 0L), // candidate 1 -> 409 EMPTY
-                repo(5, sizeKb = 0L), // candidate 2 -> 200 NOT_EMPTY
-                repo(6, sizeKb = 0L), // candidate 3 -> 403 UNCONFIRMED (continue)
-                repo(7, sizeKb = 0L), // candidate 4 -> beyond maxChecks=3
-                repo(8, sizeKb = null), // unknown size -> non-candidate
+    fun checkEmptyRepositoryCandidatesOnlyProbesUncachedCandidatesUpToLimitAndStopsOnNetworkError() =
+        runBlocking {
+            fun repo(
+                id: Long,
+                sizeKb: Long?,
+                archived: Boolean = false,
+            ) = GitHubRepository(
+                id = id,
+                name = "r$id",
+                fullName = "me/r$id",
+                owner = "me",
+                isPrivate = false,
+                description = null,
+                language = null,
+                stars = 0,
+                pushedAt = daysAgo(10),
+                archived = archived,
+                sizeKb = sizeKb,
             )
-        val probed = mutableListOf<Long>()
-        val results =
-            checkEmptyRepositoryCandidates(
-                repositories = repos,
-                existingResults = mapOf(3L to RepositoryEmptyStatus.NOT_EMPTY),
-                maxChecks = 3,
-            ) { candidate ->
-                probed += candidate.id
-                when (candidate.id) {
-                    4L -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.EMPTY)
-                    5L -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.NOT_EMPTY)
-                    else -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.UNCONFIRMED)
+
+            val repos =
+                listOf(
+                    repo(1, sizeKb = 12L), // non-candidate
+                    repo(2, sizeKb = 0L, archived = true), // archived -> never candidate
+                    repo(3, sizeKb = 0L), // already cached
+                    repo(4, sizeKb = 0L), // candidate 1 -> 409 EMPTY
+                    repo(5, sizeKb = 0L), // candidate 2 -> 200 NOT_EMPTY
+                    repo(6, sizeKb = 0L), // candidate 3 -> 403 UNCONFIRMED (continue)
+                    repo(7, sizeKb = 0L), // candidate 4 -> beyond maxChecks=3
+                    repo(8, sizeKb = null), // unknown size -> non-candidate
+                )
+            val probed = mutableListOf<Long>()
+            val results =
+                checkEmptyRepositoryCandidates(
+                    repositories = repos,
+                    existingResults = mapOf(3L to RepositoryEmptyStatus.NOT_EMPTY),
+                    maxChecks = 3,
+                ) { candidate ->
+                    probed += candidate.id
+                    when (candidate.id) {
+                        4L -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.EMPTY)
+                        5L -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.NOT_EMPTY)
+                        else -> RepositoryEmptyProbeResult(RepositoryEmptyStatus.UNCONFIRMED)
+                    }
                 }
-            }
 
-        assertEquals(listOf(4L, 5L, 6L), probed)
-        assertEquals(RepositoryEmptyStatus.NOT_EMPTY, results[3L])
-        assertEquals(RepositoryEmptyStatus.EMPTY, results[4L])
-        assertEquals(RepositoryEmptyStatus.NOT_EMPTY, results[5L])
-        assertEquals(RepositoryEmptyStatus.UNCONFIRMED, results[6L])
-        assertNull(results[7L])
+            assertEquals(listOf(4L, 5L, 6L), probed)
+            assertEquals(RepositoryEmptyStatus.NOT_EMPTY, results[3L])
+            assertEquals(RepositoryEmptyStatus.EMPTY, results[4L])
+            assertEquals(RepositoryEmptyStatus.NOT_EMPTY, results[5L])
+            assertEquals(RepositoryEmptyStatus.UNCONFIRMED, results[6L])
+            assertNull(results[7L])
 
-        val stoppedProbed = mutableListOf<Long>()
-        val stoppedResults =
-            checkEmptyRepositoryCandidates(
-                repositories = listOf(repo(10, 0L), repo(11, 0L)),
-                existingResults = emptyMap(),
-                maxChecks = 5,
-            ) { candidate ->
-                stoppedProbed += candidate.id
-                RepositoryEmptyProbeResult(RepositoryEmptyStatus.UNCONFIRMED, stopBatch = true)
-            }
-        assertEquals(listOf(10L), stoppedProbed)
-        assertTrue(stoppedResults.isEmpty())
-    }
+            val stoppedProbed = mutableListOf<Long>()
+            val stoppedResults =
+                checkEmptyRepositoryCandidates(
+                    repositories = listOf(repo(10, 0L), repo(11, 0L)),
+                    existingResults = emptyMap(),
+                    maxChecks = 5,
+                ) { candidate ->
+                    stoppedProbed += candidate.id
+                    RepositoryEmptyProbeResult(RepositoryEmptyStatus.UNCONFIRMED, stopBatch = true)
+                }
+            assertEquals(listOf(10L), stoppedProbed)
+            assertTrue(stoppedResults.isEmpty())
+        }
 
     @Test
     fun detailLoaderConfirmsEmptyOnlyOn409AndParserToleratesInvalidSize() {
