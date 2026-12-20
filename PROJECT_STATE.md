@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## Release v2.12.0 (2026-12-20)
+
+- PR #58 mesclada na `main` com resumo de PRs por repositório, aba Pull requests padrão, veredito de CI no topo, botão **Abrir no navegador** e lista cronológica de PRs com idade, além das novidades já mescladas desde a `v2.11.0` (#56, #62, #63, #66, #67, #68).
+- APK de produção `ControleGitHub-v2.12.0.apk`, versão `2.12.0`, código `117`, `2.346.530` bytes, SHA-256 `7F0EE1D66FE630B078EAF7F64AEF225E3E7E9BE8B77E23F5CF1C0DCC1ECDD9DD`, mesmo certificado da v2.11.0 (`c622fc49…a2ec`).
+- `clean assembleRelease --no-configuration-cache` e `apksigner verify`: **PASS** local. Teste em hardware: **NOT_RUN**.
+
 ## Não publicado — Compose BOM 2026.06.01 e R8 (PR #13)
 
 - APK release com chave de teste local: `12.866.779` → `2.095.731` bytes. Sem mudança de `versionName`, `versionCode`, `compileSdk`, AGP, Gradle ou Kotlin. Nenhuma release publicada.

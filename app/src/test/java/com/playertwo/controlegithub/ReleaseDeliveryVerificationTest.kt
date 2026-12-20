@@ -16,7 +16,7 @@ class ReleaseDeliveryVerificationTest {
         current
     }
 
-    private val canonicalSha256 = "32407E61AD9CA3C1106C292B4DBED57F5E751BAE9124ECD33410056C54FE4F43"
+    private val canonicalSha256 = "7F0EE1D66FE630B078EAF7F64AEF225E3E7E9BE8B77E23F5CF1C0DCC1ECDD9DD"
 
     @Test
     fun sha256SumsFileDeclaresCanonicalReleaseHash() {
@@ -32,16 +32,16 @@ class ReleaseDeliveryVerificationTest {
 
         assertEquals("Hash no SHA256SUMS.txt deve coincidir com o hash oficial da release", canonicalSha256, declaredHash)
         assertEquals(
-            "Nome do artefato deve ser ControleGitHub-v2.11.0.apk",
-            "ControleGitHub-v2.11.0.apk",
+            "Nome do artefato deve ser ControleGitHub-v2.12.0.apk",
+            "ControleGitHub-v2.12.0.apk",
             declaredFilename,
         )
     }
 
     @Test
     fun releaseApkMatchesSha256Sums() {
-        val releaseApk = File(projectRoot, "app/build/outputs/apk/release/ControleGitHub-v2.11.0.apk")
-        assumeTrue("Gere ControleGitHub-v2.11.0.apk para verificar seu checksum", releaseApk.isFile)
+        val releaseApk = File(projectRoot, "app/build/outputs/apk/release/ControleGitHub-v2.12.0.apk")
+        assumeTrue("Gere ControleGitHub-v2.12.0.apk para verificar seu checksum", releaseApk.isFile)
         val expectedHash =
             File(projectRoot, "SHA256SUMS.txt")
                 .readText(Charsets.UTF_8)
@@ -59,7 +59,7 @@ class ReleaseDeliveryVerificationTest {
         }
         val computedHash = digest.digest().joinToString("") { "%02X".format(it) }
         assertEquals(
-            "O hash real de ControleGitHub-v2.11.0.apk deve bater com SHA256SUMS.txt",
+            "O hash real de ControleGitHub-v2.12.0.apk deve bater com SHA256SUMS.txt",
             expectedHash,
             computedHash,
         )
@@ -67,11 +67,11 @@ class ReleaseDeliveryVerificationTest {
 
     @Test
     fun releaseNotesDocumentContainsAllRequiredSections() {
-        val notesFile = File(projectRoot, "docs/RELEASE_NOTES_v2.11.0.md")
-        assertTrue("docs/RELEASE_NOTES_v2.11.0.md deve existir", notesFile.exists())
+        val notesFile = File(projectRoot, "docs/RELEASE_NOTES_v2.12.0.md")
+        assertTrue("docs/RELEASE_NOTES_v2.12.0.md deve existir", notesFile.exists())
 
         val text = notesFile.readText(Charsets.UTF_8)
-        assertTrue("Deve referenciar a versão 2.11.0", text.contains("2.11.0"))
+        assertTrue("Deve referenciar a versão 2.12.0", text.contains("2.12.0"))
         assertTrue("Deve conter o hash canônico SHA-256", text.contains(canonicalSha256))
         assertTrue("Deve referenciar o canal oficial GitHub Releases", text.contains("github.com/playertwo1/controlegithub/releases"))
     }

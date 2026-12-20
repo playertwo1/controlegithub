@@ -7,22 +7,25 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
-## [Não publicado]
+## [2.12.0] — 2026-12-20
 
 ### Adicionado
 
 - Cartões de repositório mostram PRs abertos, quantos estão verdes para merge e quantos precisam ser vistos (uma consulta GraphQL por lote de 20 repositórios; sem dados se a consulta falhar).
 - Tela de PR: veredito de CI no topo ("Tudo verde", "com falha", "em andamento") e botão "Abrir no navegador".
 - Lista de PRs do repositório em ordem cronológica (mais novos primeiro) com a idade ("Criado há 3 dias").
+- Seletores pesquisáveis de labels e responsáveis ao criar e editar issues (#56).
+- Edição, exclusão e barra de reações com emoji em comentários de issues e PRs (#67).
+- Exibição de filtros ativos (busca, label e autor) no Kanban (#63).
+- Resumo de filtros ativos, limpeza em um toque e dica de paginação nas notificações (#68).
 
 ### Alterado
 
 - A tela Issues e PRs do repositório abre direto na aba Pull requests.
-
-### Alterado
-
+- Cabeçalho de execução do Actions rola junto com os jobs, estado salvo do diálogo e estilo do botão de confirmação de cancelamento (#62).
+- Persistência do estado de instalação de releases e tokens `primaryContainer` azuis no tema (#66).
 - Compose BOM `2024.12.01` → `2026.06.01` (o mais novo compatível com `compileSdk = 36`).
-- A release usa R8 e redução de recursos. Em build local com chave de teste, o APK caiu de `12.866.779` para `2.095.731` bytes. Guarde `app/build/outputs/mapping/release/mapping.txt` de cada release para ler pilhas de erro.
+- A release usa R8 e redução de recursos. Guarde `app/build/outputs/mapping/release/mapping.txt` de cada release para ler pilhas de erro.
 
 ## [2.11.0] — 2026-12-18
 

@@ -10,7 +10,7 @@
 
 O **ControleGitHub** é um cliente Android nativo para acompanhar seus repositórios, issues, pull requests, notificações e GitHub Actions em um só lugar. A interface em português é feita com Kotlin e Jetpack Compose; o aplicativo conversa diretamente com a API do GitHub, sem servidor intermediário próprio.
 
-[Baixar a versão 2.11.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.11.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
+[Baixar a versão 2.12.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.12.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
 
 ## Conteúdo
 
@@ -26,10 +26,10 @@ O **ControleGitHub** é um cliente Android nativo para acompanhar seus repositó
 ## Funcionalidades
 
 - **Painel e resumo diário:** acompanhe repositórios, issues e notificações; copie o resumo de atividade em Markdown.
-- **Repositórios:** organize seus repositórios em 1, 2 ou 3 por linha, filtre e ordene por saúde, busque seus repositórios e explore repositórios públicos; veja destaques do dia, da semana ou do mês, consulte detalhes, código, releases, estrelas e Watch.
-- **Issues e pull requests:** filtre e pagine itens, crie e edite issues, comente, altere labels e estado, revise PRs e inspecione arquivos alterados.
-- **Kanban pessoal:** organize issues em quatro colunas locais, sem alterar os dados do repositório no GitHub.
-- **Notificações e GitHub Actions:** acompanhe avisos, execuções de workflows, jobs e logs.
+- **Repositórios:** organize seus repositórios em 1, 2 ou 3 por linha, filtre e ordene por saúde, veja resumo de PRs abertos (verdes para merge e que precisam de atenção), busque seus repositórios e explore repositórios públicos; veja destaques do dia, da semana ou do mês, consulte detalhes, código, releases, estrelas e Watch.
+- **Issues e pull requests:** abre direto na aba **Pull requests** com lista cronológica e idade do PR; filtre e pagine itens, crie e edite issues com seletores pesquisáveis de labels e responsáveis, comente com edição, exclusão e reações com emoji, revise PRs com veredito de CI no topo, botão **Abrir no navegador** e inspeção de arquivos alterados.
+- **Kanban pessoal:** organize issues em quatro colunas locais, com filtros ativos de busca, label e autor visíveis, sem alterar os dados do repositório no GitHub.
+- **Notificações e GitHub Actions:** acompanhe avisos com resumo de filtros ativos e limpeza em um toque, execuções de workflows com cabeçalho rolável, reexecução/cancelamento, jobs e logs.
 - **Markdown e código:** leia Markdown, tabelas e HTML comum em READMEs; toque em imagens para abrir a prévia dentro do app. Edite com prévia e rascunhos locais; navegue por pastas e arquivos de texto.
 - **Trabalho offline:** consulte dados em cache quando disponíveis; ações que escrevem no GitHub exigem conexão.
 - **Atalhos no launcher:** abra diretamente Resumo Diário, Repositórios, Demandas ou Avisos.
@@ -58,14 +58,14 @@ Consulte a [Política de Privacidade](PRIVACY.md) para os detalhes sobre dados e
 
 ## Instalar o aplicativo
 
-1. Baixe `ControleGitHub-v2.7.1.apk` na [release v2.7.1](https://github.com/playertwo1/controlegithub/releases/tag/v2.7.1).
+1. Baixe `ControleGitHub-v2.12.0.apk` na [release v2.12.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.12.0).
 2. (Opcional) Baixe também `SHA256SUMS.txt` e confira o SHA-256 do APK.
 3. Abra o APK no Android e confirme a instalação. Se necessário, permita a instalação para a origem usada.
 
-Requer **Android 8.0 (API 26) ou superior**. O SHA-256 da versão 2.7.1 é:
+Requer **Android 8.0 (API 26) ou superior**. O SHA-256 da versão 2.12.0 é:
 
 ```text
-FBB262B7E1BD5186ED75BD2F3C659679CBE0641903EFA6D93E5812529E184FC2
+7F0EE1D66FE630B078EAF7F64AEF225E3E7E9BE8B77E23F5CF1C0DCC1ECDD9DD
 ```
 
 Atualizações entre versões **2.x** preservam os dados locais. Para migrar diretamente de uma versão **1.x**, é necessário desinstalá-la; isso apaga os dados locais daquela instalação. Consulte [todas as releases](https://github.com/playertwo1/controlegithub/releases).
@@ -124,8 +124,8 @@ flowchart LR
 ## Documentação
 
 - [Manual do usuário](docs/MANUAL_DO_USUARIO.md)
-- [Notas da versão 2.7.1](docs/RELEASE_NOTES_v2.7.1.md)
-- [Notas da versão 2.6.1](docs/RELEASE_NOTES_v2.6.1.md)
+- [Notas da versão 2.12.0](docs/RELEASE_NOTES_v2.12.0.md)
+- [Notas da versão 2.11.0](docs/RELEASE_NOTES_v2.11.0.md)
 - [Guia de release, assinatura e distribuição](docs/RELEASE.md)
 - [Política de privacidade](PRIVACY.md)
 - [Política de segurança](SECURITY.md)
