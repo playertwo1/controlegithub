@@ -69,6 +69,8 @@ internal data class GitHubPullRequestDetail(
     val draft: Boolean = false,
     val mergeable: Boolean? = null,
     val mergeableState: String? = null,
+    val nodeId: String? = null,
+    val requestedReviewers: List<String> = emptyList(),
 )
 
 internal data class GitHubPullRequestComment(
@@ -503,6 +505,8 @@ internal fun parseGitHubPullRequestDetail(
         draft = item.optionalBoolean("draft") ?: false,
         mergeable = item.optionalBoolean("mergeable"),
         mergeableState = item.optionalString("mergeable_state")?.takeIf(String::isNotBlank),
+        nodeId = item.optionalString("node_id")?.takeIf(String::isNotBlank),
+        requestedReviewers = item.optionalRequestedReviewers("requested_reviewers"),
     )
 }
 
@@ -1148,6 +1152,27 @@ private fun JSONObject.optionalLabels(key: String): List<String> {
                 ?.optionalString("name")
                 ?.takeIf(String::isNotBlank)
                 ?.let(::add)
+        }
+    }
+}
+
+private fun JSONObject.optionalRequestedReviewers(key: String): List<String> {
+    val raw = opt(key)
+    if (raw == null || raw == JSONObject.NULL) return emptyList()
+    val array = raw as? JSONArray ?: throw IOException("Pull request inválido")
+    val seen = linkedSetOf<String>()
+    return buildList {
+        for (index in 0 until array.length()) {
+            val login =
+                array
+                    .optJSONObject(index)
+                    ?.optionalString("login")
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+                    ?: continue
+            if (seen.add(login.lowercase(Locale.ROOT))) {
+                add(login)
+            }
         }
     }
 }

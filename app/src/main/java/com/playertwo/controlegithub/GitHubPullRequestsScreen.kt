@@ -451,6 +451,7 @@ internal fun GitHubPullRequestDetailScreen(
     val drafts = LocalMarkdownDraftStore.current
     val commentDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-comment")
     val reviewDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-review")
+    val editDraftKey = markdownDraftKey(session.user.login, pullRequest.repository, "pr-${pullRequest.number}-edit")
     val reviewCommentsState =
         rememberPagedListState(
             pager = reviewCommentsPager,
@@ -527,9 +528,55 @@ internal fun GitHubPullRequestDetailScreen(
     var prActionError by remember(pullRequest.identity, session.accessToken, refreshVersion) {
         mutableStateOf<String?>(null)
     }
+    var editingPr by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf(false) }
+    var editTitle by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var editBody by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
+    var editSubmitting by remember { mutableStateOf(false) }
+    var editTitleError by remember { mutableStateOf<String?>(null) }
+    var editError by remember { mutableStateOf<String?>(null) }
+    var showDiscardEditDialog by remember { mutableStateOf(false) }
+    var draftToggling by remember { mutableStateOf(false) }
+    var pendingDraftMarkReady by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf<Boolean?>(null)
+    }
+    var showReviewersPicker by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf(false) }
+    var reviewersSubmitting by remember { mutableStateOf(false) }
+    var reviewersError by remember { mutableStateOf<String?>(null) }
+    var collaborators by remember(pullRequest.repository, session.accessToken) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var loadingCollaborators by remember(pullRequest.repository, session.accessToken) { mutableStateOf(false) }
+    var collaboratorsUnavailable by remember(pullRequest.repository, session.accessToken) { mutableStateOf(false) }
     val prMutationInFlight =
-        commentSubmitting || reviewSubmitting || mergeSubmitting || stateChanging || inlineSubmitting
+        commentSubmitting ||
+            reviewSubmitting ||
+            mergeSubmitting ||
+            stateChanging ||
+            inlineSubmitting ||
+            editSubmitting ||
+            draftToggling ||
+            reviewersSubmitting
     val scope = rememberCoroutineScope()
+
+    fun exitEditMode() {
+        editingPr = false
+        showDiscardEditDialog = false
+        editTitleError = null
+        editError = null
+        scope.launch { deleteMarkdownDraft(drafts, editDraftKey) }
+    }
+
+    fun requestExitEditMode() {
+        val currentLoaded = (detail as? GitHubPullRequestDetailResult.Loaded)?.detail
+        val modified =
+            currentLoaded != null &&
+                (editTitle != currentLoaded.title || editBody != currentLoaded.body.orEmpty())
+        if (modified) {
+            showDiscardEditDialog = true
+        } else {
+            exitEditMode()
+        }
+    }
     val filesPager =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion) {
             GitHubPullRequestFilesPager(client, session.accessToken, pullRequest)
@@ -600,8 +647,38 @@ internal fun GitHubPullRequestDetailScreen(
 
     BackHandler(enabled = isActive, onBack = {
         if (prMutationInFlight) return@BackHandler
+        if (editingPr) {
+            requestExitEditMode()
+            return@BackHandler
+        }
         onBack()
     })
+    LaunchedEffect(showReviewersPicker, pullRequest.repository, session.accessToken, effectiveOffline) {
+        if (!showReviewersPicker || effectiveOffline) return@LaunchedEffect
+        loadingCollaborators = true
+        collaboratorsUnavailable = false
+        val lookup =
+            withContext(Dispatchers.IO) {
+                lookupCollaborators(client, session.accessToken, pullRequest.repository)
+            }
+        withContext(Dispatchers.Main.immediate) {
+            loadingCollaborators = false
+            when (lookup) {
+                is CollaboratorLookup.Found -> {
+                    collaborators = lookup.logins
+                }
+
+                CollaboratorLookup.Unauthorized -> {
+                    reportSessionExpiredOnce()
+                    collaboratorsUnavailable = true
+                }
+
+                CollaboratorLookup.Unavailable -> {
+                    collaboratorsUnavailable = true
+                }
+            }
+        }
+    }
     LaunchedEffect(loader, pullRequest.identity, refreshVersion, isOffline, session.isOffline) {
         loadingDetail = true
         val result = withContext(Dispatchers.IO) { loader.load(pullRequest) }
@@ -660,7 +737,10 @@ internal fun GitHubPullRequestDetailScreen(
     ) {
         item(key = "pr_top_bar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, enabled = !prMutationInFlight) {
+                IconButton(
+                    onClick = { if (editingPr) requestExitEditMode() else onBack() },
+                    enabled = !prMutationInFlight,
+                ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar aos pull requests")
                 }
                 Spacer(Modifier.weight(1f))
@@ -711,179 +791,466 @@ internal fun GitHubPullRequestDetailScreen(
                 }
                 item(key = "pr_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            value.title,
-                            fontSize = 26.sp,
-                            lineHeight = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.accessibleHeading(),
-                        )
-                        Text("${value.repository} · #${value.number} · ${value.state.label}", color = MaterialTheme.colorScheme.primary)
-                        Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
-                        PullRequestHeaderActions(
-                            detail = value,
-                            uiState =
-                                PullRequestActionUiState(
-                                    isOffline = effectiveOffline,
-                                    mutationInFlight = prMutationInFlight,
-                                    mergeSubmitting = mergeSubmitting,
-                                    stateChanging = stateChanging,
-                                    combinedStatus = combinedStatus,
-                                    actionError = prActionError,
-                                ),
-                            onMergeClick = {
-                                prActionError = null
-                                showMergeDialog = true
-                            },
-                            onStateChangeClick = { targetState ->
-                                prActionError = null
-                                pendingStateChange = targetState
-                            },
-                        )
-                        if (showMergeDialog && value.state == GitHubPullRequestState.OPEN) {
-                            PullRequestMergeDialog(
-                                detail = value,
-                                dialogState =
-                                    PullRequestMergeDialogState(
-                                        selectedMethod = selectedMergeMethod,
-                                        commitTitle = mergeCommitTitle,
-                                        commitMessage = mergeCommitMessage,
+                        if (editingPr) {
+                            PullRequestEditSection(
+                                state =
+                                    PullRequestEditUiState(
+                                        title = editTitle,
+                                        body = editBody,
+                                        titleError = editTitleError,
+                                        submitError = editError,
+                                        submitting = editSubmitting,
+                                        showDiscardDialog = showDiscardEditDialog,
+                                        draftKey = editDraftKey,
+                                        mentionLogins = mentions.logins,
+                                        mentionsLoading = mentions.loading,
                                     ),
-                                onStateChange = { updated ->
-                                    selectedMergeMethod = updated.selectedMethod
-                                    mergeCommitTitle = updated.commitTitle
-                                    mergeCommitMessage = updated.commitMessage
-                                },
-                                onDismiss = { showMergeDialog = false },
-                                onConfirm = {
-                                    showMergeDialog = false
-                                    if (effectiveOffline) {
-                                        prActionError = "Não é possível mesclar no modo offline."
-                                        return@PullRequestMergeDialog
-                                    }
-                                    mergeSubmitting = true
-                                    prActionError = null
-                                    val method = selectedMergeMethod
-                                    val titleArg =
-                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitTitle
-                                    val messageArg =
-                                        if (method == PullRequestMergeMethod.REBASE) null else mergeCommitMessage
-                                    scope.launch {
-                                        val result =
-                                            withContext(Dispatchers.IO) {
-                                                mergePullRequest(
-                                                    client = client,
-                                                    accessToken = session.accessToken,
-                                                    request =
-                                                        PullRequestMergeRequest(
-                                                            repository = value.repository,
-                                                            pullNumber = value.number,
-                                                            mergeMethod = method,
-                                                            headSha = value.headSha,
-                                                            commitTitle = titleArg,
-                                                            commitMessage = messageArg,
-                                                        ),
-                                                    isOffline = effectiveOffline,
-                                                )
+                                callbacks =
+                                    PullRequestEditCallbacks(
+                                        onTitleChange = {
+                                            editTitle = it
+                                            if (editTitleError != null && it.isNotBlank()) editTitleError = null
+                                        },
+                                        onBodyChange = { editBody = it },
+                                        onCancelClick = ::requestExitEditMode,
+                                        onDiscardConfirm = ::exitEditMode,
+                                        onDiscardDismiss = { showDiscardEditDialog = false },
+                                        onSaveClick = {
+                                            val trimmed = editTitle.trim()
+                                            if (trimmed.isEmpty()) {
+                                                editTitleError = "O título do pull request não pode ficar em branco."
+                                                return@PullRequestEditCallbacks
                                             }
-                                        withContext(Dispatchers.Main.immediate) {
-                                            mergeSubmitting = false
-                                            when (result) {
-                                                is MergePullRequestResult.Success -> {
-                                                    detail =
-                                                        GitHubPullRequestDetailResult.Loaded(
-                                                            value.copy(
-                                                                state = GitHubPullRequestState.MERGED,
-                                                                mergeable = false,
+                                            editTitleError = null
+                                            editError = null
+                                            editSubmitting = true
+                                            scope.launch {
+                                                val result =
+                                                    withContext(Dispatchers.IO) {
+                                                        editPullRequest(
+                                                            client = client,
+                                                            accessToken = session.accessToken,
+                                                            request =
+                                                                EditPullRequestRequest(
+                                                                    repository = value.repository,
+                                                                    pullNumber = value.number,
+                                                                    title = trimmed,
+                                                                    body = editBody.trim(),
+                                                                ),
+                                                            isOffline = effectiveOffline,
+                                                        )
+                                                    }
+                                                withContext(Dispatchers.Main.immediate) {
+                                                    editSubmitting = false
+                                                    when (result) {
+                                                        is EditPullRequestResult.Success -> {
+                                                            scope.launch { deleteMarkdownDraft(drafts, editDraftKey) }
+                                                            detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                            editingPr = false
+                                                        }
+
+                                                        EditPullRequestResult.EmptyTitle -> {
+                                                            editTitleError =
+                                                                "O título do pull request não pode ficar em branco."
+                                                        }
+
+                                                        EditPullRequestResult.Offline -> {
+                                                            editError =
+                                                                "Não é possível editar pull requests no modo offline."
+                                                        }
+
+                                                        is EditPullRequestResult.Failure -> {
+                                                            editError =
+                                                                editPullRequestErrorMessage(
+                                                                    result.error,
+                                                                    result.statusCode,
+                                                                )
+                                                            if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                                reportSessionExpiredOnce()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    ),
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Text(
+                                    value.title,
+                                    fontSize = 26.sp,
+                                    lineHeight = 32.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f).accessibleHeading(),
+                                )
+                                if (!effectiveOffline) {
+                                    TextButton(
+                                        onClick = {
+                                            editTitle = value.title
+                                            editBody = value.body.orEmpty()
+                                            editTitleError = null
+                                            editError = null
+                                            editingPr = true
+                                        },
+                                        enabled = !prMutationInFlight,
+                                        modifier = Modifier.testTag("pr_edit_button"),
+                                    ) {
+                                        Text("Editar")
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "${value.repository} · #${value.number} · ${value.state.label}",
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                if (value.draft) {
+                                    PullRequestDraftBadge()
+                                }
+                            }
+                            Text(
+                                "Por ${value.author?.let { "@$it" } ?: "autor indisponível"}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (value.labels.isNotEmpty()) {
+                                Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
+                            }
+                            PullRequestReviewersSection(
+                                reviewers = value.requestedReviewers,
+                                canManage = !effectiveOffline && value.state == GitHubPullRequestState.OPEN,
+                                mutationInFlight = prMutationInFlight,
+                                onManageClick = {
+                                    reviewersError = null
+                                    showReviewersPicker = true
+                                },
+                            )
+                            if (showReviewersPicker) {
+                                val candidates =
+                                    buildReviewerCandidates(
+                                        collaborators = collaborators,
+                                        currentReviewers = value.requestedReviewers,
+                                        participants = mentionParticipants,
+                                        author = value.author,
+                                    )
+                                PullRequestReviewersPickerSheet(
+                                    state =
+                                        PullRequestReviewersPickerState(
+                                            candidates = candidates,
+                                            initialSelected = value.requestedReviewers,
+                                            loadingCandidates = loadingCollaborators,
+                                            collaboratorsUnavailable = collaboratorsUnavailable,
+                                            submitting = reviewersSubmitting,
+                                            errorMessage = reviewersError,
+                                        ),
+                                    onDismiss = {
+                                        showReviewersPicker = false
+                                        reviewersError = null
+                                    },
+                                    onSave = { selectedReviewers ->
+                                        reviewersSubmitting = true
+                                        reviewersError = null
+                                        scope.launch {
+                                            val result =
+                                                withContext(Dispatchers.IO) {
+                                                    updatePullRequestReviewers(
+                                                        client = client,
+                                                        accessToken = session.accessToken,
+                                                        request =
+                                                            UpdatePullRequestReviewersRequest(
+                                                                repository = value.repository,
+                                                                pullNumber = value.number,
+                                                                currentReviewers = value.requestedReviewers,
+                                                                selectedReviewers = selectedReviewers,
                                                             ),
-                                                        )
-                                                    mergeCommitTitle = ""
-                                                    mergeCommitMessage = ""
+                                                        isOffline = effectiveOffline,
+                                                    )
                                                 }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                reviewersSubmitting = false
+                                                when (result) {
+                                                    is UpdatePullRequestReviewersResult.Success -> {
+                                                        detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                        showReviewersPicker = false
+                                                    }
 
-                                                MergePullRequestResult.Offline -> {
-                                                    prActionError = "Não é possível mesclar no modo offline."
-                                                }
+                                                    UpdatePullRequestReviewersResult.NoChanges -> {
+                                                        showReviewersPicker = false
+                                                    }
 
-                                                is MergePullRequestResult.Failure -> {
-                                                    prActionError =
-                                                        mergePullRequestErrorMessage(result.error, result.statusCode)
-                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        reportSessionExpiredOnce()
+                                                    UpdatePullRequestReviewersResult.Offline -> {
+                                                        reviewersError =
+                                                            "Não é possível alterar revisores no modo offline."
+                                                    }
+
+                                                    is UpdatePullRequestReviewersResult.Failure -> {
+                                                        reviewersError =
+                                                            updatePullRequestReviewersErrorMessage(
+                                                                result.error,
+                                                                result.statusCode,
+                                                            )
+                                                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            reportSessionExpiredOnce()
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                },
-                            )
-                        }
-                        val targetStateToConfirm = pendingStateChange
-                        if (targetStateToConfirm != null) {
-                            PullRequestStateConfirmDialog(
+                                    },
+                                )
+                            }
+                            PullRequestHeaderActions(
                                 detail = value,
-                                targetState = targetStateToConfirm,
-                                onDismiss = { pendingStateChange = null },
-                                onConfirm = {
-                                    pendingStateChange = null
-                                    if (effectiveOffline) {
-                                        prActionError =
-                                            "Não é possível alterar o estado do pull request no modo offline."
-                                        return@PullRequestStateConfirmDialog
-                                    }
-                                    stateChanging = true
+                                uiState =
+                                    PullRequestActionUiState(
+                                        isOffline = effectiveOffline,
+                                        mutationInFlight = prMutationInFlight,
+                                        mergeSubmitting = mergeSubmitting,
+                                        stateChanging = stateChanging,
+                                        combinedStatus = combinedStatus,
+                                        actionError = prActionError,
+                                        draftToggling = draftToggling,
+                                    ),
+                                onMergeClick = {
                                     prActionError = null
-                                    scope.launch {
-                                        val result =
-                                            withContext(Dispatchers.IO) {
-                                                updatePullRequestState(
-                                                    client = client,
-                                                    accessToken = session.accessToken,
-                                                    request =
-                                                        PullRequestStateUpdateRequest(
-                                                            repository = value.repository,
-                                                            pullNumber = value.number,
-                                                            newState = targetStateToConfirm,
-                                                        ),
-                                                    isOffline = effectiveOffline,
-                                                )
-                                            }
-                                        withContext(Dispatchers.Main.immediate) {
-                                            stateChanging = false
-                                            when (result) {
-                                                is MutatePullRequestStateResult.Success -> {
-                                                    detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                    showMergeDialog = true
+                                },
+                                onStateChangeClick = { targetState ->
+                                    prActionError = null
+                                    pendingStateChange = targetState
+                                },
+                                onDraftToggleClick = { markReady ->
+                                    prActionError = null
+                                    pendingDraftMarkReady = markReady
+                                },
+                            )
+                            val draftTargetToConfirm = pendingDraftMarkReady
+                            if (draftTargetToConfirm != null && value.state == GitHubPullRequestState.OPEN) {
+                                PullRequestDraftConfirmDialog(
+                                    detail = value,
+                                    markReady = draftTargetToConfirm,
+                                    onDismiss = { pendingDraftMarkReady = null },
+                                    onConfirm = {
+                                        pendingDraftMarkReady = null
+                                        if (effectiveOffline) {
+                                            prActionError =
+                                                "Não é possível alterar o status de rascunho no modo offline."
+                                            return@PullRequestDraftConfirmDialog
+                                        }
+                                        draftToggling = true
+                                        prActionError = null
+                                        scope.launch {
+                                            val result =
+                                                withContext(Dispatchers.IO) {
+                                                    togglePullRequestDraft(
+                                                        client = client,
+                                                        accessToken = session.accessToken,
+                                                        request =
+                                                            PullRequestDraftToggleRequest(
+                                                                repository = value.repository,
+                                                                pullNumber = value.number,
+                                                                nodeId = value.nodeId,
+                                                                markReady = draftTargetToConfirm,
+                                                            ),
+                                                        currentDetail = value,
+                                                        isOffline = effectiveOffline,
+                                                    )
                                                 }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                draftToggling = false
+                                                when (result) {
+                                                    is PullRequestDraftToggleResult.Success -> {
+                                                        detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                    }
 
-                                                MutatePullRequestStateResult.Offline -> {
-                                                    prActionError =
-                                                        "Não é possível alterar o estado do pull request " +
-                                                        "no modo offline."
-                                                }
+                                                    PullRequestDraftToggleResult.MissingNodeId -> {
+                                                        prActionError =
+                                                            "Não foi possível identificar este pull request. " +
+                                                            "Atualize e tente novamente."
+                                                    }
 
-                                                is MutatePullRequestStateResult.Failure -> {
-                                                    prActionError =
-                                                        updatePullRequestStateErrorMessage(
-                                                            result.error,
-                                                            result.statusCode,
-                                                        )
-                                                    if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                                                        reportSessionExpiredOnce()
+                                                    PullRequestDraftToggleResult.Offline -> {
+                                                        prActionError =
+                                                            "Não é possível alterar o status de rascunho " +
+                                                            "no modo offline."
+                                                    }
+
+                                                    is PullRequestDraftToggleResult.Failure -> {
+                                                        prActionError =
+                                                            togglePullRequestDraftErrorMessage(
+                                                                result.error,
+                                                                result.statusCode,
+                                                            )
+                                                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            reportSessionExpiredOnce()
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                },
+                                    },
+                                )
+                            }
+                            if (showMergeDialog && value.state == GitHubPullRequestState.OPEN) {
+                                PullRequestMergeDialog(
+                                    detail = value,
+                                    dialogState =
+                                        PullRequestMergeDialogState(
+                                            selectedMethod = selectedMergeMethod,
+                                            commitTitle = mergeCommitTitle,
+                                            commitMessage = mergeCommitMessage,
+                                        ),
+                                    onStateChange = { updated ->
+                                        selectedMergeMethod = updated.selectedMethod
+                                        mergeCommitTitle = updated.commitTitle
+                                        mergeCommitMessage = updated.commitMessage
+                                    },
+                                    onDismiss = { showMergeDialog = false },
+                                    onConfirm = {
+                                        showMergeDialog = false
+                                        if (effectiveOffline) {
+                                            prActionError = "Não é possível mesclar no modo offline."
+                                            return@PullRequestMergeDialog
+                                        }
+                                        mergeSubmitting = true
+                                        prActionError = null
+                                        val method = selectedMergeMethod
+                                        val titleArg =
+                                            if (method == PullRequestMergeMethod.REBASE) null else mergeCommitTitle
+                                        val messageArg =
+                                            if (method == PullRequestMergeMethod.REBASE) null else mergeCommitMessage
+                                        scope.launch {
+                                            val result =
+                                                withContext(Dispatchers.IO) {
+                                                    mergePullRequest(
+                                                        client = client,
+                                                        accessToken = session.accessToken,
+                                                        request =
+                                                            PullRequestMergeRequest(
+                                                                repository = value.repository,
+                                                                pullNumber = value.number,
+                                                                mergeMethod = method,
+                                                                headSha = value.headSha,
+                                                                commitTitle = titleArg,
+                                                                commitMessage = messageArg,
+                                                            ),
+                                                        isOffline = effectiveOffline,
+                                                    )
+                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                mergeSubmitting = false
+                                                when (result) {
+                                                    is MergePullRequestResult.Success -> {
+                                                        detail =
+                                                            GitHubPullRequestDetailResult.Loaded(
+                                                                value.copy(
+                                                                    state = GitHubPullRequestState.MERGED,
+                                                                    mergeable = false,
+                                                                ),
+                                                            )
+                                                        mergeCommitTitle = ""
+                                                        mergeCommitMessage = ""
+                                                    }
+
+                                                    MergePullRequestResult.Offline -> {
+                                                        prActionError = "Não é possível mesclar no modo offline."
+                                                    }
+
+                                                    is MergePullRequestResult.Failure -> {
+                                                        prActionError =
+                                                            mergePullRequestErrorMessage(
+                                                                result.error,
+                                                                result.statusCode,
+                                                            )
+                                                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            reportSessionExpiredOnce()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            val targetStateToConfirm = pendingStateChange
+                            if (targetStateToConfirm != null) {
+                                PullRequestStateConfirmDialog(
+                                    detail = value,
+                                    targetState = targetStateToConfirm,
+                                    onDismiss = { pendingStateChange = null },
+                                    onConfirm = {
+                                        pendingStateChange = null
+                                        if (effectiveOffline) {
+                                            prActionError =
+                                                "Não é possível alterar o estado do pull request no modo offline."
+                                            return@PullRequestStateConfirmDialog
+                                        }
+                                        stateChanging = true
+                                        prActionError = null
+                                        scope.launch {
+                                            val result =
+                                                withContext(Dispatchers.IO) {
+                                                    updatePullRequestState(
+                                                        client = client,
+                                                        accessToken = session.accessToken,
+                                                        request =
+                                                            PullRequestStateUpdateRequest(
+                                                                repository = value.repository,
+                                                                pullNumber = value.number,
+                                                                newState = targetStateToConfirm,
+                                                            ),
+                                                        isOffline = effectiveOffline,
+                                                    )
+                                                }
+                                            withContext(Dispatchers.Main.immediate) {
+                                                stateChanging = false
+                                                when (result) {
+                                                    is MutatePullRequestStateResult.Success -> {
+                                                        detail = GitHubPullRequestDetailResult.Loaded(result.detail)
+                                                    }
+
+                                                    MutatePullRequestStateResult.Offline -> {
+                                                        prActionError =
+                                                            "Não é possível alterar o estado do pull request " +
+                                                            "no modo offline."
+                                                    }
+
+                                                    is MutatePullRequestStateResult.Failure -> {
+                                                        prActionError =
+                                                            updatePullRequestStateErrorMessage(
+                                                                result.error,
+                                                                result.statusCode,
+                                                            )
+                                                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                                                            reportSessionExpiredOnce()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            AccessibleSectionHeading("Origem")
+                            Text(
+                                "${value.headRepository ?: "repositório indisponível"}:${value.headBranch}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            AccessibleSectionHeading("Destino")
+                            Text(
+                                "${value.baseRepository}:${value.baseBranch}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            AccessibleSectionHeading("Descrição")
+                            GitHubMarkdownContent(value.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
                         }
-                        AccessibleSectionHeading("Origem")
-                        Text("${value.headRepository ?: "repositório indisponível"}:${value.headBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        AccessibleSectionHeading("Destino")
-                        Text("${value.baseRepository}:${value.baseBranch}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        AccessibleSectionHeading("Descrição")
-                        GitHubMarkdownContent(value.body?.takeIf(String::isNotBlank) ?: "Sem descrição.")
                     }
                 }
                 item(key = "pr_files_header") {

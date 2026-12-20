@@ -162,13 +162,22 @@ internal class GitHubHttpClient(
     fun delete(
         path: String,
         accessToken: String? = null,
+        jsonBody: String? = null,
     ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
         val target = baseUrl.resolve(path.removePrefix("/"))
         require(sameOrigin(baseUrl, target))
-        return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "DELETE")
+        return GitHubHttpCall(
+            url = target,
+            accessToken = accessToken,
+            connectTimeoutMillis = connectTimeoutMillis,
+            readTimeoutMillis = readTimeoutMillis,
+            rateLimitGate = rateLimitGate,
+            method = "DELETE",
+            jsonBody = jsonBody,
+        )
     }
 
     internal fun pathFromLink(linkUrl: String): String {

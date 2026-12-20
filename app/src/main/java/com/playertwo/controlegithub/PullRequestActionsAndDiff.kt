@@ -40,6 +40,7 @@ internal data class PullRequestActionUiState(
     val stateChanging: Boolean,
     val combinedStatus: String?,
     val actionError: String?,
+    val draftToggling: Boolean = false,
 )
 
 internal fun isPullRequestMergeBlocked(detail: GitHubPullRequestDetail): Boolean {
@@ -53,12 +54,13 @@ internal fun PullRequestHeaderActions(
     uiState: PullRequestActionUiState,
     onMergeClick: () -> Unit,
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
+    onDraftToggleClick: ((Boolean) -> Unit)? = null,
 ) {
     if (detail.state == GitHubPullRequestState.MERGED) return
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (detail.state == GitHubPullRequestState.OPEN) {
-            OpenPullRequestActions(detail, uiState, onMergeClick, onStateChangeClick)
+            OpenPullRequestActions(detail, uiState, onMergeClick, onStateChangeClick, onDraftToggleClick)
         } else {
             ClosedPullRequestActions(uiState, onStateChangeClick)
         }
@@ -78,6 +80,7 @@ private fun OpenPullRequestActions(
     uiState: PullRequestActionUiState,
     onMergeClick: () -> Unit,
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
+    onDraftToggleClick: ((Boolean) -> Unit)? = null,
 ) {
     val mergeBlocked = isPullRequestMergeBlocked(detail)
     Surface(
@@ -98,9 +101,27 @@ private fun OpenPullRequestActions(
             )
             PullRequestMergeReadinessRow(
                 detail = detail,
-                combinedStatus = uiState.combinedStatus,
-                isOffline = uiState.isOffline,
+                uiState = uiState,
+                onDraftToggleClick = onDraftToggleClick,
             )
+            if (!detail.draft && !uiState.isOffline && onDraftToggleClick != null) {
+                TextButton(
+                    onClick = { onDraftToggleClick(false) },
+                    enabled = !uiState.mutationInFlight,
+                    modifier = Modifier.testTag("pr_convert_to_draft_button"),
+                ) {
+                    if (uiState.draftToggling) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp).testTag("pr_draft_progress"),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Atualizando…")
+                    } else {
+                        Text("Converter em rascunho")
+                    }
+                }
+            }
         }
     }
 }
@@ -191,33 +212,40 @@ private fun ClosedPullRequestActions(
 @Composable
 private fun PullRequestMergeReadinessRow(
     detail: GitHubPullRequestDetail,
-    combinedStatus: String?,
-    isOffline: Boolean,
+    uiState: PullRequestActionUiState,
+    onDraftToggleClick: ((Boolean) -> Unit)? = null,
 ) {
-    val statusInfo = resolveMergeStatusInfo(detail, combinedStatus, isOffline)
+    val statusInfo = resolveMergeStatusInfo(detail, uiState.combinedStatus, uiState.isOffline)
     if (statusInfo.isBlocker) {
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.errorContainer,
             modifier = Modifier.fillMaxWidth().testTag(statusInfo.tag),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Icon(
-                    AppIcons.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = statusInfo.message,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        AppIcons.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = statusInfo.message,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+                if (detail.draft && !uiState.isOffline && onDraftToggleClick != null) {
+                    PullRequestDraftReadyButton(uiState = uiState, onClick = { onDraftToggleClick(true) })
+                }
             }
         }
     } else {
