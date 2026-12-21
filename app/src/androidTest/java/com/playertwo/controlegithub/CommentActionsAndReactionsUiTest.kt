@@ -1,7 +1,16 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,6 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -158,6 +171,155 @@ class CommentActionsAndReactionsUiTest {
                 server.requests.any { it.firstLine.startsWith("DELETE /repos/fixture-owner/fixture-repo/issues/comments/102/reactions/7001") } &&
                     compose.onAllNodesWithTag("comment_reaction_chip_102_rocket").fetchSemanticsNodes().isEmpty()
             }
+        }
+    }
+
+    @Test
+    fun editCommentCleanDismissSkipsDialogAndTitleIsAccessibleHeading() {
+        val store = MemoryMarkdownDraftStore()
+        CommentLifecycleMockServer().use { server ->
+            compose.setContent {
+                CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        issue = fixtureIssue(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_menu_101").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("comment_menu_101").performScrollTo().performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_title").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose
+                .onNodeWithTag("comment_edit_title")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_sheet").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onAllNodesWithTag("comment_edit_discard_dialog").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun editCommentDirtyDismissPromptsPersistsAndClearsDraftOnDiscard() {
+        val store = MemoryMarkdownDraftStore()
+        val draftKey = commentEditDraftKey("fixture-user", "fixture-owner/fixture-repo", 101L)
+        CommentLifecycleMockServer().use { server ->
+            compose.setContent {
+                CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        issue = fixtureIssue(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_menu_101").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("comment_menu_101").performScrollTo().performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_input").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("comment_edit_input").performTextClearance()
+            compose.onNodeWithTag("comment_edit_input").performTextInput("Rascunho alterado")
+            compose.waitUntil(10_000) { runBlocking { store.load(draftKey) } == "Rascunho alterado" }
+
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_discard_dialog").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("comment_edit_discard_cancel").performClick()
+            compose.onNodeWithTag("comment_edit_input").assertTextContains("Rascunho alterado")
+
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_discard_confirm").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("comment_edit_discard_confirm").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_sheet").fetchSemanticsNodes().isEmpty() &&
+                    runBlocking { store.load(draftKey) } == null
+            }
+            assertNull(runBlocking { store.load(draftKey) })
+        }
+    }
+
+    @Test
+    fun editCommentSaveClearsDraftAndDeleteConfirmUsesErrorColors() {
+        val store = MemoryMarkdownDraftStore()
+        val draftKey = commentEditDraftKey("fixture-user", "fixture-owner/fixture-repo", 101L)
+        var scheme: ColorScheme? = null
+        var deleteColors: ButtonColors? = null
+
+        CommentLifecycleMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    scheme = MaterialTheme.colorScheme
+                    deleteColors = commentDeleteConfirmButtonColors()
+                    CompositionLocalProvider(LocalMarkdownDraftStore provides store) {
+                        GitHubIssueDetailScreen(
+                            modifier = Modifier,
+                            client = server.client(),
+                            session = fixtureSession(),
+                            issue = fixtureIssue(),
+                            onBack = {},
+                            onSessionExpired = {},
+                            onAppearance = {},
+                            isOffline = false,
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_menu_101").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("comment_menu_101").performScrollTo().performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_input").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("comment_edit_input").performTextClearance()
+            compose.onNodeWithTag("comment_edit_input").performTextInput("Comentario editado com sucesso")
+            compose.waitUntil(10_000) {
+                runBlocking { store.load(draftKey) } == "Comentario editado com sucesso"
+            }
+            compose.onNodeWithTag("comment_edit_save").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_edit_sheet").fetchSemanticsNodes().isEmpty() &&
+                    runBlocking { store.load(draftKey) } == null
+            }
+            assertNull(runBlocking { store.load(draftKey) })
+
+            val colorScheme = requireNotNull(scheme)
+            assertNotNull(deleteColors)
+            assertEquals(colorScheme.error, deleteColors?.containerColor)
+            assertEquals(colorScheme.onError, deleteColors?.contentColor)
         }
     }
 

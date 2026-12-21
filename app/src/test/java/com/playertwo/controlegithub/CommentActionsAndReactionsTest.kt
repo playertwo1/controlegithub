@@ -94,6 +94,23 @@ class CommentActionsAndReactionsTest {
     }
 
     @Test
+    fun hasUnsavedCommentEditChangesDetectsTrimmedDifferences() {
+        assertFalse(hasUnsavedCommentEditChanges("Original", "Original"))
+        assertFalse(hasUnsavedCommentEditChanges("Original", "  Original  "))
+        assertFalse(hasUnsavedCommentEditChanges(null, "   "))
+        assertTrue(hasUnsavedCommentEditChanges("Original", "Editado"))
+        assertTrue(hasUnsavedCommentEditChanges(null, "Novo texto"))
+    }
+
+    @Test
+    fun commentEditDraftKeyIsScopedAndNormalized() {
+        assertEquals(
+            "octocat|playertwo1/controlegithub|comment-edit-101",
+            commentEditDraftKey("OctoCat", "PlayerTwo1/ControleGitHub", 101L),
+        )
+    }
+
+    @Test
     fun updateIssueCommentSendsPatchAndParsesUpdatedComment() {
         val responseBody =
             """
