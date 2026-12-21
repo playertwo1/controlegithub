@@ -937,6 +937,48 @@ internal fun ControleApp(
                                                 )
                                             }
 
+                                            is AppRoute.RepositoryCommits -> {
+                                                GitHubCommitsScreen(
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    target =
+                                                        GitHubCommitsTarget(
+                                                            owner = route.owner,
+                                                            name = route.name,
+                                                            defaultBranch = route.defaultBranch,
+                                                            isOffline = route.isOffline || activeSession.isOffline,
+                                                            isActive = isActive,
+                                                            cacheStore = cacheStore,
+                                                            accountLogin = activeSession.user.login,
+                                                        ),
+                                                    callbacks =
+                                                        GitHubCommitsCallbacks(
+                                                            onBack = popRoute,
+                                                            onSessionExpired = { onSessionExpired(activeSession) },
+                                                        ),
+                                                )
+                                            }
+
+                                            is AppRoute.RepositoryCommitDetail -> {
+                                                GitHubCommitDetailScreen(
+                                                    client = apiClient,
+                                                    accessToken = activeSession.accessToken,
+                                                    target =
+                                                        GitHubCommitDetailTarget(
+                                                            owner = route.owner,
+                                                            name = route.name,
+                                                            sha = route.sha,
+                                                            isOffline = route.isOffline || activeSession.isOffline,
+                                                            isActive = isActive,
+                                                        ),
+                                                    callbacks =
+                                                        GitHubCommitDetailCallbacks(
+                                                            onBack = popRoute,
+                                                            onSessionExpired = { onSessionExpired(activeSession) },
+                                                        ),
+                                                )
+                                            }
+
                                             is AppRoute.RepositoryReleases -> {
                                                 GitHubReleasesScreen(
                                                     modifier = Modifier,

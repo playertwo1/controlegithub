@@ -75,11 +75,35 @@ internal fun GitHubCodeBrowserScreen(
     var refLoadFailed by remember(owner, name, defaultBranch) { mutableStateOf(false) }
     var refRetry by remember(owner, name, defaultBranch) { mutableIntStateOf(0) }
     var choosingRef by remember { mutableStateOf(false) }
+    var commitsOpen by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
     var pendingLink by remember { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
     var browserUnavailable by remember { mutableStateOf(false) }
+    val appNavigator = LocalAppNavigator.current
     val context = LocalContext.current
     val offlineReconnect = LocalOfflineReconnect.current
     val activeRef = ref
+
+    if (commitsOpen) {
+        GitHubCommitsScreen(
+            client = client,
+            accessToken = accessToken,
+            target =
+                GitHubCommitsTarget(
+                    owner = owner,
+                    name = name,
+                    defaultBranch = activeRef,
+                    isOffline = isOffline,
+                    isActive = isActive,
+                ),
+            callbacks =
+                GitHubCommitsCallbacks(
+                    onBack = { commitsOpen = false },
+                    onSessionExpired = onSessionExpired,
+                ),
+            modifier = modifier,
+        )
+        return
+    }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -144,6 +168,26 @@ internal fun GitHubCodeBrowserScreen(
             titleStyle = MaterialTheme.typography.titleLarge,
             onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() },
         ) {
+            TextButton(
+                onClick = {
+                    if (appNavigator != null) {
+                        appNavigator.push(
+                            AppRoute.RepositoryCommits(
+                                owner = owner,
+                                name = name,
+                                defaultBranch = activeRef,
+                                isOffline = isOffline,
+                            ),
+                        )
+                    } else {
+                        commitsOpen = true
+                    }
+                },
+                enabled = activeRef != null,
+                modifier = Modifier.minTouchTargetHeight().testTag("code_commits_button"),
+            ) {
+                Text("Commits")
+            }
             TextButton(
                 onClick = { choosingRef = true },
                 enabled = activeRef != null,

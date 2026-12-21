@@ -41,6 +41,20 @@ internal sealed interface AppRoute {
         val isOffline: Boolean = false,
     ) : AppRoute
 
+    data class RepositoryCommits(
+        val owner: String,
+        val name: String,
+        val defaultBranch: String?,
+        val isOffline: Boolean = false,
+    ) : AppRoute
+
+    data class RepositoryCommitDetail(
+        val owner: String,
+        val name: String,
+        val sha: String,
+        val isOffline: Boolean = false,
+    ) : AppRoute
+
     data class RepositoryReleases(
         val repository: GitHubRepository,
         val initialReleaseId: Long? = null,
@@ -195,7 +209,10 @@ private const val ROUTE_REPO_ACTIONS = "REPO_ACTIONS"
 private const val ROUTE_REPO_CREATE_ISSUE = "REPO_CREATE_ISSUE"
 private const val ROUTE_REPO_WORK = "REPO_WORK"
 private const val ROUTE_REPO_CODE = "REPO_CODE"
+private const val ROUTE_REPO_COMMITS = "REPO_COMMITS"
+private const val ROUTE_REPO_COMMIT_DETAIL = "REPO_COMMIT_DETAIL"
 private const val ROUTE_REPO_RELEASES = "REPO_RELEASES"
+private const val COMMIT_ROUTE_FIELD_COUNT = 4
 private const val ROUTE_ISSUE_DETAIL = "ISSUE_DETAIL"
 private const val ROUTE_PR_DETAIL = "PR_DETAIL"
 private const val ROUTE_NOTIFICATION_DETAIL = "NOTIFICATION_DETAIL"
@@ -400,6 +417,22 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             add(route.isOffline)
                         }
 
+                        is AppRoute.RepositoryCommits -> {
+                            add(ROUTE_REPO_COMMITS)
+                            add(route.owner)
+                            add(route.name)
+                            add(route.defaultBranch)
+                            add(route.isOffline)
+                        }
+
+                        is AppRoute.RepositoryCommitDetail -> {
+                            add(ROUTE_REPO_COMMIT_DETAIL)
+                            add(route.owner)
+                            add(route.name)
+                            add(route.sha)
+                            add(route.isOffline)
+                        }
+
                         is AppRoute.RepositoryReleases -> {
                             add(ROUTE_REPO_RELEASES)
                             encodeRepository(route.repository)
@@ -476,6 +509,26 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             val isOffline = saved[index + 3] as? Boolean ?: false
                             add(AppRoute.RepositoryCodeBrowser(owner, name, defaultBranch, isOffline))
                             index += 4
+                        }
+
+                        ROUTE_REPO_COMMITS -> {
+                            if (index + COMMIT_ROUTE_FIELD_COUNT > saved.size) return@listSaver emptyList()
+                            val owner = saved[index] as? String ?: return@listSaver emptyList()
+                            val name = saved[index + 1] as? String ?: return@listSaver emptyList()
+                            val defaultBranch = saved[index + 2] as? String
+                            val isOffline = saved[index + 3] as? Boolean ?: false
+                            add(AppRoute.RepositoryCommits(owner, name, defaultBranch, isOffline))
+                            index += COMMIT_ROUTE_FIELD_COUNT
+                        }
+
+                        ROUTE_REPO_COMMIT_DETAIL -> {
+                            if (index + COMMIT_ROUTE_FIELD_COUNT > saved.size) return@listSaver emptyList()
+                            val owner = saved[index] as? String ?: return@listSaver emptyList()
+                            val name = saved[index + 1] as? String ?: return@listSaver emptyList()
+                            val sha = saved[index + 2] as? String ?: return@listSaver emptyList()
+                            val isOffline = saved[index + 3] as? Boolean ?: false
+                            add(AppRoute.RepositoryCommitDetail(owner, name, sha, isOffline))
+                            index += COMMIT_ROUTE_FIELD_COUNT
                         }
 
                         ROUTE_REPO_RELEASES -> {

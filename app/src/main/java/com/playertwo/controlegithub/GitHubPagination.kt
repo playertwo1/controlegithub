@@ -21,6 +21,7 @@ internal sealed interface GitHubPageResult<out T> {
         override val items: List<T>,
         val message: String,
         val error: GitHubHttpError? = null,
+        val statusCode: Int? = null,
     ) : GitHubPageResult<T>
 }
 
@@ -206,7 +207,7 @@ internal class GitHubPaginator<T>(
             } else {
                 failure.error.userMessage
             }
-        return GitHubPageResult.Failed(items.values.toList(), message, failure.error)
+        return GitHubPageResult.Failed(items.values.toList(), message, failure.error, failure.statusCode)
     }
 
     private companion object {

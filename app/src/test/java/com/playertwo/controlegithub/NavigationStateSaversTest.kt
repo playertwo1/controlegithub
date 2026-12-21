@@ -214,4 +214,15 @@ class NavigationStateSaversTest {
         assertNull(with(AppRouteStackSaver) { bundlePrimitiveScope.save(emptyList()) })
         assertEquals(emptyList<AppRoute>(), AppRouteStackSaver.restore(emptyList<Any>()))
     }
+
+    @Test
+    fun appRouteStackSaverRoundTripsCommitRoutes() {
+        val stack =
+            listOf(
+                AppRoute.RepositoryCommits("playertwo1", "controlegithub", "main", isOffline = false),
+                AppRoute.RepositoryCommits("playertwo1", "controlegithub", null, isOffline = true),
+                AppRoute.RepositoryCommitDetail("playertwo1", "controlegithub", "a1b2c3d4e5f60", isOffline = false),
+            )
+        assertEquals(stack, roundTrip(AppRouteStackSaver, stack))
+    }
 }

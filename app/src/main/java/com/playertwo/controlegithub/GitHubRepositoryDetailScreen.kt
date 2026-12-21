@@ -192,6 +192,21 @@ internal fun GitHubRepositoryDetailScreen(
     var workOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
     var codeOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
     var codeBranch by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf<String?>(null) }
+    var commitsOpen by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+    ) { mutableStateOf(false) }
+    var commitsBranch by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+    ) { mutableStateOf<String?>(null) }
+    var commitsOffline by rememberSaveable(
+        repository.id,
+        repository.fullName,
+        session.user.login,
+    ) { mutableStateOf(false) }
     if (workOpen) {
         GitHubRepositoryWorkScreen(
             modifier = modifier,
@@ -219,6 +234,29 @@ internal fun GitHubRepositoryDetailScreen(
             isOffline = isOffline,
             onBack = { codeOpen = false },
             onSessionExpired = { onSessionExpired(session) },
+        )
+        return
+    }
+    if (commitsOpen) {
+        GitHubCommitsScreen(
+            client = client,
+            accessToken = session.accessToken,
+            target =
+                GitHubCommitsTarget(
+                    owner = repository.owner,
+                    name = repository.name,
+                    defaultBranch = commitsBranch,
+                    isOffline = commitsOffline,
+                    isActive = isActive,
+                    cacheStore = cacheStore,
+                    accountLogin = session.user.login,
+                ),
+            callbacks =
+                GitHubCommitsCallbacks(
+                    onBack = { commitsOpen = false },
+                    onSessionExpired = { onSessionExpired(session) },
+                ),
+            modifier = modifier,
         )
         return
     }
@@ -694,6 +732,38 @@ internal fun GitHubRepositoryDetailScreen(
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Releases e APKs")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val branch = displayedDetail.defaultBranch
+                                if (appNavigator != null) {
+                                    appNavigator.push(
+                                        AppRoute.RepositoryCommits(
+                                            owner = repository.owner,
+                                            name = repository.name,
+                                            defaultBranch = branch,
+                                            isOffline = effectiveOffline,
+                                        ),
+                                    )
+                                } else {
+                                    commitsBranch = branch
+                                    commitsOffline = effectiveOffline
+                                    commitsOpen = true
+                                }
+                            },
+                            colors = mutedOfflineColors,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minTouchTargetHeight()
+                                    .testTag("repository_commits_button"),
+                        ) {
+                            Text("Commits")
                         }
                     }
                     when (displayedReadme) {
