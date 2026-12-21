@@ -92,7 +92,9 @@ class GitHubPullRequestsScreenTest {
             compose.onNodeWithText("owner/project:feature-branch").assertIsDisplayed()
             compose.onNodeWithText("owner/project:main").assertIsDisplayed()
             compose.waitUntil(10_000) { api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/files") } }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("src/Foo.kt"))
             compose.onNodeWithText("src/Foo.kt").performClick()
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("+new line", substring = true))
             compose.onNodeWithText("+new line", substring = true).assertIsDisplayed()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") } &&
@@ -274,6 +276,7 @@ class GitHubPullRequestsScreenTest {
             }
             compose.onNodeWithText("Fixture pull request").performClick()
             compose.waitUntil(10_000) { api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/files") } }
+            compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Carregar mais arquivos"))
             compose.onNodeWithText("Carregar mais arquivos").performClick()
             compose.waitUntil(10_000) {
                 api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/files?per_page=100&page=2") } &&
