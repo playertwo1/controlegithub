@@ -345,6 +345,39 @@ class GitHubPullRequestsScreenTest {
         }
     }
 
+    @Test fun ciVerdictShowsUnavailableAndRetryWhenStatusFetchFails() {
+        PullRequestApi(failFirstStatus = true).use { api ->
+            val client = GitHubHttpClient(api.baseUri)
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        onShowIssues = {},
+                    )
+                }
+            }
+            openFixturePullRequest()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_ci_verdict_retry").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_ci_verdict").assertTextContains("indisponível", substring = true, ignoreCase = true)
+            compose.onNodeWithText("Verificando CI…").assertDoesNotExist()
+            compose.onNodeWithTag("pr_ci_verdict_retry").performClick()
+            compose.waitUntil(10_000) {
+                api.statusRequests.get() == 2 &&
+                    compose.onAllNodesWithTag("pr_ci_verdict_retry").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("pr_ci_verdict").assertTextContains(PullRequestCiVerdict.FAILING.label, substring = true)
+        }
+    }
+
     @Test fun launchesIndependentPullRequestPagersBeforeDetailResolvesAndReloadsOnRefresh() {
         ConcurrentPullRequestDetailApi().use { api ->
             val firstDetailRelease = api.holdNextDetailResponse()

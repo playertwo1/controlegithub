@@ -1,8 +1,10 @@
 package com.playertwo.controlegithub
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Resumo de PRs abertos de um repositório: total, prontos para merge (verdes) e os que precisam de revisão. */
 internal data class RepositoryPullSummary(
@@ -16,6 +18,17 @@ internal data class RepositoryPullSummary(
     fun fullLabel(): String = "$open PRs abertos · $green verdes para merge · $needsReview para revisar"
 
     fun accessibilityLabel(): String = "$open pull requests abertos, $green verdes, $needsReview a revisar"
+}
+
+internal sealed interface RepositoryPullSummaryResult {
+    data class Loaded(
+        val summaries: Map<String, RepositoryPullSummary>,
+    ) : RepositoryPullSummaryResult
+
+    data class Failed(
+        val error: GitHubHttpError,
+        val retryAtEpochMillis: Long? = null,
+    ) : RepositoryPullSummaryResult
 }
 
 internal const val PULL_SUMMARY_BATCH_SIZE = 20
@@ -81,19 +94,37 @@ internal fun parseRepositoryPullSummaries(
     return result
 }
 
-/** Busca o resumo de PRs em uma única chamada GraphQL. Retorna null em qualquer falha (informação opcional). */
+/** Busca o resumo de PRs em uma única chamada GraphQL, retornando um resultado tipado para permitir retentativa. */
 internal fun fetchRepositoryPullSummaries(
     client: GitHubHttpClient,
     accessToken: String,
     repositories: List<String>,
-): Map<String, RepositoryPullSummary>? =
-    if (repositories.isEmpty()) {
-        emptyMap()
-    } else {
-        try {
-            val result = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(repositories)).execute()
-            (result as? GitHubHttpResult.Success)?.let { parseRepositoryPullSummaries(it.body, repositories) }
-        } catch (_: Exception) {
-            null
+    onCallCreated: (GitHubHttpCall) -> Unit = {},
+): RepositoryPullSummaryResult {
+    val valid = repositories.filter { summaryRepositoryPattern.matches(it) }
+    if (valid.isEmpty()) return RepositoryPullSummaryResult.Loaded(emptyMap())
+    return try {
+        val call = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(valid))
+        onCallCreated(call)
+        when (val result = call.execute()) {
+            is GitHubHttpResult.Success -> {
+                val root = JSONObject(result.body)
+                if (root.optJSONObject("data") == null) {
+                    RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
+                } else {
+                    RepositoryPullSummaryResult.Loaded(parseRepositoryPullSummaries(result.body, valid))
+                }
+            }
+
+            is GitHubHttpResult.Failure -> {
+                RepositoryPullSummaryResult.Failed(result.error, result.retryAtEpochMillis)
+            }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: JSONException) {
+        RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
+    } catch (_: Exception) {
+        RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
     }
+}

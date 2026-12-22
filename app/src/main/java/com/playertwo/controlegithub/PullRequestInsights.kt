@@ -38,6 +38,26 @@ internal enum class PullRequestCiVerdict(
     NONE("Sem verificações de CI"),
 }
 
+internal data class PullRequestCiFetchSnapshot(
+    val loaded: Boolean,
+    val loading: Boolean,
+    val error: String?,
+)
+
+internal sealed interface PullRequestCiHeaderState {
+    data object Loading : PullRequestCiHeaderState
+
+    data class Unavailable(
+        val retryChecks: Boolean,
+        val retryStatuses: Boolean,
+        val retryEnabled: Boolean,
+    ) : PullRequestCiHeaderState
+
+    data class Resolved(
+        val verdict: PullRequestCiVerdict,
+    ) : PullRequestCiHeaderState
+}
+
 private val failedCheckConclusions = setOf("failure", "timed_out", "cancelled", "action_required", "startup_failure")
 private val failedCombinedStates = setOf("failure", "error")
 
@@ -54,6 +74,43 @@ internal fun resolvePullRequestCiVerdict(
         pending -> PullRequestCiVerdict.PENDING
         checks.isEmpty() && combinedStatus != "success" -> PullRequestCiVerdict.NONE
         else -> PullRequestCiVerdict.GREEN
+    }
+}
+
+internal fun resolvePullRequestCiHeaderState(
+    hasHeadSha: Boolean,
+    checksFetch: PullRequestCiFetchSnapshot,
+    statusesFetch: PullRequestCiFetchSnapshot,
+    checks: List<GitHubPullRequestCheck>,
+    combinedStatus: String?,
+): PullRequestCiHeaderState {
+    val checksFailed = checksFetch.error != null
+    val statusesFailed = statusesFetch.error != null
+    val inFlight = checksFetch.loading || statusesFetch.loading
+    return when {
+        checksFailed || statusesFailed -> {
+            PullRequestCiHeaderState.Unavailable(
+                retryChecks = checksFailed,
+                retryStatuses = statusesFailed,
+                retryEnabled = !inFlight,
+            )
+        }
+
+        !hasHeadSha -> {
+            PullRequestCiHeaderState.Unavailable(
+                retryChecks = false,
+                retryStatuses = false,
+                retryEnabled = false,
+            )
+        }
+
+        inFlight || !checksFetch.loaded || !statusesFetch.loaded -> {
+            PullRequestCiHeaderState.Loading
+        }
+
+        else -> {
+            PullRequestCiHeaderState.Resolved(resolvePullRequestCiVerdict(checks, combinedStatus))
+        }
     }
 }
 
