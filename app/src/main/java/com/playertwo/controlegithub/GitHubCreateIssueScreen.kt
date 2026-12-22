@@ -76,7 +76,7 @@ internal fun GitHubCreateIssueScreen(
     var selectedAssignees by rememberSaveable(repositoryFullName, stateSaver = StringListSaver) {
         mutableStateOf(emptyList())
     }
-    var activePicker by remember(repositoryFullName) { mutableStateOf<IssueMetadataPickerKind?>(null) }
+    var activePicker by rememberSaveable(repositoryFullName) { mutableStateOf<IssueMetadataPickerKind?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var titleError by remember { mutableStateOf<String?>(null) }
@@ -110,6 +110,10 @@ internal fun GitHubCreateIssueScreen(
         onDispose {
             flushMarkdownDraft(scope, drafts, titleDraftKey)
         }
+    }
+
+    LaunchedEffect(activePicker, metadataController) {
+        activePicker?.let(metadataController::ensureLoaded)
     }
 
     LaunchedEffect(titleDraftKey) {

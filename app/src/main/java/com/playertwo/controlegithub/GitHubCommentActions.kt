@@ -38,6 +38,11 @@ internal fun canEditOrDeleteComment(
         !currentUserLogin.isNullOrBlank() &&
         author.equals(currentUserLogin, ignoreCase = true)
 
+internal fun hasUnsavedCommentEditChanges(
+    originalBody: String?,
+    editedBody: String,
+): Boolean = editedBody.trim() != originalBody.orEmpty().trim()
+
 @Suppress("LongParameterList")
 internal fun updateIssueComment(
     client: GitHubHttpClient,
