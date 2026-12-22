@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -412,7 +413,7 @@ internal fun IssueMetadataPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var searchQuery by remember(model.testTagPrefix) { mutableStateOf("") }
+    var searchQuery by rememberSaveable(model.testTagPrefix) { mutableStateOf("") }
     val filteredOptions =
         remember(model.options, searchQuery) {
             val trimmed = searchQuery.trim().removePrefix("@").trim()

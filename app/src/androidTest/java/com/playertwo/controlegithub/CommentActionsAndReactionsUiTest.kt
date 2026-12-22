@@ -1,15 +1,25 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -161,12 +171,189 @@ class CommentActionsAndReactionsUiTest {
         }
     }
 
+    @Test
+    fun commentEditSheetDismissGuardsUnsavedChangesAndClosesImmediatelyWhenUnchanged() {
+        CommentLifecycleMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    CommentActionsAndReactions(
+                        comment = fixtureCommentCardState(),
+                        context = fixtureCommentContext(server.client()),
+                        onCommentUpdated = {},
+                        onCommentDeleted = {},
+                        onReactionsChanged = { _, _ -> },
+                    )
+                }
+            }
+
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.onNodeWithTag("comment_edit_sheet").assertIsDisplayed()
+
+            // Dismissing with unchanged text closes immediately without a discard dialog.
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.onNodeWithTag("comment_edit_sheet").assertDoesNotExist()
+            compose.onNodeWithTag("comment_edit_discard_dialog").assertDoesNotExist()
+
+            // Reopen, edit text, and attempt to dismiss -> opens discard confirmation dialog.
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.onNodeWithTag("comment_edit_input").performTextClearance()
+            compose.onNodeWithTag("comment_edit_input").performTextInput("Rascunho alterado")
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+
+            compose.onNodeWithTag("comment_edit_discard_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("comment_edit_discard_cancel").performClick()
+            compose.onNodeWithTag("comment_edit_discard_dialog").assertDoesNotExist()
+            compose.onNodeWithTag("comment_edit_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("comment_edit_input").assertTextContains("Rascunho alterado")
+
+            // Confirming discard closes both the dialog and the edit sheet.
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.onNodeWithTag("comment_edit_discard_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("comment_edit_discard_confirm").performClick()
+            compose.onNodeWithTag("comment_edit_discard_dialog").assertDoesNotExist()
+            compose.onNodeWithTag("comment_edit_sheet").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun commentEditSheetTitleExposesHeadingAndDeleteConfirmUsesErrorColors() {
+        var expectedError: Color? = null
+        var expectedOnError: Color? = null
+        var deleteConfirmColors: ButtonColors? = null
+
+        CommentLifecycleMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    expectedError = MaterialTheme.colorScheme.error
+                    expectedOnError = MaterialTheme.colorScheme.onError
+                    deleteConfirmColors = commentDeleteConfirmButtonColors()
+                    CommentActionsAndReactions(
+                        comment = fixtureCommentCardState(),
+                        context = fixtureCommentContext(server.client()),
+                        onCommentUpdated = {},
+                        onCommentDeleted = {},
+                        onReactionsChanged = { _, _ -> },
+                    )
+                }
+            }
+
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose
+                .onNodeWithTag("comment_edit_title")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+            compose.onNodeWithTag("comment_edit_cancel").performClick()
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_delete_action_101").performClick()
+            compose.onNodeWithTag("comment_delete_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("comment_delete_confirm").assertIsDisplayed()
+
+            assertEquals(expectedError, deleteConfirmColors?.containerColor)
+            assertEquals(expectedOnError, deleteConfirmColors?.contentColor)
+        }
+    }
+
+    @Test
+    fun commentActionsPreservesEditSheetInputAndErrorsAcrossStateRestoration() {
+        CommentLifecycleMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    CommentActionsAndReactions(
+                        comment = fixtureCommentCardState(),
+                        context = fixtureCommentContext(client),
+                        onCommentUpdated = {},
+                        onCommentDeleted = {},
+                        onReactionsChanged = { _, _ -> },
+                    )
+                }
+            }
+
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_edit_action_101").performClick()
+            compose.onNodeWithTag("comment_edit_input").performTextClearance()
+            compose.onNodeWithTag("comment_edit_save").performClick()
+            compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.onNodeWithTag("comment_edit_sheet").assertIsDisplayed()
+            compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
+
+            compose.onNodeWithTag("comment_edit_input").performTextInput("Texto preservado na rotacao")
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.onNodeWithTag("comment_edit_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("comment_edit_input").assertTextContains("Texto preservado na rotacao")
+        }
+    }
+
+    @Test
+    fun commentActionsPreservesDeleteDialogAndActionErrorAcrossStateRestoration() {
+        CommentLifecycleMockServer(deleteStatus = 403).use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    CommentActionsAndReactions(
+                        comment = fixtureCommentCardState(),
+                        context = fixtureCommentContext(client),
+                        onCommentUpdated = {},
+                        onCommentDeleted = {},
+                        onReactionsChanged = { _, _ -> },
+                    )
+                }
+            }
+
+            compose.onNodeWithTag("comment_menu_101").performClick()
+            compose.onNodeWithTag("comment_delete_action_101").performClick()
+            compose.onNodeWithTag("comment_delete_dialog").assertIsDisplayed()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+            compose.onNodeWithTag("comment_delete_dialog").assertIsDisplayed()
+
+            compose.onNodeWithTag("comment_delete_confirm").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("comment_action_error_101").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+            compose.onNodeWithTag("comment_action_error_101").assertIsDisplayed()
+        }
+    }
+
+    private fun fixtureCommentCardState() =
+        CommentCardState(
+            commentId = 101L,
+            author = "Fixture-User",
+            body = "Meu comentario original",
+            reactions = CommentReactionCounts(),
+            userReactions = emptySet(),
+        )
+
+    private fun fixtureCommentContext(client: GitHubHttpClient) =
+        CommentActionContext(
+            client = client,
+            accessToken = "fixture-token",
+            repository = "fixture-owner/fixture-repo",
+            currentUserLogin = "fixture-user",
+            isOffline = false,
+            reactionCache = CommentReactionCache(),
+        )
+
     private data class CapturedRequest(
         val firstLine: String,
         val body: String,
     )
 
-    private class CommentLifecycleMockServer : AutoCloseable {
+    private class CommentLifecycleMockServer(
+        private val deleteStatus: Int = 204,
+    ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<CapturedRequest>()
 
@@ -292,7 +479,11 @@ class CommentActionsAndReactionsUiTest {
                 }
 
                 firstLine.startsWith("DELETE /repos/fixture-owner/fixture-repo/issues/comments/101 ") -> {
-                    "204 No Content" to ""
+                    if (deleteStatus == 204) {
+                        "204 No Content" to ""
+                    } else {
+                        "$deleteStatus Forbidden" to """{"message":"Forbidden"}"""
+                    }
                 }
 
                 firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/comments/102/reactions") -> {

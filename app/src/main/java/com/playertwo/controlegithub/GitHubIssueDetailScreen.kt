@@ -140,7 +140,7 @@ internal fun GitHubIssueDetailScreen(
     var editAssignees by rememberSaveable(issue.identity, stateSaver = StringListSaver) {
         mutableStateOf(emptyList())
     }
-    var activeEditPicker by remember(issue.identity) { mutableStateOf<IssueMetadataPickerKind?>(null) }
+    var activeEditPicker by rememberSaveable(issue.identity) { mutableStateOf<IssueMetadataPickerKind?>(null) }
     var editSubmitting by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var editTitleError by remember { mutableStateOf<String?>(null) }
@@ -219,6 +219,11 @@ internal fun GitHubIssueDetailScreen(
     }
 
     BackHandler(enabled = isActive, onBack = handleBack)
+    LaunchedEffect(editingIssue, activeEditPicker, metadataController) {
+        if (editingIssue) {
+            activeEditPicker?.let(metadataController::ensureLoaded)
+        }
+    }
     LaunchedEffect(loader, issue.identity, refreshVersion, isOffline) {
         loadingDetail = true
         val loaded = withContext(Dispatchers.IO) { loader.load(issue) }

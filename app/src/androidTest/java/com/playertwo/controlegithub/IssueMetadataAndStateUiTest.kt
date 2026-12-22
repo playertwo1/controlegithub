@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
@@ -348,6 +349,156 @@ class IssueMetadataAndStateUiTest {
         val authHeader: String?,
         val body: String,
     )
+
+    @Test
+    fun issueMetadataPickerSheetPreservesSearchQueryAcrossStateRestoration() {
+        val restorationTester = StateRestorationTester(compose)
+        val model =
+            IssueMetadataPickerSheetModel(
+                title = "Selecionar rótulos",
+                searchPlaceholder = "Filtrar rótulos",
+                emptyRepositoryMessage = "Nenhum rótulo encontrado",
+                testTagPrefix = "test_labels_picker",
+                options =
+                    listOf(
+                        IssueMetadataPickerOption(key = "bug", primaryText = "bug"),
+                        IssueMetadataPickerOption(key = "enhancement", primaryText = "enhancement"),
+                        IssueMetadataPickerOption(key = "ui", primaryText = "ui"),
+                    ),
+                selectedKeys = emptyList(),
+                loading = false,
+                errorMessage = null,
+            )
+
+        restorationTester.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                IssueMetadataPickerSheet(
+                    model = model,
+                    onToggleOption = {},
+                    onRetry = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("test_labels_picker_search_input").performTextInput("enh")
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
+        compose.onNodeWithTag("test_labels_picker_option_enhancement").assertIsDisplayed()
+        compose.onNodeWithTag("test_labels_picker_option_bug").assertDoesNotExist()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag("test_labels_picker_sheet").assertIsDisplayed()
+        compose.onNodeWithTag("test_labels_picker_search_input").assertTextContains("enh")
+        compose.onNodeWithTag("test_labels_picker_option_enhancement").assertIsDisplayed()
+        compose.onNodeWithTag("test_labels_picker_option_bug").assertDoesNotExist()
+    }
+
+    @Test
+    fun createIssueScreenPreservesOpenPickerAndSearchQueryAcrossStateRestoration() {
+        StateMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubCreateIssueScreen(
+                        client = client,
+                        accessToken = "fixture-token",
+                        repositoryFullName = "fixture-owner/fixture-repo",
+                        accountLogin = "fixture-user",
+                        isOffline = false,
+                        onIssueCreated = {},
+                        onCancel = {},
+                        onSessionExpired = {},
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("create_issue_labels_picker_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_labels_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("create_issue_labels_picker_option_enhancement")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            compose.onNodeWithTag("create_issue_labels_picker_search_input").performTextInput("enh")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("create_issue_labels_picker_option_enhancement")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("create_issue_labels_picker_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("create_issue_labels_picker_search_input").assertTextContains("enh")
+            compose.onNodeWithTag("create_issue_labels_picker_option_bug").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun issueDetailScreenPreservesOpenEditPickerAndSearchQueryAcrossStateRestoration() {
+        StateMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssueDetailScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        issue = fixtureIssue(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("issue_edit_labels_picker_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_labels_picker_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("issue_edit_labels_picker_option_enhancement")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            compose.onNodeWithTag("issue_edit_labels_picker_search_input").performTextInput("enh")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("issue_edit_labels_picker_option_enhancement")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("issue_edit_labels_picker_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("issue_edit_labels_picker_search_input").assertTextContains("enh")
+            compose.onNodeWithTag("issue_edit_labels_picker_option_bug").assertDoesNotExist()
+        }
+    }
 
     private class StateMockServer(
         private val patchStatus: Int = 200,

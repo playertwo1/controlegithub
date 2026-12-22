@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -38,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +57,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val HTTP_FORBIDDEN = 403
+
+@Composable
+internal fun commentDeleteConfirmButtonColors(): ButtonColors =
+    ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.error,
+        contentColor = MaterialTheme.colorScheme.onError,
+    )
 
 internal data class CommentActionContext(
     val client: GitHubHttpClient,
@@ -86,19 +98,37 @@ internal fun CommentActionsAndReactions(
     val scope = rememberCoroutineScope()
     val canManage = !context.isOffline && canEditOrDeleteComment(comment.author, context.currentUserLogin)
 
-    var showEditSheet by remember(comment.commentId) { mutableStateOf(false) }
-    var editBodyText by remember(comment.commentId) { mutableStateOf(comment.body.orEmpty()) }
+    var showEditSheet by rememberSaveable(comment.commentId) { mutableStateOf(false) }
+    var editBodyText by rememberSaveable(comment.commentId) { mutableStateOf(comment.body.orEmpty()) }
     var editSubmitting by remember(comment.commentId) { mutableStateOf(false) }
-    var editFieldError by remember(comment.commentId) { mutableStateOf<String?>(null) }
-    var editError by remember(comment.commentId) { mutableStateOf<String?>(null) }
+    var editFieldError by rememberSaveable(comment.commentId) { mutableStateOf<String?>(null) }
+    var editError by rememberSaveable(comment.commentId) { mutableStateOf<String?>(null) }
+    var showDiscardEditDialog by rememberSaveable(comment.commentId) { mutableStateOf(false) }
 
-    var showDeleteDialog by remember(comment.commentId) { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable(comment.commentId) { mutableStateOf(false) }
     var deleteSubmitting by remember(comment.commentId) { mutableStateOf(false) }
 
     var togglingReaction by remember(comment.commentId) { mutableStateOf<ReactionType?>(null) }
-    var actionError by remember(comment.commentId) { mutableStateOf<String?>(null) }
+    var actionError by rememberSaveable(comment.commentId) { mutableStateOf<String?>(null) }
 
     val isBusy = togglingReaction != null || editSubmitting || deleteSubmitting
+    val hasUnsavedEditChanges = hasUnsavedCommentEditChanges(comment.body, editBodyText)
+
+    fun closeEditSheet() {
+        showDiscardEditDialog = false
+        showEditSheet = false
+        editFieldError = null
+        editError = null
+    }
+
+    fun requestDismissEditSheet() {
+        if (editSubmitting) return
+        if (hasUnsavedEditChanges) {
+            showDiscardEditDialog = true
+        } else {
+            closeEditSheet()
+        }
+    }
 
     fun onToggleReaction(type: ReactionType) {
         if (context.isOffline || isBusy) return
@@ -156,7 +186,7 @@ internal fun CommentActionsAndReactions(
                 editSubmitting = false
                 val outcome = handleEditCommentResult(result, context.onSessionExpired)
                 if (outcome.updated != null) {
-                    showEditSheet = false
+                    closeEditSheet()
                     onCommentUpdated(outcome.updated)
                 } else {
                     editFieldError = outcome.fieldError
@@ -204,6 +234,7 @@ internal fun CommentActionsAndReactions(
                 editBodyText = comment.body.orEmpty()
                 editFieldError = null
                 editError = null
+                showDiscardEditDialog = false
                 showEditSheet = true
             },
             onDeleteClick = {
@@ -233,6 +264,7 @@ internal fun CommentActionsAndReactions(
         CommentEditBottomSheet(
             commentId = comment.commentId,
             bodyText = editBodyText,
+            hasUnsavedChanges = hasUnsavedEditChanges,
             submitting = editSubmitting,
             fieldError = editFieldError,
             submitError = editError,
@@ -242,8 +274,36 @@ internal fun CommentActionsAndReactions(
                 editBodyText = it
                 if (editFieldError != null && it.isNotBlank()) editFieldError = null
             },
-            onDismiss = { if (!editSubmitting) showEditSheet = false },
+            onDismiss = ::requestDismissEditSheet,
             onSave = ::onSaveEdit,
+        )
+    }
+
+    if (showDiscardEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardEditDialog = false },
+            modifier = Modifier.testTag("comment_edit_discard_dialog"),
+            title = { Text("Descartar alterações?") },
+            text = { Text("As alterações não salvas deste comentário serão descartadas.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        editBodyText = comment.body.orEmpty()
+                        closeEditSheet()
+                    },
+                    modifier = Modifier.testTag("comment_edit_discard_confirm"),
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDiscardEditDialog = false },
+                    modifier = Modifier.testTag("comment_edit_discard_cancel"),
+                ) {
+                    Text("Continuar editando")
+                }
+            },
         )
     }
 
@@ -465,11 +525,12 @@ private fun CommentReactionsRow(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun CommentEditBottomSheet(
     commentId: Long,
     bodyText: String,
+    hasUnsavedChanges: Boolean,
     submitting: Boolean,
     fieldError: String?,
     submitError: String?,
@@ -479,7 +540,21 @@ private fun CommentEditBottomSheet(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentHasUnsavedChanges by rememberUpdatedState(hasUnsavedChanges)
+    val currentSubmitting by rememberUpdatedState(submitting)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val sheetState =
+        rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { targetValue ->
+                if (targetValue != SheetValue.Hidden) {
+                    true
+                } else {
+                    if (!currentSubmitting && currentHasUnsavedChanges) currentOnDismiss()
+                    !currentSubmitting && !currentHasUnsavedChanges
+                }
+            },
+        )
 
     ModalBottomSheet(
         onDismissRequest = { if (!submitting) onDismiss() },
@@ -500,7 +575,7 @@ private fun CommentEditBottomSheet(
                 text = "Editar comentário",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("comment_edit_title"),
+                modifier = Modifier.accessibleHeading().testTag("comment_edit_title"),
             )
             MarkdownEditor(
                 value = bodyText,
@@ -588,13 +663,14 @@ private fun CommentDeleteConfirmationDialog(
             Button(
                 onClick = onConfirm,
                 enabled = !submitting,
+                colors = commentDeleteConfirmButtonColors(),
                 modifier = Modifier.testTag("comment_delete_confirm"),
             ) {
                 if (submitting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp).testTag("comment_delete_progress"),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onError,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Excluindo…")

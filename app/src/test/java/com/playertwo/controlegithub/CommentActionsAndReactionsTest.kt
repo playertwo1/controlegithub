@@ -272,6 +272,19 @@ class CommentActionsAndReactionsTest {
         }
     }
 
+    @Test
+    fun hasUnsavedCommentEditChangesDetectsTrimmedDifferences() {
+        assertFalse(hasUnsavedCommentEditChanges("Original comment", "Original comment"))
+        assertFalse(hasUnsavedCommentEditChanges("Original comment", "  Original comment \n "))
+        assertFalse(hasUnsavedCommentEditChanges("  Original comment  ", "Original comment"))
+        assertFalse(hasUnsavedCommentEditChanges(null, "   "))
+        assertFalse(hasUnsavedCommentEditChanges("", ""))
+
+        assertTrue(hasUnsavedCommentEditChanges("Original comment", "Edited comment"))
+        assertTrue(hasUnsavedCommentEditChanges("Original comment", "   "))
+        assertTrue(hasUnsavedCommentEditChanges(null, "New text"))
+    }
+
     private data class RecordedRequest(
         val method: String,
         val path: String,
