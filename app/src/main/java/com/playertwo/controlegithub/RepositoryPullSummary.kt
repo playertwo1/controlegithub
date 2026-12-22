@@ -1,5 +1,11 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -19,9 +25,12 @@ internal data class RepositoryPullSummary(
 }
 
 internal const val PULL_SUMMARY_BATCH_SIZE = 20
+internal const val PULL_SUMMARY_BATCH_CONCURRENCY = 4
 private const val PULL_SUMMARY_NODES_PER_REPOSITORY = 50
 private val summaryRepositoryPattern = Regex("[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 private val blockingReviewDecisions = setOf("CHANGES_REQUESTED", "REVIEW_REQUIRED")
+
+internal fun GitHubRepository.shouldFetchPullSummary(): Boolean = !archived && !confirmedEmpty && openIssues != 0
 
 internal fun buildRepositoryPullSummaryQuery(repositories: List<String>): String {
     val valid = repositories.filter { summaryRepositoryPattern.matches(it) }
@@ -86,14 +95,83 @@ internal fun fetchRepositoryPullSummaries(
     client: GitHubHttpClient,
     accessToken: String,
     repositories: List<String>,
+    onCallCreated: (GitHubHttpCall) -> Unit = {},
 ): Map<String, RepositoryPullSummary>? =
     if (repositories.isEmpty()) {
         emptyMap()
     } else {
         try {
-            val result = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(repositories)).execute()
+            val call = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(repositories))
+            onCallCreated(call)
+            val result = call.execute()
             (result as? GitHubHttpResult.Success)?.let { parseRepositoryPullSummaries(it.body, repositories) }
         } catch (_: Exception) {
             null
         }
     }
+
+internal suspend fun loadRepositoryPullSummaries(
+    repositories: List<GitHubRepository>,
+    existingSummaries: Map<String, RepositoryPullSummary> = emptyMap(),
+    batchSize: Int = PULL_SUMMARY_BATCH_SIZE,
+    isCancelled: () -> Boolean = { false },
+    fetchBatch: suspend (List<String>) -> Map<String, RepositoryPullSummary>?,
+): Map<String, RepositoryPullSummary> {
+    require(batchSize > 0)
+    val missing =
+        repositories
+            .asSequence()
+            .filter { it.fullName.lowercase(Locale.ROOT) !in existingSummaries }
+            .distinctBy { it.fullName.lowercase(Locale.ROOT) }
+            .toList()
+    if (missing.isEmpty()) return existingSummaries
+
+    val updated = LinkedHashMap<String, RepositoryPullSummary>(existingSummaries)
+    val candidates = mutableListOf<String>()
+    for (repository in missing) {
+        if (repository.shouldFetchPullSummary()) {
+            candidates.add(repository.fullName)
+        } else {
+            updated[repository.fullName.lowercase(Locale.ROOT)] = RepositoryPullSummary(open = 0, green = 0)
+        }
+    }
+    if (candidates.isNotEmpty() && !isCancelled()) {
+        val semaphore = Semaphore(permits = PULL_SUMMARY_BATCH_CONCURRENCY)
+        val batchResults =
+            coroutineScope {
+                candidates
+                    .chunked(batchSize)
+                    .map { batch ->
+                        async {
+                            fetchPullSummaryBatch(batch, semaphore, isCancelled, fetchBatch)
+                        }
+                    }.awaitAll()
+            }
+        for (batchResult in batchResults) {
+            if (batchResult != null) updated.putAll(batchResult)
+        }
+    }
+    return updated
+}
+
+private suspend fun fetchPullSummaryBatch(
+    batch: List<String>,
+    semaphore: Semaphore,
+    isCancelled: () -> Boolean,
+    fetchBatch: suspend (List<String>) -> Map<String, RepositoryPullSummary>?,
+): Map<String, RepositoryPullSummary>? {
+    if (isCancelled()) return null
+    return semaphore.withPermit {
+        if (isCancelled()) {
+            null
+        } else {
+            try {
+                fetchBatch(batch)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
