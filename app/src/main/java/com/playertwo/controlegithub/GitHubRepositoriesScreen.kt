@@ -74,7 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
@@ -84,6 +86,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 internal fun GitHubRepositoriesScreen(
@@ -335,45 +338,54 @@ internal fun GitHubRepositoriesScreen(
             pullSummariesError = null
             return@LaunchedEffect
         }
-        val missing =
-            resolvedRepositories
-                .map(GitHubRepository::fullName)
-                .filter { it.lowercase(Locale.ROOT) !in pullSummaries }
-        if (missing.isEmpty()) {
+        val existing = pullSummaries
+        if (resolvedRepositories.none { it.fullName.lowercase(Locale.ROOT) !in existing }) {
             pullSummariesLoading = false
             pullSummariesError = null
             return@LaunchedEffect
         }
         val activeCalls = Collections.synchronizedSet(mutableSetOf<GitHubHttpCall>())
+        val cancelled = AtomicBoolean(false)
+
+        fun cancelActiveCalls() {
+            if (cancelled.compareAndSet(false, true)) {
+                synchronized(activeCalls) { activeCalls.toList() }.forEach(GitHubHttpCall::cancel)
+            }
+        }
+        val cancelWatcher =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelActiveCalls()
+                }
+            }
         pullSummariesLoading = true
         pullSummariesError = null
-        var firstFailure: GitHubHttpError? = null
         try {
-            missing.chunked(PULL_SUMMARY_BATCH_SIZE).forEach { batch ->
-                val fetched =
-                    withContext(Dispatchers.IO) {
+            val loadResult =
+                withContext(Dispatchers.IO) {
+                    loadRepositoryPullSummaries(
+                        repositories = resolvedRepositories,
+                        existingSummaries = existing,
+                        isCancelled = { !coroutineContext.isActive },
+                    ) { batch ->
                         fetchRepositoryPullSummaries(
                             client = client,
                             accessToken = token,
                             repositories = batch,
-                            onCallCreated = { activeCalls.add(it) },
+                            onCallCreated = { call ->
+                                activeCalls.add(call)
+                                if (cancelled.get()) call.cancel()
+                            },
                         )
                     }
-                when (fetched) {
-                    is RepositoryPullSummaryResult.Loaded -> {
-                        if (fetched.summaries.isNotEmpty()) {
-                            pullSummaries = pullSummaries + fetched.summaries
-                        }
-                    }
-
-                    is RepositoryPullSummaryResult.Failed -> {
-                        if (firstFailure == null) firstFailure = fetched.error
-                    }
                 }
-            }
-            pullSummariesError = firstFailure
+            if (loadResult.summaries != existing) pullSummaries = pullSummaries + loadResult.summaries
+            pullSummariesError = loadResult.firstError
         } finally {
-            synchronized(activeCalls) { activeCalls.toList() }.forEach(GitHubHttpCall::cancel)
+            cancelWatcher.cancel()
+            cancelActiveCalls()
             pullSummariesLoading = false
         }
     }
