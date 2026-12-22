@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.Locale
 
@@ -23,6 +24,22 @@ internal data class RepositoryPullSummary(
 
     fun accessibilityLabel(): String = "$open pull requests abertos, $green verdes, $needsReview a revisar"
 }
+
+internal sealed interface RepositoryPullSummaryResult {
+    data class Loaded(
+        val summaries: Map<String, RepositoryPullSummary>,
+    ) : RepositoryPullSummaryResult
+
+    data class Failed(
+        val error: GitHubHttpError,
+        val retryAtEpochMillis: Long? = null,
+    ) : RepositoryPullSummaryResult
+}
+
+internal data class RepositoryPullSummaryLoadResult(
+    val summaries: Map<String, RepositoryPullSummary>,
+    val firstError: GitHubHttpError? = null,
+)
 
 internal const val PULL_SUMMARY_BATCH_SIZE = 20
 internal const val PULL_SUMMARY_BATCH_CONCURRENCY = 4
@@ -90,33 +107,48 @@ internal fun parseRepositoryPullSummaries(
     return result
 }
 
-/** Busca o resumo de PRs em uma única chamada GraphQL. Retorna null em qualquer falha (informação opcional). */
+/** Busca o resumo de PRs em uma única chamada GraphQL, retornando um resultado tipado para permitir retentativa. */
 internal fun fetchRepositoryPullSummaries(
     client: GitHubHttpClient,
     accessToken: String,
     repositories: List<String>,
     onCallCreated: (GitHubHttpCall) -> Unit = {},
-): Map<String, RepositoryPullSummary>? =
-    if (repositories.isEmpty()) {
-        emptyMap()
-    } else {
-        try {
-            val call = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(repositories))
-            onCallCreated(call)
-            val result = call.execute()
-            (result as? GitHubHttpResult.Success)?.let { parseRepositoryPullSummaries(it.body, repositories) }
-        } catch (_: Exception) {
-            null
+): RepositoryPullSummaryResult {
+    val valid = repositories.filter { summaryRepositoryPattern.matches(it) }
+    if (valid.isEmpty()) return RepositoryPullSummaryResult.Loaded(emptyMap())
+    return try {
+        val call = client.post("/graphql", accessToken, buildRepositoryPullSummaryBody(valid))
+        onCallCreated(call)
+        when (val result = call.execute()) {
+            is GitHubHttpResult.Success -> {
+                val root = JSONObject(result.body)
+                if (root.optJSONObject("data") == null) {
+                    RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
+                } else {
+                    RepositoryPullSummaryResult.Loaded(parseRepositoryPullSummaries(result.body, valid))
+                }
+            }
+
+            is GitHubHttpResult.Failure -> {
+                RepositoryPullSummaryResult.Failed(result.error, result.retryAtEpochMillis)
+            }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: JSONException) {
+        RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
+    } catch (_: Exception) {
+        RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
     }
+}
 
 internal suspend fun loadRepositoryPullSummaries(
     repositories: List<GitHubRepository>,
     existingSummaries: Map<String, RepositoryPullSummary> = emptyMap(),
     batchSize: Int = PULL_SUMMARY_BATCH_SIZE,
     isCancelled: () -> Boolean = { false },
-    fetchBatch: suspend (List<String>) -> Map<String, RepositoryPullSummary>?,
-): Map<String, RepositoryPullSummary> {
+    fetchBatch: suspend (List<String>) -> RepositoryPullSummaryResult,
+): RepositoryPullSummaryLoadResult {
     require(batchSize > 0)
     val missing =
         repositories
@@ -124,7 +156,7 @@ internal suspend fun loadRepositoryPullSummaries(
             .filter { it.fullName.lowercase(Locale.ROOT) !in existingSummaries }
             .distinctBy { it.fullName.lowercase(Locale.ROOT) }
             .toList()
-    if (missing.isEmpty()) return existingSummaries
+    if (missing.isEmpty()) return RepositoryPullSummaryLoadResult(existingSummaries)
 
     val updated = LinkedHashMap<String, RepositoryPullSummary>(existingSummaries)
     val candidates = mutableListOf<String>()
@@ -135,6 +167,7 @@ internal suspend fun loadRepositoryPullSummaries(
             updated[repository.fullName.lowercase(Locale.ROOT)] = RepositoryPullSummary(open = 0, green = 0)
         }
     }
+    var firstError: GitHubHttpError? = null
     if (candidates.isNotEmpty() && !isCancelled()) {
         val semaphore = Semaphore(permits = PULL_SUMMARY_BATCH_CONCURRENCY)
         val batchResults =
@@ -147,19 +180,32 @@ internal suspend fun loadRepositoryPullSummaries(
                         }
                     }.awaitAll()
             }
-        for (batchResult in batchResults) {
-            if (batchResult != null) updated.putAll(batchResult)
+        firstError = mergePullSummaryBatchResults(batchResults, updated)
+    }
+    return RepositoryPullSummaryLoadResult(summaries = updated, firstError = firstError)
+}
+
+private fun mergePullSummaryBatchResults(
+    batchResults: List<RepositoryPullSummaryResult?>,
+    updated: MutableMap<String, RepositoryPullSummary>,
+): GitHubHttpError? {
+    var firstError: GitHubHttpError? = null
+    for (batchResult in batchResults) {
+        when (batchResult) {
+            is RepositoryPullSummaryResult.Loaded -> updated.putAll(batchResult.summaries)
+            is RepositoryPullSummaryResult.Failed -> if (firstError == null) firstError = batchResult.error
+            null -> Unit
         }
     }
-    return updated
+    return firstError
 }
 
 private suspend fun fetchPullSummaryBatch(
     batch: List<String>,
     semaphore: Semaphore,
     isCancelled: () -> Boolean,
-    fetchBatch: suspend (List<String>) -> Map<String, RepositoryPullSummary>?,
-): Map<String, RepositoryPullSummary>? {
+    fetchBatch: suspend (List<String>) -> RepositoryPullSummaryResult,
+): RepositoryPullSummaryResult? {
     if (isCancelled()) return null
     return semaphore.withPermit {
         if (isCancelled()) {
@@ -170,7 +216,7 @@ private suspend fun fetchPullSummaryBatch(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                null
+                RepositoryPullSummaryResult.Failed(GitHubHttpError.UNEXPECTED)
             }
         }
     }

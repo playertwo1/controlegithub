@@ -737,32 +737,31 @@ internal fun GitHubPullRequestDetailScreen(
                         Text("Por ${value.author?.let { "@$it" } ?: "autor indisponível"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (value.labels.isNotEmpty()) Text(value.labels.joinToString(" · "), color = MaterialTheme.colorScheme.secondary)
                         if (value.state == GitHubPullRequestState.OPEN) {
-                            val ciLoaded = checksLoaded && statusLoaded
-                            if (!ciLoaded) {
-                                Text(
-                                    "Verificando CI…",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("pr_ci_verdict"),
+                            val ciHeaderState =
+                                resolvePullRequestCiHeaderState(
+                                    hasHeadSha = headSha != null,
+                                    checksFetch =
+                                        PullRequestCiFetchSnapshot(
+                                            loaded = checksLoaded,
+                                            loading = loadingChecks,
+                                            error = checksError,
+                                        ),
+                                    statusesFetch =
+                                        PullRequestCiFetchSnapshot(
+                                            loaded = statusLoaded,
+                                            loading = loadingStatuses,
+                                            error = statusesError,
+                                        ),
+                                    checks = checks,
+                                    combinedStatus = combinedStatus,
                                 )
-                            } else {
-                                val verdict = resolvePullRequestCiVerdict(checks, combinedStatus)
-                                Text(
-                                    when (verdict) {
-                                        PullRequestCiVerdict.GREEN -> "✓ ${verdict.label}"
-                                        PullRequestCiVerdict.FAILING -> "✗ ${verdict.label}"
-                                        PullRequestCiVerdict.PENDING -> "… ${verdict.label}"
-                                        PullRequestCiVerdict.NONE -> verdict.label
-                                    },
-                                    fontWeight = FontWeight.SemiBold,
-                                    color =
-                                        when (verdict) {
-                                            PullRequestCiVerdict.GREEN -> MaterialTheme.colorScheme.primary
-                                            PullRequestCiVerdict.FAILING -> MaterialTheme.colorScheme.error
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    modifier = Modifier.testTag("pr_ci_verdict"),
-                                )
-                            }
+                            PullRequestCiVerdictRow(
+                                state = ciHeaderState,
+                                onRetry = { retryChecks, retryStatuses ->
+                                    if (retryChecks) scope.launch { checksState.loadNext() }
+                                    if (retryStatuses) scope.launch { statusesState.loadNext() }
+                                },
+                            )
                         }
                         PullRequestHeaderActions(
                             detail = value,
@@ -1956,6 +1955,72 @@ private fun PullRequestLoadError(
         retryButtonTag = retryTestTag,
         onRetry = onRetry,
     )
+}
+
+@Composable
+private fun PullRequestCiVerdictRow(
+    state: PullRequestCiHeaderState,
+    onRetry: (retryChecks: Boolean, retryStatuses: Boolean) -> Unit,
+) {
+    when (state) {
+        PullRequestCiHeaderState.Loading -> {
+            Text(
+                "Verificando CI…",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("pr_ci_verdict"),
+            )
+        }
+
+        is PullRequestCiHeaderState.Unavailable -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Verificação de CI indisponível",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier =
+                        Modifier
+                            .weight(1f, fill = false)
+                            .testTag("pr_ci_verdict"),
+                )
+                if (state.retryChecks || state.retryStatuses) {
+                    TextButton(
+                        onClick = { onRetry(state.retryChecks, state.retryStatuses) },
+                        enabled = state.retryEnabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier =
+                            Modifier
+                                .minTouchTargetHeight()
+                                .testTag("pr_ci_verdict_retry"),
+                    ) {
+                        Text("Tentar novamente")
+                    }
+                }
+            }
+        }
+
+        is PullRequestCiHeaderState.Resolved -> {
+            val verdict = state.verdict
+            Text(
+                when (verdict) {
+                    PullRequestCiVerdict.GREEN -> "✓ ${verdict.label}"
+                    PullRequestCiVerdict.FAILING -> "✗ ${verdict.label}"
+                    PullRequestCiVerdict.PENDING -> "… ${verdict.label}"
+                    PullRequestCiVerdict.NONE -> verdict.label
+                },
+                fontWeight = FontWeight.SemiBold,
+                color =
+                    when (verdict) {
+                        PullRequestCiVerdict.GREEN -> MaterialTheme.colorScheme.primary
+                        PullRequestCiVerdict.FAILING -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                modifier = Modifier.testTag("pr_ci_verdict"),
+            )
+        }
+    }
 }
 
 @Composable

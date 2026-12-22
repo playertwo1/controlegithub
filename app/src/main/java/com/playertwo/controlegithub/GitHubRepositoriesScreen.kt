@@ -313,11 +313,37 @@ internal fun GitHubRepositoriesScreen(
     var pullSummaries by remember(client, accountLogin, refreshVersion) {
         mutableStateOf<Map<String, RepositoryPullSummary>>(emptyMap())
     }
-    LaunchedEffect(resolvedRepositories, accessToken, session?.isOffline, isOfflineCache, client, refreshVersion) {
-        val activeSession = session ?: return@LaunchedEffect
-        if (activeSession.isOffline || isOfflineCache) return@LaunchedEffect
+    var pullSummariesLoading by remember(client, accountLogin, refreshVersion) {
+        mutableStateOf(false)
+    }
+    var pullSummariesError by remember(client, accountLogin, refreshVersion) {
+        mutableStateOf<GitHubHttpError?>(null)
+    }
+    var pullSummariesRetryVersion by remember(client, accountLogin, refreshVersion) {
+        mutableIntStateOf(0)
+    }
+    LaunchedEffect(
+        resolvedRepositories,
+        accessToken,
+        client,
+        session?.isOffline,
+        isOfflineCache,
+        refreshVersion,
+        pullSummariesRetryVersion,
+    ) {
+        val token = accessToken
+        val offline = session?.isOffline == true || isOfflineCache
+        if (token == null || offline) {
+            pullSummariesLoading = false
+            pullSummariesError = null
+            return@LaunchedEffect
+        }
         val existing = pullSummaries
-        if (resolvedRepositories.none { it.fullName.lowercase(Locale.ROOT) !in existing }) return@LaunchedEffect
+        if (resolvedRepositories.none { it.fullName.lowercase(Locale.ROOT) !in existing }) {
+            pullSummariesLoading = false
+            pullSummariesError = null
+            return@LaunchedEffect
+        }
         val activeCalls = Collections.synchronizedSet(mutableSetOf<GitHubHttpCall>())
         val cancelled = AtomicBoolean(false)
 
@@ -334,8 +360,10 @@ internal fun GitHubRepositoriesScreen(
                     cancelActiveCalls()
                 }
             }
+        pullSummariesLoading = true
+        pullSummariesError = null
         try {
-            val updated =
+            val loadResult =
                 withContext(Dispatchers.IO) {
                     loadRepositoryPullSummaries(
                         repositories = resolvedRepositories,
@@ -344,7 +372,7 @@ internal fun GitHubRepositoriesScreen(
                     ) { batch ->
                         fetchRepositoryPullSummaries(
                             client = client,
-                            accessToken = activeSession.accessToken,
+                            accessToken = token,
                             repositories = batch,
                             onCallCreated = { call ->
                                 activeCalls.add(call)
@@ -353,10 +381,12 @@ internal fun GitHubRepositoriesScreen(
                         )
                     }
                 }
-            if (updated != existing) pullSummaries = pullSummaries + updated
+            if (loadResult.summaries != existing) pullSummaries = pullSummaries + loadResult.summaries
+            pullSummariesError = loadResult.firstError
         } finally {
             cancelWatcher.cancel()
             cancelActiveCalls()
+            pullSummariesLoading = false
         }
     }
     val visibleRepositories =
@@ -968,6 +998,15 @@ internal fun GitHubRepositoriesScreen(
                         }
                     }
 
+                    if (pullSummariesError != null && !session.isOffline && !isOfflineCache) {
+                        item(key = "repo_pull_summaries_error", span = fullSpan) {
+                            RepositoryPullSummariesErrorBanner(
+                                loading = pullSummariesLoading,
+                                onRetry = { pullSummariesRetryVersion++ },
+                            )
+                        }
+                    }
+
                     if (loaded && repositories.isEmpty() && errorMessage == null) {
                         item(span = fullSpan) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1363,6 +1402,35 @@ private fun GitHubRepositoryCard(
             }
         }
     }
+}
+
+@Composable
+private fun RepositoryPullSummariesErrorBanner(
+    loading: Boolean,
+    onRetry: () -> Unit,
+) {
+    AccessibleStatusBanner(
+        text = "Não foi possível carregar o resumo de PRs.",
+        isError = true,
+        modifier = Modifier.testTag("repo_pull_summaries_error"),
+        actions = {
+            TextButton(
+                onClick = onRetry,
+                enabled = !loading,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .minTouchTargetHeight()
+                        .testTag("repo_pull_summaries_retry"),
+            ) {
+                Text(
+                    "Recarregar",
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+    )
 }
 
 @Composable

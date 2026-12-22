@@ -11,8 +11,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.URI
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -102,6 +107,77 @@ class PullRequestInsightsTest {
         assertEquals(PullRequestCiVerdict.NONE, resolvePullRequestCiVerdict(emptyList(), null))
     }
 
+    @Test fun ciHeaderStateDistinguishesErrorsFromLoadingAndDisablesRetryInFlight() {
+        val loaded = PullRequestCiFetchSnapshot(loaded = true, loading = false, error = null)
+        val loading = PullRequestCiFetchSnapshot(loaded = false, loading = true, error = null)
+        val failed = PullRequestCiFetchSnapshot(loaded = false, loading = false, error = "Falha de rede")
+        val checkSuccess = listOf(GitHubPullRequestCheck(1, "ci", "completed", "success", null, null))
+
+        assertEquals(
+            PullRequestCiHeaderState.Loading,
+            resolvePullRequestCiHeaderState(true, loading, loaded, emptyList(), null),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Unavailable(retryChecks = true, retryStatuses = false, retryEnabled = true),
+            resolvePullRequestCiHeaderState(true, failed, loaded, emptyList(), "success"),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Unavailable(retryChecks = false, retryStatuses = true, retryEnabled = true),
+            resolvePullRequestCiHeaderState(true, loaded, failed, checkSuccess, null),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Unavailable(retryChecks = true, retryStatuses = true, retryEnabled = true),
+            resolvePullRequestCiHeaderState(true, failed, failed, emptyList(), null),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Unavailable(retryChecks = true, retryStatuses = false, retryEnabled = false),
+            resolvePullRequestCiHeaderState(true, failed, loading, emptyList(), null),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Unavailable(retryChecks = false, retryStatuses = false, retryEnabled = false),
+            resolvePullRequestCiHeaderState(
+                hasHeadSha = false,
+                checksFetch = PullRequestCiFetchSnapshot(false, false, null),
+                statusesFetch = PullRequestCiFetchSnapshot(false, false, null),
+                checks = emptyList(),
+                combinedStatus = null,
+            ),
+        )
+        assertEquals(
+            PullRequestCiHeaderState.Resolved(PullRequestCiVerdict.GREEN),
+            resolvePullRequestCiHeaderState(true, loaded, loaded, checkSuccess, "success"),
+        )
+    }
+
+    @Test fun fetchRepositoryPullSummariesReturnsTypedLoadedAndFailedResults() {
+        val nodes = node(false, "MERGEABLE", "SUCCESS")
+        val successBody = """{"data":{"r0":{"pullRequests":{"totalCount":1,"nodes":[$nodes]}}}}"""
+        SingleResponseServer(200, successBody).use { server ->
+            val result = fetchRepositoryPullSummaries(GitHubHttpClient(server.baseUri), "token", listOf("acme/app"))
+            assertTrue(result is RepositoryPullSummaryResult.Loaded)
+            val summaries = (result as RepositoryPullSummaryResult.Loaded).summaries
+            assertEquals(RepositoryPullSummary(open = 1, green = 1), summaries["acme/app"])
+        }
+
+        SingleResponseServer(500, """{"message":"boom"}""").use { server ->
+            val result = fetchRepositoryPullSummaries(GitHubHttpClient(server.baseUri), "token", listOf("acme/app"))
+            assertTrue(result is RepositoryPullSummaryResult.Failed)
+            assertEquals(GitHubHttpError.SERVER, (result as RepositoryPullSummaryResult.Failed).error)
+        }
+
+        SingleResponseServer(200, """{"errors":[{"message":"rate limit"}]}""").use { server ->
+            val result = fetchRepositoryPullSummaries(GitHubHttpClient(server.baseUri), "token", listOf("acme/app"))
+            assertTrue(result is RepositoryPullSummaryResult.Failed)
+            assertEquals(GitHubHttpError.UNEXPECTED, (result as RepositoryPullSummaryResult.Failed).error)
+        }
+
+        SingleResponseServer(200, "not-json").use { server ->
+            val result = fetchRepositoryPullSummaries(GitHubHttpClient(server.baseUri), "token", listOf("acme/app"))
+            assertTrue(result is RepositoryPullSummaryResult.Failed)
+            assertEquals(GitHubHttpError.UNEXPECTED, (result as RepositoryPullSummaryResult.Failed).error)
+        }
+    }
+
     @Test fun browserUrlIsBuiltOnlyForValidRepositories() {
         assertEquals("https://github.com/acme/app/pull/7", githubPullRequestBrowserUrl("acme/app", 7))
         assertNull(githubPullRequestBrowserUrl("acme/../x", 7))
@@ -128,16 +204,19 @@ class PullRequestInsightsTest {
                     existingSummaries = existing,
                 ) { batch ->
                     queried.addAll(batch)
-                    batch.associate { name -> name.lowercase() to RepositoryPullSummary(open = 1, green = 1) }
+                    RepositoryPullSummaryResult.Loaded(
+                        batch.associate { name -> name.lowercase() to RepositoryPullSummary(open = 1, green = 1) },
+                    )
                 }
 
+            assertNull(results.firstError)
             assertEquals(listOf("acme/unknown", "acme/active"), queried)
-            assertEquals(RepositoryPullSummary(open = 0, green = 0), results["acme/zero"])
-            assertEquals(RepositoryPullSummary(open = 0, green = 0), results["acme/archived"])
-            assertEquals(RepositoryPullSummary(open = 0, green = 0), results["acme/empty"])
-            assertEquals(RepositoryPullSummary(open = 1, green = 1), results["acme/unknown"])
-            assertEquals(RepositoryPullSummary(open = 1, green = 1), results["acme/active"])
-            assertEquals(RepositoryPullSummary(open = 2, green = 1), results["acme/cached"])
+            assertEquals(RepositoryPullSummary(open = 0, green = 0), results.summaries["acme/zero"])
+            assertEquals(RepositoryPullSummary(open = 0, green = 0), results.summaries["acme/archived"])
+            assertEquals(RepositoryPullSummary(open = 0, green = 0), results.summaries["acme/empty"])
+            assertEquals(RepositoryPullSummary(open = 1, green = 1), results.summaries["acme/unknown"])
+            assertEquals(RepositoryPullSummary(open = 1, green = 1), results.summaries["acme/active"])
+            assertEquals(RepositoryPullSummary(open = 2, green = 1), results.summaries["acme/cached"])
         }
 
     @Test fun loadSummariesCapsConcurrencyAtFourPermitsAndIsolatesPartialFailures() =
@@ -166,9 +245,18 @@ class PullRequestInsightsTest {
                             )
                             Thread.sleep(30L)
                             when (batch.first()) {
-                                "acme/repo-3" -> null
-                                "acme/repo-5" -> error("partial batch failure")
-                                else -> batch.associate { it.lowercase() to RepositoryPullSummary(open = 2, green = 1) }
+                                "acme/repo-3" -> {
+                                    RepositoryPullSummaryResult.Failed(GitHubHttpError.SERVER)
+                                }
+
+                                "acme/repo-5" -> {
+                                    error("partial batch failure")
+                                }
+
+                                else -> {
+                                    val summary = RepositoryPullSummary(open = 2, green = 1)
+                                    RepositoryPullSummaryResult.Loaded(batch.associate { it.lowercase() to summary })
+                                }
                             }
                         } finally {
                             inFlight.decrementAndGet()
@@ -177,11 +265,12 @@ class PullRequestInsightsTest {
                 }
 
             assertEquals(PULL_SUMMARY_BATCH_CONCURRENCY, maxInFlight.get())
-            assertEquals(8, results.size)
-            assertEquals(RepositoryPullSummary(open = 2, green = 1), results["acme/repo-1"])
-            assertNull(results["acme/repo-3"])
-            assertNull(results["acme/repo-5"])
-            assertEquals(RepositoryPullSummary(open = 2, green = 1), results["acme/repo-12"])
+            assertEquals(GitHubHttpError.SERVER, results.firstError)
+            assertEquals(8, results.summaries.size)
+            assertEquals(RepositoryPullSummary(open = 2, green = 1), results.summaries["acme/repo-1"])
+            assertNull(results.summaries["acme/repo-3"])
+            assertNull(results.summaries["acme/repo-5"])
+            assertEquals(RepositoryPullSummary(open = 2, green = 1), results.summaries["acme/repo-12"])
         }
 
     @Test fun loadSummariesPropagatesCancellationAndSkipsPendingBatches() =
@@ -198,11 +287,12 @@ class PullRequestInsightsTest {
                     isCancelled = { true },
                 ) {
                     called = true
-                    emptyMap()
+                    RepositoryPullSummaryResult.Loaded(emptyMap())
                 }
             assertFalse(called)
-            assertEquals(RepositoryPullSummary(open = 0, green = 0), skippedWhenCancelled["acme/zero"])
-            assertNull(skippedWhenCancelled["acme/active"])
+            assertNull(skippedWhenCancelled.firstError)
+            assertEquals(RepositoryPullSummary(open = 0, green = 0), skippedWhenCancelled.summaries["acme/zero"])
+            assertNull(skippedWhenCancelled.summaries["acme/active"])
 
             try {
                 withContext(Dispatchers.IO) {
@@ -227,7 +317,7 @@ class PullRequestInsightsTest {
                     readTimeoutMillis = 10_000,
                 )
             val activeCall = AtomicReference<GitHubHttpCall>()
-            val result = AtomicReference<Map<String, RepositoryPullSummary>?>(emptyMap())
+            val result = AtomicReference<RepositoryPullSummaryResult?>()
             val worker =
                 Thread {
                     result.set(
@@ -246,8 +336,47 @@ class PullRequestInsightsTest {
             worker.join(2_000)
 
             assertFalse("cancelling the pull summary call should stop its HTTP worker", worker.isAlive)
-            assertNull(result.get())
+            assertTrue(result.get() is RepositoryPullSummaryResult.Failed)
         }
+
+    private class SingleResponseServer(
+        private val statusCode: Int,
+        private val body: String,
+    ) : AutoCloseable {
+        private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val baseUri: URI = URI.create("http://127.0.0.1:${server.localPort}/")
+
+        private val thread =
+            Thread {
+                try {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        val statusLine = if (statusCode == 200) "HTTP/1.1 200 OK" else "HTTP/1.1 $statusCode Error"
+                        val response =
+                            "$statusLine\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${bytes.size}\r\n" +
+                                "Connection: close\r\n\r\n"
+                        socket.getOutputStream().apply {
+                            write(response.toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+
+        override fun close() {
+            server.close()
+            thread.join(1_000)
+        }
+    }
 
     private class HeldGraphQlServer : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

@@ -280,11 +280,201 @@ class RefreshUiTest {
         }
     }
 
+    @Test
+    fun manualRefresh_reloadsPullSummariesEvenWhenRepositoriesUnchanged() {
+        val testUser = "alice"
+        val repoPayload =
+            """
+            [
+              {
+                "id": 401,
+                "name": "summary-repo",
+                "full_name": "alice/summary-repo",
+                "owner": { "login": "alice" },
+                "private": false,
+                "stargazers_count": 5,
+                "language": "Kotlin"
+              }
+            ]
+            """.trimIndent()
+        val graphqlRequests = AtomicInteger(0)
+        val firstSummary =
+            """{"data":{"r0":{"pullRequests":{"totalCount":2,"nodes":[{"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}},{"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"REVIEW_REQUIRED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}}}"""
+        val refreshedSummary =
+            """{"data":{"r0":{"pullRequests":{"totalCount":1,"nodes":[{"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}}}"""
+
+        RouteMockServer { requestLine ->
+            if (requestLine.startsWith("POST /graphql")) {
+                val count = graphqlRequests.incrementAndGet()
+                MockResponse(statusCode = 200, body = if (count == 1) firstSummary else refreshedSummary)
+            } else {
+                MockResponse(statusCode = 200, body = repoPayload)
+            }
+        }.use { server ->
+            val client = GitHubHttpClient(baseUrl = server.baseUrl)
+            val session =
+                GitHubSession(
+                    GitHubUser(testUser, "https://github.com/$testUser"),
+                    SessionCredentials("valid-token"),
+                )
+
+            compose.setContent {
+                MaterialTheme {
+                    GitHubRepositoriesScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        sessionExpired = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onAppearance = {},
+                        cacheStore = cacheStore,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("2 PRs abertos · 1 verdes para merge · 1 para revisar").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Atualizar repositórios").performClick()
+
+            compose.waitUntil(10_000) {
+                graphqlRequests.get() >= 2 &&
+                    compose.onAllNodesWithText("1 PRs abertos · 1 verdes para merge · 0 para revisar").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun pullSummariesFailure_keepsRepositoryCardsAndShowsRetryBanner() {
+        val testUser = "alice"
+        val repoPayload =
+            """
+            [
+              {
+                "id": 402,
+                "name": "nonblocking-repo",
+                "full_name": "alice/nonblocking-repo",
+                "owner": { "login": "alice" },
+                "private": false,
+                "stargazers_count": 4,
+                "language": "Kotlin"
+              }
+            ]
+            """.trimIndent()
+        val graphqlRequests = AtomicInteger(0)
+        val recoveredSummary =
+            """{"data":{"r0":{"pullRequests":{"totalCount":1,"nodes":[{"isDraft":false,"mergeable":"MERGEABLE","reviewDecision":null,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}}}"""
+
+        RouteMockServer { requestLine ->
+            if (requestLine.startsWith("POST /graphql")) {
+                if (graphqlRequests.incrementAndGet() == 1) {
+                    MockResponse(statusCode = 500, body = """{"message":"graphql error"}""")
+                } else {
+                    MockResponse(statusCode = 200, body = recoveredSummary)
+                }
+            } else {
+                MockResponse(statusCode = 200, body = repoPayload)
+            }
+        }.use { server ->
+            val client = GitHubHttpClient(baseUrl = server.baseUrl)
+            val session =
+                GitHubSession(
+                    GitHubUser(testUser, "https://github.com/$testUser"),
+                    SessionCredentials("valid-token"),
+                )
+
+            compose.setContent {
+                MaterialTheme {
+                    GitHubRepositoriesScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        sessionExpired = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onAppearance = {},
+                        cacheStore = cacheStore,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("repo_pull_summaries_retry").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("alice/nonblocking-repo").assertIsDisplayed()
+            compose.onNodeWithTag("repo_pull_summaries_error").assertIsDisplayed()
+
+            compose.onNodeWithTag("repo_pull_summaries_retry").performClick()
+
+            compose.waitUntil(10_000) {
+                graphqlRequests.get() >= 2 &&
+                    compose.onAllNodesWithTag("repo_pull_summaries_error").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithTag("repo_pull_summary").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("alice/nonblocking-repo").assertIsDisplayed()
+            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+        }
+    }
+
     private data class MockResponse(
         val statusCode: Int,
         val headers: Map<String, String> = emptyMap(),
         val body: String = "",
     )
+
+    private class RouteMockServer(
+        private val handler: (requestLine: String) -> MockResponse,
+    ) : AutoCloseable {
+        private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val baseUrl = URI.create("http://127.0.0.1:${server.localPort}/")
+
+        private val acceptThread =
+            Thread {
+                while (!server.isClosed) {
+                    try {
+                        server.accept().use { socket ->
+                            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val requestLine = reader.readLine().orEmpty()
+                            while (reader.readLine()?.isNotEmpty() == true) Unit
+                            val response = handler(requestLine)
+                            val bodyBytes = response.body.toByteArray(StandardCharsets.UTF_8)
+                            val statusLine =
+                                when (response.statusCode) {
+                                    200 -> "HTTP/1.1 200 OK"
+                                    500 -> "HTTP/1.1 500 Internal Server Error"
+                                    else -> "HTTP/1.1 ${response.statusCode} Custom"
+                                }
+                            val headers =
+                                "$statusLine\r\nContent-Type: application/json\r\nContent-Length: ${bodyBytes.size}\r\nConnection: close\r\n\r\n"
+                            socket.getOutputStream().apply {
+                                write(headers.toByteArray(StandardCharsets.US_ASCII))
+                                if (bodyBytes.isNotEmpty()) write(bodyBytes)
+                                flush()
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+
+        override fun close() {
+            server.close()
+            acceptThread.join(1_000)
+        }
+    }
 
     private class MockServer(
         private val handler: MockServer.(headers: Map<String, String>) -> MockResponse,
