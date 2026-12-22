@@ -1,7 +1,9 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -439,6 +441,75 @@ class PullRequestInlineCommentsTest {
             markdownDraftKey("Maintainer", "playertwo1/controlegithub", "pr-142-${leftReplyTarget.draftKeySuffix}")
                 .endsWith("|pr-142-reply-44"),
         )
+    }
+
+    @Test
+    fun inlineReviewCommentTargetSaverRoundTripsVariantsAndRejectsMalformedPayloads() {
+        val bundleScope =
+            SaverScope { value ->
+                value is String || value is Int || value is Long || value is Boolean
+            }
+
+        fun roundTrip(target: InlineReviewCommentTarget?): InlineReviewCommentTarget? {
+            val saved = with(InlineReviewCommentTargetSaver) { bundleScope.save(target) }
+            if (saved != null) {
+                assertTrue(saved is List<*>)
+                (saved as List<*>).forEach { element ->
+                    if (element != null) {
+                        assertTrue("Element $element must be Bundle-safe", bundleScope.canBeSaved(element))
+                    }
+                }
+            }
+            return saved?.let { InlineReviewCommentTargetSaver.restore(it) }
+        }
+
+        val newLineTarget =
+            InlineReviewCommentTarget.NewLineComment(
+                path = "app/src/Main.kt",
+                line = 42,
+                side = PullRequestDiffSide.LEFT,
+            )
+        val replyTarget =
+            InlineReviewCommentTarget.ThreadReply(
+                PullRequestInlineThread(
+                    rootCommentId = 701L,
+                    path = "GitHubPullRequests.kt",
+                    line = 712,
+                    originalLine = 710,
+                    side = PullRequestDiffSide.RIGHT,
+                    isOutdated = false,
+                    comments =
+                        listOf(
+                            GitHubPullRequestReviewComment(
+                                id = 701L,
+                                path = "GitHubPullRequests.kt",
+                                line = 712,
+                                originalLine = 710,
+                                side = PullRequestDiffSide.RIGHT,
+                                body = "Considere usar per_page=100.",
+                                author = "mariana",
+                                createdAt = Instant.ofEpochMilli(1_730_000_000_000L),
+                                inReplyToId = null,
+                                commitId = "abc123",
+                            ),
+                        ),
+                ),
+            )
+
+        assertNull(roundTrip(null))
+        assertEquals(newLineTarget, roundTrip(newLineTarget))
+        assertEquals(replyTarget, roundTrip(replyTarget))
+        assertNull(InlineReviewCommentTargetSaver.restore(listOf("unknown")))
+        assertNull(InlineReviewCommentTargetSaver.restore(listOf("new", "only-path")))
+        assertNull(InlineReviewCommentTargetSaver.restore(listOf("reply", 1L)))
+    }
+
+    @Test
+    fun shouldConfirmInlineCommentDiscardOnlyWhenNonBlankAndNotSubmitting() {
+        assertFalse(shouldConfirmInlineCommentDiscard(bodyText = "", submitting = false))
+        assertFalse(shouldConfirmInlineCommentDiscard(bodyText = "   \n\t ", submitting = false))
+        assertTrue(shouldConfirmInlineCommentDiscard(bodyText = "Sugestão de melhoria", submitting = false))
+        assertFalse(shouldConfirmInlineCommentDiscard(bodyText = "Sugestão de melhoria", submitting = true))
     }
 
     private class HttpFixture(
