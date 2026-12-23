@@ -1,7 +1,11 @@
 package com.playertwo.controlegithub
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -165,21 +171,31 @@ class WorkListSearchFilterUiTest {
             }
         }
 
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Bug no login offline").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
-        }
+        // A tela abre na aba de pull requests.
+        compose.onNodeWithTag("repo_work_tab_issues").performClick()
+        scrollListTo(hasText("Bug no login offline"))
+        scrollListTo(hasText("Ajustar paleta de cores"))
 
-        compose.onNodeWithTag("repo_work_search_input").performTextInput("login")
+        // Busca o segundo item: o primeiro some e o segundo sobe, sem depender da altura da tela.
+        scrollListTo(hasTestTag("repo_work_search_input"))
+        compose.onNodeWithTag("repo_work_search_input").performScrollTo().performTextInput("paleta")
         compose.onNodeWithTag("repo_work_search_input").performImeAction()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isEmpty()
-        }
-        compose.onNodeWithText("Bug no login offline").assertIsDisplayed()
+        scrollListTo(hasText("Ajustar paleta de cores"))
+        compose.onNodeWithText("Ajustar paleta de cores").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Bug no login offline").assertDoesNotExist()
 
-        compose.onNodeWithTag("repo_work_clear_all_filters").performClick()
+        scrollListTo(hasTestTag("repo_work_clear_all_filters"))
+        compose.onNodeWithTag("repo_work_clear_all_filters").performScrollTo().performClick()
+        scrollListTo(hasText("Bug no login offline"))
+        scrollListTo(hasText("Ajustar paleta de cores"))
+    }
+
+    // A lista só compõe o que está perto da área visível: espera o item existir rolando até ele.
+    private fun scrollListTo(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Ajustar paleta de cores").fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(matcher)
+            }.isSuccess
         }
     }
 
