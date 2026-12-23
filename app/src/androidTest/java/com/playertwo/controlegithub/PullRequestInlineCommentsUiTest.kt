@@ -4,9 +4,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -268,6 +272,126 @@ class PullRequestInlineCommentsUiTest {
         )
         assertEquals(0f, secondValueAfterScroll, 0.01f)
         compose.onNodeWithText(tailMarker, substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun inlineComposerGuardsUnsavedDraftExposesHeadingAndClosesImmediatelyWhenBlank() {
+        InlineCommentsMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            openDiffLineInlineComposer()
+
+            compose
+                .onNodeWithTag("pr_inline_comment_title")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+            // Blank draft closes immediately without showing a discard dialog.
+            compose.onNodeWithTag("pr_inline_comment_cancel").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_inline_comment_sheet").assertDoesNotExist()
+            compose.onNodeWithTag("pr_inline_comment_discard_dialog").assertDoesNotExist()
+
+            // Reopen, type text, and tap Cancel -> prompts for confirmation.
+            compose.onNodeWithTag("diff_row_addition").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Rascunho não enviado")
+            closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("pr_inline_comment_cancel").performScrollTo().performClick()
+
+            compose.onNodeWithTag("pr_inline_comment_discard_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("pr_inline_comment_discard_cancel").performClick()
+            compose.onNodeWithTag("pr_inline_comment_discard_dialog").assertDoesNotExist()
+            compose.onNodeWithTag("pr_inline_comment_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("pr_inline_comment_input").assertTextContains("Rascunho não enviado")
+
+            // Confirming discard closes both dialog and sheet.
+            compose.onNodeWithTag("pr_inline_comment_cancel").performScrollTo().performClick()
+            compose.onNodeWithTag("pr_inline_comment_discard_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("pr_inline_comment_discard_confirm").performClick()
+            compose.onNodeWithTag("pr_inline_comment_discard_dialog").assertDoesNotExist()
+            compose.onNodeWithTag("pr_inline_comment_sheet").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun inlineComposerPreservesTargetBodyAndErrorAcrossStateRestoration() {
+        InlineCommentsMockServer().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+
+            openDiffLineInlineComposer()
+            compose.onNodeWithTag("pr_inline_comment_submit").performScrollTo().performClick()
+            compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Comentar na linha 712").assertIsDisplayed()
+            compose.onNodeWithText("GitHubPullRequests.kt · Direita (+712)").assertIsDisplayed()
+            compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
+
+            compose.onNodeWithTag("pr_inline_comment_input").performTextInput("Draft preservado na rotação")
+            closeSoftKeyboard()
+            compose.waitForIdle()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Comentar na linha 712").assertIsDisplayed()
+            compose.onNodeWithTag("pr_inline_comment_input").assertTextContains("Draft preservado na rotação")
+        }
+    }
+
+    private fun openDiffLineInlineComposer() {
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("GitHubPullRequests.kt"))
+                true
+            }.getOrDefault(false)
+        }
+        compose.onNodeWithText("GitHubPullRequests.kt").performClick()
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("diff_row_addition"))
+                true
+            }.getOrDefault(false)
+        }
+        compose.onNodeWithTag("diff_row_addition").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun horizontalScrollRange(tag: String): ScrollAxisRange {

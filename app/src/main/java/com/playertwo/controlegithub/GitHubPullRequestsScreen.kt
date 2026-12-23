@@ -477,13 +477,21 @@ internal fun GitHubPullRequestDetailScreen(
     val reviewCommentsError = reviewCommentsState.errorMessage
     val reviewCommentsRetryAt = reviewCommentsState.retryAt
     val fileThreadsByPath = remember(reviewComments) { groupPullRequestReviewCommentThreads(reviewComments) }
-    var inlineComposerTarget by remember(pullRequest.identity, session.accessToken, refreshVersion) {
+    var inlineComposerTarget by rememberSaveable(
+        pullRequest.identity,
+        session.accessToken,
+        stateSaver = InlineReviewCommentTargetSaver,
+    ) {
         mutableStateOf<InlineReviewCommentTarget?>(null)
     }
-    var inlineBodyText by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf("") }
+    var inlineBodyText by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf("") }
     var inlineSubmitting by remember { mutableStateOf(false) }
-    var inlineFieldError by remember { mutableStateOf<String?>(null) }
-    var inlineSubmitError by remember { mutableStateOf<String?>(null) }
+    var inlineFieldError by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf<String?>(null)
+    }
+    var inlineSubmitError by rememberSaveable(pullRequest.identity, session.accessToken) {
+        mutableStateOf<String?>(null)
+    }
     var inlineOfflineNotice by remember(pullRequest.identity, session.accessToken, refreshVersion) {
         mutableStateOf<String?>(null)
     }
@@ -1524,6 +1532,8 @@ internal fun GitHubPullRequestDetailScreen(
                 if (inlineFieldError != null && it.isNotBlank()) inlineFieldError = null
             },
             onDismiss = {
+                scope.launch { deleteMarkdownDraft(drafts, inlineDraftKey) }
+                inlineBodyText = ""
                 inlineComposerTarget = null
                 inlineFieldError = null
                 inlineSubmitError = null
