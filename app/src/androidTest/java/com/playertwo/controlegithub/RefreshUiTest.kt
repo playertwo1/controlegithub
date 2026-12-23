@@ -3,7 +3,11 @@ package com.playertwo.controlegithub
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
@@ -336,18 +342,21 @@ class RefreshUiTest {
                 }
             }
 
+            scrollListTo(hasTestTag("repo_card_401"))
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("2 PRs abertos · 1 verdes para merge · 1 para revisar").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+            compose.onNodeWithTag("repo_pull_summary", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
-            compose.onNodeWithContentDescription("Atualizar repositórios").performClick()
+            scrollListTo(hasContentDescription("Atualizar repositórios"))
+            compose.onNodeWithContentDescription("Atualizar repositórios").performScrollTo().performClick()
 
+            scrollListTo(hasTestTag("repo_card_401"))
             compose.waitUntil(10_000) {
                 graphqlRequests.get() >= 2 &&
                     compose.onAllNodesWithText("1 PRs abertos · 1 verdes para merge · 0 para revisar").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+            compose.onNodeWithTag("repo_pull_summary", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -408,21 +417,30 @@ class RefreshUiTest {
                 }
             }
 
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("repo_pull_summaries_retry").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("alice/nonblocking-repo").assertIsDisplayed()
-            compose.onNodeWithTag("repo_pull_summaries_error").assertIsDisplayed()
+            scrollListTo(hasTestTag("repo_card_402"))
+            compose.onNodeWithText("alice/nonblocking-repo").performScrollTo().assertIsDisplayed()
+            scrollListTo(hasTestTag("repo_pull_summaries_error"))
+            compose.onNodeWithTag("repo_pull_summaries_error").performScrollTo().assertIsDisplayed()
 
             compose.onNodeWithTag("repo_pull_summaries_retry").performClick()
 
+            scrollListTo(hasTestTag("repo_card_402"))
             compose.waitUntil(10_000) {
                 graphqlRequests.get() >= 2 &&
                     compose.onAllNodesWithTag("repo_pull_summaries_error").fetchSemanticsNodes().isEmpty() &&
-                    compose.onAllNodesWithTag("repo_pull_summary").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("repo_pull_summary", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("alice/nonblocking-repo").assertIsDisplayed()
-            compose.onNodeWithTag("repo_pull_summary").assertIsDisplayed()
+            compose.onNodeWithText("alice/nonblocking-repo").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("repo_pull_summary", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    // A lista só compõe o que está perto da área visível: espera o item existir rolando até ele.
+    private fun scrollListTo(matcher: SemanticsMatcher) {
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(matcher)
+            }.isSuccess
         }
     }
 

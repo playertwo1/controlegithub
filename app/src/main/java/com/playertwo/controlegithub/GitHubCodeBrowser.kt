@@ -200,7 +200,7 @@ internal suspend fun loadRepositoryRefs(
     accessToken: String,
     owner: String,
     name: String,
-    defaultBranch: String,
+    defaultBranch: String?,
 ): CodeRefsLoad =
     withContext(Dispatchers.IO) {
         coroutineScope {
@@ -213,7 +213,7 @@ internal suspend fun loadRepositoryRefs(
             } else {
                 val merged =
                     (
-                        listOf(defaultBranch) +
+                        listOfNotNull(defaultBranch?.takeIf(String::isNotBlank)) +
                             (branches as? RefLoad.Found)?.names.orEmpty() +
                             (tags as? RefLoad.Found)?.names.orEmpty()
                     ).distinct()

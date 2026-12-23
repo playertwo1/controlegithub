@@ -157,7 +157,7 @@ internal fun GitHubNotificationsScreen(
     var markReadError by remember(token) { mutableStateOf<String?>(null) }
     var pendingTriageIds by remember(token) { mutableStateOf(emptySet<String>()) }
     var markingAllRead by remember(token) { mutableStateOf(false) }
-    var showMarkAllDialog by remember(token) { mutableStateOf(false) }
+    var showMarkAllDialog by rememberSaveable(token) { mutableStateOf(false) }
     var triageError by remember(token) { mutableStateOf<String?>(null) }
     val isOffline = isOfflineCache || session?.isOffline == true
     val listState = rememberLazyListState()

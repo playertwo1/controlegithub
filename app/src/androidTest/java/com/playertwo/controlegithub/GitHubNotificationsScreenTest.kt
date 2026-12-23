@@ -875,6 +875,42 @@ class GitHubNotificationsScreenTest {
     }
 
     @Test
+    fun markAllReadDialogSurvivesStateRestoration() {
+        NotificationsScreenApi(notificationsJson = NOTIFICATION).use { api ->
+            val client = GitHubHttpClient(api.baseUri)
+            val session = notificationFixtureSession()
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubNotificationsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        session = session,
+                        sessionRestoring = false,
+                        onSessionExpired = {},
+                        onAppearance = {},
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Fixture notification").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("notifications-mark-all-read").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notifications-mark-all-confirm").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restoration.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("notifications-mark-all-confirm").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("notifications-mark-all-confirm").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun offlineModeDisablesTriageControlsAndExplainsWhy() {
         val cache =
             MemoryCacheStoreForNotificationsTest().apply {

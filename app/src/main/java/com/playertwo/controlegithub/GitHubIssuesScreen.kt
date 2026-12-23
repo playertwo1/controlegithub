@@ -173,7 +173,9 @@ internal fun GitHubIssuesScreen(
             }
         }
     }
-    var movingIssue by remember { mutableStateOf<GitHubIssue?>(null) }
+    var movingIssue by rememberSaveable(session?.user?.login, stateSaver = GitHubIssueSaver) {
+        mutableStateOf<GitHubIssue?>(null)
+    }
     var kanbanMapping by remember(session?.user?.login) { mutableStateOf(emptyMap<String, KanbanColumn>()) }
     val listState = rememberLazyListState()
 
