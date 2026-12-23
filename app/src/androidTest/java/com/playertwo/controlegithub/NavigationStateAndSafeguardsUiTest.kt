@@ -9,8 +9,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -120,7 +121,8 @@ class NavigationStateAndSafeguardsUiTest {
 
             // Cancel preserves recent history
             compose.onNodeWithTag("clear_recent_repositories_button").performScrollTo().performClick()
-            compose.onNodeWithText("Limpar histórico?").assertIsDisplayed()
+            // O nó existe antes de a janela do diálogo ser posicionada.
+            compose.waitUntil(10_000) { compose.onNodeWithText("Limpar histórico?").isDisplayed() }
             compose.onNodeWithTag("dismiss_clear_recent_repositories_button").performClick()
             assertEquals(0, recentStore.clearCount)
             compose.onNodeWithTag("home_recent_repositories_section").assertIsDisplayed()
