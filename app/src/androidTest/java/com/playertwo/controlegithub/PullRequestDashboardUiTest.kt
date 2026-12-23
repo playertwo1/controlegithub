@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -25,7 +26,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -152,7 +154,8 @@ class PullRequestDashboardUiTest {
         compose.waitForIdle()
         scrollToText("Mostrando 2 de 12 PRs")
         scrollTo("pull_dashboard_search")
-        compose.onNodeWithTag("pull_dashboard_search").performTextInput("inexistente")
+        // Sem abrir o teclado: ele desloca a janela e o toque seguinte pode errar o botão.
+        compose.onNodeWithTag("pull_dashboard_search").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("inexistente")) }
         compose.waitForIdle()
         scrollToText("Nenhum pull request corresponde")
         compose.onNodeWithTag("pull_dashboard_empty_clear_filters").performClick()
