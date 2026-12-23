@@ -11,10 +11,12 @@ import java.time.format.DateTimeParseException
 
 private const val ACTIONS_HTTP_CREATED = 201
 private const val ACTIONS_HTTP_ACCEPTED = 202
+private const val ACTIONS_HTTP_NO_CONTENT = 204
 private const val ACTIONS_HTTP_UNAUTHORIZED = 401
 private const val ACTIONS_HTTP_FORBIDDEN = 403
 private const val ACTIONS_HTTP_NOT_FOUND = 404
 private const val ACTIONS_HTTP_CONFLICT = 409
+private const val ACTIONS_HTTP_UNPROCESSABLE_ENTITY = 422
 
 private val ACTIVE_WORKFLOW_RUN_STATUSES = setOf("queued", "requested", "waiting", "pending", "in_progress")
 private val RERUN_FAILED_CONCLUSIONS = setOf("failure", "timed_out", "cancelled")
@@ -195,7 +197,7 @@ internal class GitHubActionsRepository(
 ) {
     fun workflows(): GitHubPaginator<GitHubWorkflow> =
         pager(
-            "${repositoryRoute()}/actions/workflows?per_page=50",
+            "${actionsRepositoryRoute(repository)}/actions/workflows?per_page=50",
             ::parseGitHubWorkflows,
             { it.id.toString() },
         )
@@ -204,9 +206,9 @@ internal class GitHubActionsRepository(
         require(workflowId == null || workflowId > 0)
         val route =
             if (workflowId == null) {
-                "${repositoryRoute()}/actions/runs"
+                "${actionsRepositoryRoute(repository)}/actions/runs"
             } else {
-                "${repositoryRoute()}/actions/workflows/$workflowId/runs"
+                "${actionsRepositoryRoute(repository)}/actions/workflows/$workflowId/runs"
             }
         val decode: (String) -> List<GitHubWorkflowRun> = { json ->
             parseGitHubWorkflowRuns(json).also { runs ->
@@ -219,7 +221,7 @@ internal class GitHubActionsRepository(
     fun jobs(runId: Long): GitHubPaginator<GitHubActionJob> {
         require(runId > 0)
         return pager(
-            "${repositoryRoute()}/actions/runs/$runId/jobs?filter=latest&per_page=50",
+            "${actionsRepositoryRoute(repository)}/actions/runs/$runId/jobs?filter=latest&per_page=50",
             { json -> parseGitHubActionJobs(json).also { jobs -> require(jobs.all { it.runId == runId }) } },
             { it.id.toString() },
         )
@@ -227,7 +229,7 @@ internal class GitHubActionsRepository(
 
     fun getRun(runId: Long): GitHubWorkflowRunResult {
         require(runId > 0)
-        val path = "${repositoryRoute()}/actions/runs/$runId"
+        val path = "${actionsRepositoryRoute(repository)}/actions/runs/$runId"
         return when (val result = client.get(path, accessToken = accessToken).execute()) {
             is GitHubHttpResult.Success -> {
                 try {
@@ -264,6 +266,36 @@ internal class GitHubActionsRepository(
         isOffline: Boolean = false,
     ): GitHubActionRunMutationResult = mutateRun(runId, "cancel", isOffline)
 
+    fun dispatchWorkflow(
+        workflowId: Long,
+        ref: String,
+        isOffline: Boolean = false,
+    ): GitHubActionRunMutationResult {
+        require(workflowId > 0)
+        val trimmedRef = ref.trim()
+        require(trimmedRef.isNotEmpty())
+        if (isOffline) return GitHubActionRunMutationResult.Offline
+        val path = "${actionsRepositoryRoute(repository)}/actions/workflows/$workflowId/dispatches"
+        val payload = JSONObject().put("ref", trimmedRef).toString()
+        return when (val result = client.post(path, accessToken = accessToken, jsonBody = payload).execute()) {
+            is GitHubHttpResult.Success -> {
+                if (
+                    result.statusCode == ACTIONS_HTTP_NO_CONTENT ||
+                    result.statusCode == ACTIONS_HTTP_CREATED ||
+                    result.statusCode == ACTIONS_HTTP_ACCEPTED
+                ) {
+                    GitHubActionRunMutationResult.Success(result.statusCode)
+                } else {
+                    GitHubActionRunMutationResult.Failure(GitHubHttpError.UNEXPECTED, result.statusCode)
+                }
+            }
+
+            is GitHubHttpResult.Failure -> {
+                GitHubActionRunMutationResult.Failure(result.error, result.statusCode, result.retryAtEpochMillis)
+            }
+        }
+    }
+
     private fun mutateRun(
         runId: Long,
         actionSuffix: String,
@@ -271,7 +303,7 @@ internal class GitHubActionsRepository(
     ): GitHubActionRunMutationResult {
         require(runId > 0)
         if (isOffline) return GitHubActionRunMutationResult.Offline
-        val path = "${repositoryRoute()}/actions/runs/$runId/$actionSuffix"
+        val path = "${actionsRepositoryRoute(repository)}/actions/runs/$runId/$actionSuffix"
         return when (val result = client.post(path, accessToken = accessToken).execute()) {
             is GitHubHttpResult.Success -> {
                 if (result.statusCode == ACTIONS_HTTP_CREATED || result.statusCode == ACTIONS_HTTP_ACCEPTED) {
@@ -292,12 +324,12 @@ internal class GitHubActionsRepository(
         decode: (String) -> List<T>,
         key: (T) -> String,
     ) = GitHubPaginator(client, path, accessToken, decode, key)
+}
 
-    private fun repositoryRoute(): String {
-        val owner = encodeActionsPathSegment(repository.owner)
-        val name = encodeActionsPathSegment(repository.name)
-        return "/repos/$owner/$name"
-    }
+private fun actionsRepositoryRoute(repository: GitHubRepository): String {
+    val owner = encodeActionsPathSegment(repository.owner)
+    val name = encodeActionsPathSegment(repository.name)
+    return "/repos/$owner/$name"
 }
 
 private fun encodeActionsPathSegment(value: String): String {
@@ -307,6 +339,41 @@ private fun encodeActionsPathSegment(value: String): String {
 
 internal const val WORKFLOW_RUN_MUTATION_OFFLINE_MESSAGE =
     "Modo offline: conecte-se à internet para gerenciar execuções do GitHub Actions."
+
+internal const val WORKFLOW_DISPATCH_OFFLINE_MESSAGE =
+    "Modo offline: conecte-se à internet para executar workflows do GitHub Actions."
+
+internal fun canDispatchWorkflow(workflow: GitHubWorkflow): Boolean = workflow.state.equals("active", ignoreCase = true)
+
+internal fun workflowDispatchSuccessMessage(ref: String): String = "Execução do workflow solicitada em $ref."
+
+internal fun workflowDispatchErrorMessage(
+    error: GitHubHttpError,
+    statusCode: Int?,
+): String {
+    if (error == GitHubHttpError.RATE_LIMITED) return error.userMessage
+    return when (statusCode) {
+        ACTIONS_HTTP_UNAUTHORIZED -> {
+            GitHubHttpError.UNAUTHORIZED.userMessage
+        }
+
+        ACTIONS_HTTP_FORBIDDEN -> {
+            "Você não tem permissão para executar workflows do GitHub Actions neste repositório."
+        }
+
+        ACTIONS_HTTP_NOT_FOUND -> {
+            "Workflow ou referência não encontrados neste repositório."
+        }
+
+        ACTIONS_HTTP_UNPROCESSABLE_ENTITY -> {
+            "Este workflow não aceita execução manual (workflow_dispatch) ou exige parâmetros de entrada."
+        }
+
+        else -> {
+            error.userMessage
+        }
+    }
+}
 
 internal fun canCancelWorkflowRun(run: GitHubWorkflowRun): Boolean {
     val normalizedStatus = run.status.lowercase()

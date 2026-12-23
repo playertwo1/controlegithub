@@ -1,6 +1,7 @@
 package com.playertwo.controlegithub
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -341,6 +342,46 @@ class KanbanUiTest {
             compose.onNodeWithText("Issues").performClick()
             compose.onNodeWithText("Criadas por mim").assertIsSelected()
             compose.onNodeWithText("Todas").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun kanbanMoveDialogSurvivesStateRestoration() {
+        MockIssuesServer().use { server ->
+            val store = TestMemoryKanbanStore()
+            val client = GitHubHttpClient(server.baseUri)
+            val session = fixtureSession("kanban-restore-user")
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubIssuesScreen(
+                        modifier = androidx.compose.ui.Modifier,
+                        client = client,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionStorageError = false,
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        kanbanStore = store,
+                        initialKanban = true,
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("kanban_move_card_18").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("kanban_move_card_18").performClick()
+            compose.onNodeWithText("Mover cartão").assertIsDisplayed()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Mover cartão").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Mover cartão").assertIsDisplayed()
+            compose.onNodeWithTag("kanban_move_target_in_progress").assertIsDisplayed()
         }
     }
 

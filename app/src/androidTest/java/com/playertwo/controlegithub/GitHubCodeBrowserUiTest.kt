@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -273,6 +274,39 @@ class GitHubCodeBrowserUiTest {
             }
             compose.onNodeWithText("example.com", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Cancelar").performClick()
+        }
+    }
+
+    @Test
+    fun refPickerDialogSurvivesStateRestoration() {
+        CodeMock().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                GitHubCodeBrowserScreen(
+                    client = client,
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Branch ou tag").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Branch ou tag").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Branch ou tag").assertIsDisplayed()
         }
     }
 }

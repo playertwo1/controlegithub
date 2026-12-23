@@ -74,9 +74,14 @@ internal fun GitHubCodeBrowserScreen(
     var refs by remember(owner, name) { mutableStateOf(listOfNotNull(defaultBranch)) }
     var refLoadFailed by remember(owner, name, defaultBranch) { mutableStateOf(false) }
     var refRetry by remember(owner, name, defaultBranch) { mutableIntStateOf(0) }
-    var choosingRef by remember { mutableStateOf(false) }
-    var pendingLink by remember { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
-    var browserUnavailable by remember { mutableStateOf(false) }
+    var choosingRef by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
+    var pendingLink by rememberSaveable(
+        owner,
+        name,
+        defaultBranch,
+        stateSaver = GitHubMarkdownExternalLinkSaver,
+    ) { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
+    var browserUnavailable by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
     val context = LocalContext.current
     val offlineReconnect = LocalOfflineReconnect.current
     val activeRef = ref

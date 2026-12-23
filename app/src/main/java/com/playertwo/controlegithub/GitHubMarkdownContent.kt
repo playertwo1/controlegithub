@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -171,11 +172,17 @@ internal fun GitHubMarkdownContent(
     val navigator = LocalGitHubMarkdownNavigator.current
     val imageLoader = LocalGitHubMarkdownImageLoader.current
     val context = LocalContext.current
-    var pendingExternalLink by remember(markdown) { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
-    var activeImagePreview by remember(markdown) {
+    var pendingExternalLink by rememberSaveable(
+        markdown,
+        stateSaver = GitHubMarkdownExternalLinkSaver,
+    ) { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
+    var activeImagePreview by rememberSaveable(
+        markdown,
+        stateSaver = GitHubMarkdownImagePreviewSaver,
+    ) {
         mutableStateOf<Pair<GitHubMarkdownLinkTarget.External, String>?>(null)
     }
-    var browserUnavailable by remember(markdown) { mutableStateOf(false) }
+    var browserUnavailable by rememberSaveable(markdown) { mutableStateOf(false) }
 
     fun openMarkdownTarget(
         target: GitHubMarkdownLinkTarget,

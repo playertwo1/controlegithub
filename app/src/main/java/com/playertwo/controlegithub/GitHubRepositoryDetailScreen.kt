@@ -114,6 +114,7 @@ internal fun GitHubRepositoryDetailScreen(
             onBack = { actionsOpen = false },
             onSessionExpired = { onSessionExpired(session) },
             isOffline = isOffline || (result as? GitHubRepositoryDetailResult.Loaded)?.isOfflineCache == true,
+            defaultBranch = (result as? GitHubRepositoryDetailResult.Loaded)?.detail?.defaultBranch,
         )
         return
     }
@@ -632,6 +633,7 @@ internal fun GitHubRepositoryDetailScreen(
                                         AppRoute.RepositoryActions(
                                             repository = repository,
                                             isOffline = effectiveOffline,
+                                            defaultBranch = displayedDetail.defaultBranch,
                                         ),
                                     )
                                 } else {
