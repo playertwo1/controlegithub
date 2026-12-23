@@ -29,6 +29,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -240,6 +241,16 @@ internal fun GitHubPullRequestsScreen(
                         }
                         IconButton(onClick = { refreshVersion++ }, enabled = !loading) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar pull requests")
+                        }
+                    }
+                }
+                if (appNavigator != null) {
+                    item(key = "pull-requests-dashboard") {
+                        OutlinedButton(
+                            onClick = { appNavigator.push(AppRoute.PullRequestDashboard) },
+                            modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("pulls_open_dashboard"),
+                        ) {
+                            Text("Abrir painel dos meus repositórios")
                         }
                     }
                 }

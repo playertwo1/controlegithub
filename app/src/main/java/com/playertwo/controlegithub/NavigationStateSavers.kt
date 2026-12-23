@@ -62,6 +62,8 @@ internal sealed interface AppRoute {
         val notification: GitHubNotification,
         val isOffline: Boolean = false,
     ) : AppRoute
+
+    data object PullRequestDashboard : AppRoute
 }
 
 internal interface AppNavigator {
@@ -200,6 +202,7 @@ private const val ROUTE_REPO_RELEASES = "REPO_RELEASES"
 private const val ROUTE_ISSUE_DETAIL = "ISSUE_DETAIL"
 private const val ROUTE_PR_DETAIL = "PR_DETAIL"
 private const val ROUTE_NOTIFICATION_DETAIL = "NOTIFICATION_DETAIL"
+private const val ROUTE_PR_DASHBOARD = "PR_DASHBOARD"
 
 private fun MutableList<Any?>.encodeRepository(repo: GitHubRepository) {
     add(repo.id)
@@ -426,6 +429,10 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             encodeNotification(route.notification)
                             add(route.isOffline)
                         }
+
+                        AppRoute.PullRequestDashboard -> {
+                            add(ROUTE_PR_DASHBOARD)
+                        }
                     }
                 }
             }
@@ -512,6 +519,10 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             val isOffline = saved[index + 9] as? Boolean ?: false
                             add(AppRoute.NotificationDetail(notification, isOffline))
                             index += 10
+                        }
+
+                        ROUTE_PR_DASHBOARD -> {
+                            add(AppRoute.PullRequestDashboard)
                         }
 
                         else -> {

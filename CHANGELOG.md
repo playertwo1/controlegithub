@@ -7,6 +7,12 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ---
 
+## [Não publicado]
+
+### Adicionado
+
+- Painel de PRs: situação de todos os pull requests abertos nos repositórios da conta, resumo por repositório, busca, filtros e ordenação, com a última leitura disponível offline.
+
 ## [2.12.0] — 2026-12-20
 
 ### Adicionado

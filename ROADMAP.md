@@ -526,6 +526,18 @@ a prévia visual ou erro explícito se o formato/tamanho for inválido.
 **Evidência:** contrato e registro de C31.1 em `plan/contracts/C31.1.md` e
 `docs/evidence/C31.1.md`.
 
+### C32 — Painel de pull requests
+
+**Entregar:** visão única dos PRs abertos nos repositórios da conta, com situação,
+resumo por repositório, busca, filtros e acesso ao detalhe existente.
+
+**Aceite agregado:** a soma das situações fecha com o total lido; PR sem check não
+aparece como pronto; falha de rede preserva a última leitura com horário; leitura
+parcial é identificada como parcial.
+
+**Evidência:** contrato em `plan/contracts/C32.1.md`; registro em
+`docs/evidence/C32.1.md`.
+
 ## Execução e refinamento
 
 O [backlog](plan/tasks.json) é a fonte única das entregas verificáveis e inclui

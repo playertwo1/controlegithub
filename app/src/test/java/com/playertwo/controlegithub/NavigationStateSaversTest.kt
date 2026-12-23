@@ -209,6 +209,8 @@ class NavigationStateSaversTest {
                 AppRoute.IssueDetail(issue, isOffline = true),
                 AppRoute.PullRequestDetail(pr, isOffline = false),
                 AppRoute.NotificationDetail(notification, isOffline = true),
+                AppRoute.PullRequestDashboard,
+                AppRoute.PullRequestDetail(pr, isOffline = true),
             )
         assertEquals(stack, roundTrip(AppRouteStackSaver, stack))
         assertNull(with(AppRouteStackSaver) { bundlePrimitiveScope.save(emptyList()) })
