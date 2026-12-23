@@ -513,6 +513,9 @@ internal fun GitHubHomeScreen(
             }
         }
         val appNavigator = LocalAppNavigator.current
+        if (appNavigator != null) {
+            HomePullRequestDashboardCard { appNavigator.push(AppRoute.PullRequestDashboard) }
+        }
         var confirmClearHistory by rememberSaveable(session.user.login) { mutableStateOf(false) }
         RecentRepositoriesSection(
             entries = recentRepositories,
@@ -545,6 +548,29 @@ internal fun GitHubHomeScreen(
             )
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun HomePullRequestDashboardCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().testTag("home_pull_dashboard"),
+    ) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Painel de PRs", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Situação dos PRs abertos nos seus repositórios",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
+            Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

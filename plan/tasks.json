@@ -760,6 +760,20 @@
       "contract": "plan/contracts/C31.1.md",
       "evidence": "docs/evidence/C31.1.md",
       "blocked_reason": null
+    },
+    {
+      "id": "C32.1",
+      "checkpoint": "C32",
+      "title": "Painel de pull requests dos repositórios da conta",
+      "depends_on": [
+        "C07.2",
+        "C11.2"
+      ],
+      "status": "IN_PROGRESS",
+      "acceptance": "Painel mostra todos os PRs abertos nos repositórios da conta com situação única por PR, resumo por repositório, busca, filtros e abertura do detalhe, preservando a última leitura em falha de rede.",
+      "contract": "plan/contracts/C32.1.md",
+      "evidence": null,
+      "blocked_reason": null
     }
   ]
 }

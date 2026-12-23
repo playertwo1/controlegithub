@@ -1,5 +1,13 @@
 # Estado do projeto
 
+## Não publicado — Painel de PRs (C32.1, 2026-12-22)
+
+- Nova tela com a situação de todos os PRs abertos nos repositórios da conta, aberta pelo Início e pela área Pull requests. Implementação local, sem commit; tarefa `IN_PROGRESS`.
+- `check_plan.py`, `spotlessCheck`, `detekt`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug` e `testDebugUnitTest` (463/463): **PASS**. `PullRequestDashboardUiTest` no emulador API 36: **PASS** (14/14). `NavigationTest`: **PASS** (7/7).
+- Suíte instrumentada completa: **NOT PASS**. Quatro testes de telas não alteradas falham; um deles já falhava no CI da `main`. A comparação com o código-base ficou **NOT_RUN**.
+- `clean assembleRelease` local com R8: **PASS** (2.379.298 bytes, certificado de produção; não publicado). Auditoria independente por leitura do código: **PASS** na segunda rodada.
+- Conta real no app, TalkBack e aparelho físico: **NOT_RUN**. Próxima ação: rodar os quatro testes no código-base `870ae2a`. Detalhes em `docs/evidence/C32.1.md`.
+
 ## Release v2.12.0 (2026-12-20)
 
 - PR #58 mesclada na `main` com resumo de PRs por repositório, aba Pull requests padrão, veredito de CI no topo, botão **Abrir no navegador** e lista cronológica de PRs com idade, além das novidades já mescladas desde a `v2.11.0` (#56, #62, #63, #66, #67, #68).

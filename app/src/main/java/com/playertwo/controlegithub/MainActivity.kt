@@ -1001,6 +1001,23 @@ internal fun ControleApp(
                                                     isActive = isActive,
                                                 )
                                             }
+
+                                            AppRoute.PullRequestDashboard -> {
+                                                PullRequestDashboardScreen(
+                                                    modifier = Modifier,
+                                                    client = apiClient,
+                                                    session = activeSession,
+                                                    onBack = popRoute,
+                                                    onOpenPullRequest = {
+                                                        val offline = activeSession.isOffline
+                                                        appNavigator.push(AppRoute.PullRequestDetail(it, offline))
+                                                    },
+                                                    onSessionExpired = onSessionExpired,
+                                                    onAppearance = { appearanceOpen = true },
+                                                    cacheStore = cacheStore,
+                                                    isActive = isActive,
+                                                )
+                                            }
                                         }
                                     }
                                 }

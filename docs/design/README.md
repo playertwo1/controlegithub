@@ -91,6 +91,23 @@ para distinguir o que foi verificado.
 | 35 | Carregamento inicial | F1 |
 | 36 | Limite da API | F1/F2 |
 
+## Painel de PRs (C32.1)
+
+Diferente das pranchas acima, estas imagens são capturas da tela Compose
+implementada, feitas em emulador por `PullRequestDashboardUiTest`. Contas,
+repositórios e pull requests são **fictícios**.
+
+| Resumo | Repositórios | Lista | Filtro |
+|---|---|---|---|
+| ![Resumo, tema escuro](painel-prs/01-resumo-escuro.webp) | ![Barras por repositório, tema escuro](painel-prs/02-repositorios-escuro.webp) | ![Lista agrupada, tema escuro](painel-prs/03-lista-escuro.webp) | ![Filtro Falhando, tema escuro](painel-prs/04-filtro-falhando-escuro.webp) |
+
+| Resumo claro | Lista clara | Falha de rede com leitura salva |
+|---|---|---|
+| ![Resumo, tema claro](painel-prs/05-resumo-claro.webp) | ![Lista, tema claro](painel-prs/06-lista-claro.webp) | ![Erro de conexão mantendo a última leitura](painel-prs/07-falha-com-leitura-salva-escuro.webp) |
+
+Para refazer: rode a classe com o argumento `referenceImages=true` e copie os
+arquivos `painel-prs-*.png` da pasta externa do app.
+
 ## Fluxos e interpretação
 
 Entrada → código → conta → painel. Repos → filtros → detalhe → atividade/Actions.
