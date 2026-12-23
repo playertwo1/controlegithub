@@ -474,6 +474,34 @@ class NavigationStateAndSafeguardsUiTest {
         }
     }
 
+    @Test
+    fun markdownExternalLinkDialogSurvivesStateRestoration() {
+        val restorationTester = StateRestorationTester(compose)
+        restorationTester.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                GitHubMarkdownContent(
+                    markdown = "Consulte a [Documentação externa](https://example.com/guia).",
+                )
+            }
+        }
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Documentação externa", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Documentação externa", substring = true).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Abrir link externo?").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Abrir link externo?").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Abrir link externo?").assertIsDisplayed()
+        compose.onNodeWithText("example.com").assertIsDisplayed()
+    }
+
     private class SimpleMockServer : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<String>()

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +78,7 @@ internal fun GitHubActionsScreen(
     isOffline: Boolean = false,
     isActive: Boolean = true,
     initialSelectedRun: GitHubWorkflowRun? = null,
+    defaultBranch: String? = null,
 ) {
     val offlineReconnect = LocalOfflineReconnect.current
     val scope = rememberCoroutineScope()
@@ -96,6 +99,19 @@ internal fun GitHubActionsScreen(
     var pendingMutation by remember(selectedRun?.id) { mutableStateOf<GitHubWorkflowRunAction?>(null) }
     var actionFeedback by rememberSaveable(selectedRun?.id) { mutableStateOf<String?>(null) }
     var actionError by rememberSaveable(selectedRun?.id) { mutableStateOf<String?>(null) }
+    var showDispatchDialog by rememberSaveable(selectedWorkflow?.id) { mutableStateOf(false) }
+    var selectedDispatchRef by rememberSaveable(selectedWorkflow?.id, defaultBranch) {
+        mutableStateOf(defaultBranch?.takeIf(String::isNotBlank) ?: "")
+    }
+    var dispatchingWorkflow by remember(selectedWorkflow?.id) { mutableStateOf(false) }
+    var dispatchFeedback by rememberSaveable(selectedWorkflow?.id) { mutableStateOf<String?>(null) }
+    var dispatchError by rememberSaveable(selectedWorkflow?.id) { mutableStateOf<String?>(null) }
+    var dispatchRefs by remember(repository.id, defaultBranch) {
+        mutableStateOf(listOfNotNull(defaultBranch?.takeIf(String::isNotBlank)))
+    }
+    var dispatchRefsLoading by remember(repository.id) { mutableStateOf(false) }
+    var dispatchRefsLoadFailed by remember(repository.id) { mutableStateOf(false) }
+    var dispatchRefsRetry by remember(repository.id) { mutableIntStateOf(0) }
     val actions =
         remember(client, accessToken, repository) {
             GitHubActionsRepository(client, accessToken, repository)
@@ -185,6 +201,81 @@ internal fun GitHubActionsScreen(
         }
     }
 
+    fun executeWorkflowDispatch(
+        workflow: GitHubWorkflow,
+        ref: String,
+    ) {
+        val chosenRef = ref.trim()
+        if (dispatchingWorkflow || chosenRef.isEmpty()) return
+        dispatchingWorkflow = true
+        dispatchError = null
+        dispatchFeedback = null
+        scope.launch {
+            try {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        actions.dispatchWorkflow(workflow.id, chosenRef, isOffline = isOffline)
+                    }
+                if (selectedWorkflow?.id != workflow.id) return@launch
+                when (result) {
+                    is GitHubActionRunMutationResult.Success -> {
+                        dispatchFeedback = workflowDispatchSuccessMessage(chosenRef)
+                        refreshVersion++
+                    }
+
+                    GitHubActionRunMutationResult.Offline -> {
+                        dispatchError = WORKFLOW_DISPATCH_OFFLINE_MESSAGE
+                    }
+
+                    is GitHubActionRunMutationResult.Failure -> {
+                        dispatchError = workflowDispatchErrorMessage(result.error, result.statusCode)
+                        if (result.error == GitHubHttpError.UNAUTHORIZED) {
+                            reportSessionExpired()
+                        }
+                    }
+                }
+            } finally {
+                if (selectedWorkflow?.id == workflow.id) {
+                    dispatchingWorkflow = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(repository.owner, repository.name, accessToken, isOffline, showDispatchDialog, dispatchRefsRetry) {
+        if (!showDispatchDialog || isOffline) {
+            dispatchRefsLoading = false
+            return@LaunchedEffect
+        }
+        dispatchRefsLoading = true
+        dispatchRefsLoadFailed = false
+        try {
+            val loaded =
+                loadRepositoryRefs(
+                    client = client,
+                    accessToken = accessToken,
+                    owner = repository.owner,
+                    name = repository.name,
+                    defaultBranch = defaultBranch,
+                )
+            when (loaded) {
+                CodeRefsLoad.Unauthorized -> {
+                    reportSessionExpired()
+                }
+
+                is CodeRefsLoad.Loaded -> {
+                    dispatchRefsLoadFailed = loaded.partialFailure
+                    dispatchRefs = loaded.refs
+                    if (selectedDispatchRef.isBlank() && loaded.refs.isNotEmpty()) {
+                        selectedDispatchRef = loaded.refs.first()
+                    }
+                }
+            }
+        } finally {
+            dispatchRefsLoading = false
+        }
+    }
+
     fun back() {
         when {
             selectedJob != null -> {
@@ -227,7 +318,11 @@ internal fun GitHubActionsScreen(
                         refreshVersion++
                     }
                 },
-                enabled = !activeLoading && pendingMutation == null && (!isOffline || offlineReconnect != null),
+                enabled =
+                    !activeLoading &&
+                        pendingMutation == null &&
+                        !dispatchingWorkflow &&
+                        (!isOffline || offlineReconnect != null),
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = if (selectedJob != null) "Atualizar logs" else "Atualizar Actions")
             }
@@ -351,13 +446,27 @@ internal fun GitHubActionsScreen(
             }
 
             selectedWorkflow != null || allRuns -> {
-                selectedWorkflow?.let { workflow ->
-                    Text(
-                        "Execuções de ${workflow.name}",
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                val workflow = selectedWorkflow
+                val workflowHeader: (@Composable () -> Unit)? =
+                    workflow?.let { currentWorkflow ->
+                        {
+                            WorkflowRunsHeader(
+                                workflow = currentWorkflow,
+                                isOffline = isOffline,
+                                isDispatching = dispatchingWorkflow,
+                                dispatchFeedback = dispatchFeedback,
+                                dispatchError = dispatchError,
+                                onRunWorkflowClick = {
+                                    if (selectedDispatchRef.isBlank()) {
+                                        selectedDispatchRef =
+                                            defaultBranch?.takeIf(String::isNotBlank)
+                                                ?: dispatchRefs.firstOrNull().orEmpty()
+                                    }
+                                    showDispatchDialog = true
+                                },
+                            )
+                        }
+                    }
                 val pager =
                     remember(actions, refreshVersion, selectedWorkflow?.id, allRuns) {
                         actions.runs(selectedWorkflow?.id)
@@ -373,9 +482,30 @@ internal fun GitHubActionsScreen(
                             "Este workflow ainda não tem execuções."
                         },
                     onLoadingChange = { activeLoading = it },
-                    onSessionExpired = onSessionExpired,
+                    onSessionExpired = ::reportSessionExpired,
+                    headerContent = workflowHeader,
                 ) { run ->
                     RunCard(run, selectedWorkflow?.name ?: run.workflowName ?: "Workflow", { selectedRun = run })
+                }
+                if (workflow != null && showDispatchDialog) {
+                    WorkflowDispatchDialog(
+                        workflow = workflow,
+                        repository = repository,
+                        refs = dispatchRefs,
+                        selectedRef = selectedDispatchRef,
+                        refsLoading = dispatchRefsLoading,
+                        refsLoadFailed = dispatchRefsLoadFailed,
+                        isOffline = isOffline,
+                        isDispatching = dispatchingWorkflow,
+                        onSelectRef = { selectedDispatchRef = it },
+                        onRetryRefs = { dispatchRefsRetry++ },
+                        onConfirm = {
+                            val chosenRef = selectedDispatchRef
+                            showDispatchDialog = false
+                            executeWorkflowDispatch(workflow, chosenRef)
+                        },
+                        onDismiss = { showDispatchDialog = false },
+                    )
                 }
             }
 
@@ -404,6 +534,164 @@ internal fun GitHubActionsScreen(
             }
         }
     }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun WorkflowRunsHeader(
+    workflow: GitHubWorkflow,
+    isOffline: Boolean,
+    isDispatching: Boolean,
+    dispatchFeedback: String?,
+    dispatchError: String?,
+    onRunWorkflowClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "Execuções de ${workflow.name}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (canDispatchWorkflow(workflow)) {
+            Button(
+                onClick = onRunWorkflowClick,
+                enabled = !isOffline && !isDispatching,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("actions_dispatch_workflow_button"),
+            ) {
+                WorkflowRunActionButtonContent(
+                    label = "Executar workflow",
+                    submittingLabel = "Executando…",
+                    isSubmitting = isDispatching,
+                    isPrimary = true,
+                )
+            }
+        }
+        dispatchFeedback?.let { feedback ->
+            AccessibleStatusBanner(
+                text = feedback,
+                isError = false,
+                leadingIcon = Icons.Outlined.Info,
+                modifier = Modifier.testTag("actions_dispatch_status_banner"),
+            )
+        }
+        dispatchError?.let { errorMessage ->
+            AccessibleStatusBanner(
+                text = errorMessage,
+                isError = true,
+                modifier = Modifier.testTag("actions_dispatch_error_banner"),
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+private fun WorkflowDispatchDialog(
+    workflow: GitHubWorkflow,
+    repository: GitHubRepository,
+    refs: List<String>,
+    selectedRef: String,
+    refsLoading: Boolean,
+    refsLoadFailed: Boolean,
+    isOffline: Boolean,
+    isDispatching: Boolean,
+    onSelectRef: (String) -> Unit,
+    onRetryRefs: () -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("actions_dispatch_dialog"),
+        title = { Text("Executar workflow") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Selecione a branch ou tag para executar ${workflow.name} em ${repository.fullName}.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (refsLoadFailed) {
+                    AccessibleStatusBanner(
+                        text = "Não foi possível carregar todas as branches e tags.",
+                        isError = true,
+                        actionLabel = "Tentar novamente",
+                        actionTestTag = "actions_dispatch_refs_retry_button",
+                        onAction = onRetryRefs,
+                        modifier = Modifier.testTag("actions_dispatch_refs_error_banner"),
+                    )
+                }
+                when {
+                    refsLoading && refs.isEmpty() -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Carregando branches e tags…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    refs.isEmpty() -> {
+                        Text(
+                            "Nenhuma branch ou tag disponível.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    else -> {
+                        Column(
+                            modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            refs.forEach { refItem ->
+                                val isSelected = refItem == selectedRef
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .minTouchTargetHeight()
+                                            .clickable { onSelectRef(refItem) }
+                                            .padding(horizontal = 4.dp)
+                                            .testTag("actions_dispatch_ref_$refItem"),
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = null,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = refItem,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !isOffline && !isDispatching && selectedRef.isNotBlank(),
+                modifier = Modifier.minTouchTargetHeight().testTag("actions_dispatch_confirm_button"),
+            ) {
+                Text("Executar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minTouchTargetHeight().testTag("actions_dispatch_dismiss_button"),
+            ) {
+                Text("Cancelar")
+            }
+        },
+    )
 }
 
 @Suppress("LongParameterList")

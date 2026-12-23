@@ -22,6 +22,7 @@ internal sealed interface AppRoute {
     data class RepositoryActions(
         val repository: GitHubRepository,
         val isOffline: Boolean = false,
+        val defaultBranch: String? = null,
     ) : AppRoute
 
     data class RepositoryCreateIssue(
@@ -378,6 +379,7 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                             add(ROUTE_REPO_ACTIONS)
                             encodeRepository(route.repository)
                             add(route.isOffline)
+                            add(route.defaultBranch)
                         }
 
                         is AppRoute.RepositoryCreateIssue -> {
@@ -445,11 +447,12 @@ internal val AppRouteStackSaver: Saver<List<AppRoute>, Any> =
                         }
 
                         ROUTE_REPO_ACTIONS -> {
-                            if (index + 14 > saved.size) return@listSaver emptyList()
+                            if (index + 15 > saved.size) return@listSaver emptyList()
                             val repo = decodeRepository(saved, index) ?: return@listSaver emptyList()
                             val isOffline = saved[index + 13] as? Boolean ?: return@listSaver emptyList()
-                            add(AppRoute.RepositoryActions(repo, isOffline = isOffline))
-                            index += 14
+                            val defaultBranch = saved[index + 14] as? String
+                            add(AppRoute.RepositoryActions(repo, isOffline = isOffline, defaultBranch = defaultBranch))
+                            index += 15
                         }
 
                         ROUTE_REPO_CREATE_ISSUE -> {
@@ -789,6 +792,41 @@ internal val GitHubActionJobSaver: Saver<GitHubActionJob?, Any> =
                 status = status,
                 conclusion = conclusion,
             )
+        },
+    )
+
+internal val GitHubMarkdownExternalLinkSaver: Saver<GitHubMarkdownLinkTarget.External?, Any> =
+    listSaver(
+        save = { target ->
+            if (target == null) {
+                emptyList()
+            } else {
+                listOf(target.url, target.host)
+            }
+        },
+        restore = { saved ->
+            if (saved.size < 2) return@listSaver null
+            val url = saved[0] as? String ?: return@listSaver null
+            val host = saved[1] as? String ?: return@listSaver null
+            GitHubMarkdownLinkTarget.External(url = url, host = host)
+        },
+    )
+
+internal val GitHubMarkdownImagePreviewSaver: Saver<Pair<GitHubMarkdownLinkTarget.External, String>?, Any> =
+    listSaver(
+        save = { preview ->
+            if (preview == null) {
+                emptyList()
+            } else {
+                listOf(preview.first.url, preview.first.host, preview.second)
+            }
+        },
+        restore = { saved ->
+            if (saved.size < 3) return@listSaver null
+            val url = saved[0] as? String ?: return@listSaver null
+            val host = saved[1] as? String ?: return@listSaver null
+            val label = saved[2] as? String ?: return@listSaver null
+            GitHubMarkdownLinkTarget.External(url = url, host = host) to label
         },
     )
 

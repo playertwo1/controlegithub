@@ -1,6 +1,7 @@
 package com.playertwo.controlegithub
 
 import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -245,6 +246,88 @@ class GitHubActionsTest {
         }
     }
 
+    @Test
+    fun canDispatchWorkflowMatchesActiveStateOnly() {
+        assertTrue(canDispatchWorkflow(GitHubWorkflow(1L, "CI", ".github/workflows/ci.yml", "active")))
+        assertTrue(canDispatchWorkflow(GitHubWorkflow(1L, "CI", ".github/workflows/ci.yml", "ACTIVE")))
+        assertFalse(canDispatchWorkflow(GitHubWorkflow(1L, "CI", ".github/workflows/ci.yml", "disabled_manually")))
+        assertFalse(canDispatchWorkflow(GitHubWorkflow(1L, "CI", ".github/workflows/ci.yml", "disabled_inactivity")))
+    }
+
+    @Test
+    fun dispatchWorkflowSendsEncodedPathJsonRefAndAccepts204_201_202() {
+        val specialRepo =
+            sampleRepository.copy(
+                owner = "owner with space",
+                name = "repo+name",
+                fullName = "owner with space/repo+name",
+            )
+        for (status in listOf(204, 201, 202)) {
+            fixture(status = status, body = "").use { fixture ->
+                val actions = GitHubActionsRepository(fixture.client(), "test-token", specialRepo)
+
+                val result = actions.dispatchWorkflow(workflowId = 42L, ref = "release/v1.0-\"beta\"")
+
+                assertEquals(GitHubActionRunMutationResult.Success(status), result)
+                assertEquals(1, fixture.requestCount)
+                assertEquals("POST", fixture.requestMethod.get())
+                assertEquals(
+                    "/repos/owner%20with%20space/repo%2Bname/actions/workflows/42/dispatches",
+                    fixture.requestPath.get(),
+                )
+                assertEquals("Bearer test-token", fixture.authorizationHeader.get())
+                val json = JSONObject(fixture.requestBody.get())
+                assertEquals("release/v1.0-\"beta\"", json.getString("ref"))
+            }
+        }
+    }
+
+    @Test
+    fun dispatchWorkflowShortCircuitsWhenOfflineWithoutNetworkCall() =
+        fixture(status = 204, body = "").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val result = actions.dispatchWorkflow(workflowId = 42L, ref = "main", isOffline = true)
+
+            assertEquals(GitHubActionRunMutationResult.Offline, result)
+            assertEquals(0, fixture.requestCount)
+        }
+
+    @Test
+    fun dispatchWorkflowErrorMappingHandles401_403_404_422AndRateLimit() {
+        val cases =
+            listOf(
+                Triple(401, GitHubHttpError.UNAUTHORIZED, "sessão expirou"),
+                Triple(403, GitHubHttpError.FORBIDDEN, "permissão"),
+                Triple(404, GitHubHttpError.NOT_FOUND, "não encontrados"),
+                Triple(422, GitHubHttpError.UNEXPECTED, "workflow_dispatch"),
+            )
+
+        for ((status, expectedError, expectedSnippet) in cases) {
+            fixture(status = status, body = """{"message":"error $status"}""").use { fixture ->
+                val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+                val result = actions.dispatchWorkflow(workflowId = 42L, ref = "main")
+
+                assertTrue("Expected Failure for HTTP $status", result is GitHubActionRunMutationResult.Failure)
+                val failure = result as GitHubActionRunMutationResult.Failure
+                assertEquals(status, failure.statusCode)
+                assertEquals(expectedError, failure.error)
+                val message = workflowDispatchErrorMessage(failure.error, failure.statusCode)
+                assertTrue(
+                    "Expected '$expectedSnippet' in '$message'",
+                    message.contains(expectedSnippet, ignoreCase = true),
+                )
+            }
+        }
+
+        val rateLimited403 =
+            workflowDispatchErrorMessage(
+                error = GitHubHttpError.RATE_LIMITED,
+                statusCode = 403,
+            )
+        assertEquals(GitHubHttpError.RATE_LIMITED.userMessage, rateLimited403)
+    }
+
     private fun sampleRun(
         status: String,
         conclusion: String?,
@@ -272,6 +355,7 @@ class GitHubActionsTest {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requestPath = AtomicReference("")
         val requestMethod = AtomicReference("")
+        val requestBody = AtomicReference("")
         val authorizationHeader = AtomicReference("")
 
         @Volatile var requestCount = 0
@@ -283,11 +367,15 @@ class GitHubActionsTest {
                 requestMethod.set(exchange.requestMethod)
                 requestPath.set(exchange.requestURI.rawPath)
                 authorizationHeader.set(exchange.requestHeaders.getFirst("Authorization") ?: "")
-                exchange.requestBody.use { it.readBytes() }
+                requestBody.set(exchange.requestBody.use { String(it.readBytes(), Charsets.UTF_8) })
                 val bytes = body.toByteArray(Charsets.UTF_8)
                 exchange.responseHeaders.add("Content-Type", "application/json")
-                exchange.sendResponseHeaders(status, bytes.size.toLong())
-                exchange.responseBody.use { it.write(bytes) }
+                if (status == 204) {
+                    exchange.sendResponseHeaders(status, -1L)
+                } else {
+                    exchange.sendResponseHeaders(status, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
             }
             server.start()
         }

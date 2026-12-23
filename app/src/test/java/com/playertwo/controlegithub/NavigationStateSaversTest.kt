@@ -201,7 +201,7 @@ class NavigationStateSaversTest {
         val stack =
             listOf(
                 AppRoute.RepositoryDetail(repo, isOffline = true, backContentDescription = "Voltar aos avisos"),
-                AppRoute.RepositoryActions(repo),
+                AppRoute.RepositoryActions(repo, defaultBranch = "main"),
                 AppRoute.RepositoryCreateIssue("playertwo1/controlegithub", isOffline = false),
                 AppRoute.RepositoryWork(repo, isOffline = true),
                 AppRoute.RepositoryCodeBrowser("playertwo1", "controlegithub", "main", isOffline = false),
@@ -213,5 +213,19 @@ class NavigationStateSaversTest {
         assertEquals(stack, roundTrip(AppRouteStackSaver, stack))
         assertNull(with(AppRouteStackSaver) { bundlePrimitiveScope.save(emptyList()) })
         assertEquals(emptyList<AppRoute>(), AppRouteStackSaver.restore(emptyList<Any>()))
+    }
+
+    @Test
+    fun gitHubMarkdownDialogSaversRoundTripAndRejectMalformedPayloads() {
+        val link = GitHubMarkdownLinkTarget.External(url = "https://example.com/docs", host = "example.com")
+        val preview = link to "Diagrama de arquitetura"
+
+        assertEquals(link, roundTrip(GitHubMarkdownExternalLinkSaver, link))
+        assertNull(roundTrip(GitHubMarkdownExternalLinkSaver, null))
+        assertNull(GitHubMarkdownExternalLinkSaver.restore(listOf("only-url")))
+
+        assertEquals(preview, roundTrip(GitHubMarkdownImagePreviewSaver, preview))
+        assertNull(roundTrip(GitHubMarkdownImagePreviewSaver, null))
+        assertNull(GitHubMarkdownImagePreviewSaver.restore(listOf("https://example.com/img.png", "example.com")))
     }
 }

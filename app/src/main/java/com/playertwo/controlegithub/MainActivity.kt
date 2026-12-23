@@ -877,6 +877,7 @@ internal fun ControleApp(
                                                     onSessionExpired = { onSessionExpired(activeSession) },
                                                     isOffline = route.isOffline || activeSession.isOffline,
                                                     isActive = isActive,
+                                                    defaultBranch = route.defaultBranch,
                                                 )
                                             }
 

@@ -4,6 +4,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -253,6 +254,182 @@ class GitHubActionsRunControlsUiTest {
         }
     }
 
+    @Test
+    fun activeWorkflowDispatchesOnSelectedBranchAndRefreshesRuns() {
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+        ).use { server ->
+            val client = server.client()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_workflow_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").assertIsEnabled().performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_ref_main").assertIsDisplayed()
+            compose.onNodeWithTag("actions_dispatch_ref_v1.0.0").assertIsDisplayed()
+            compose.onNodeWithTag("actions_dispatch_ref_release").performClick()
+            compose.onNodeWithTag("actions_dispatch_confirm_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_status_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Execução do workflow solicitada em release.").assertIsDisplayed()
+            assertTrue(
+                server.requests.any {
+                    it.startsWith("POST /repos/playertwo1/controlegithub/actions/workflows/42/dispatches ")
+                },
+            )
+            assertTrue(server.requestBodies.any { it.contains("\"ref\":\"release\"") })
+            assertTrue(
+                server.requests.count {
+                    it.startsWith("GET /repos/playertwo1/controlegithub/actions/workflows/42/runs")
+                } >= 2,
+            )
+        }
+    }
+
+    @Test
+    fun workflowDispatchUnprocessableShowsLocalizedMessage() {
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+            mutationHttpStatus = 422,
+        ).use { server ->
+            val client = server.client()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_workflow_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_confirm_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_confirm_button").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_error_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("workflow_dispatch", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun inactiveWorkflowHidesDispatchButton() {
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+        ).use { server ->
+            val client = server.client()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Nightly Disabled").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Nightly Disabled").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Execuções de Nightly Disabled").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun workflowDispatchDialogSurvivesStateRestoration() {
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+        ).use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_workflow_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_ref_release").performClick()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_dialog").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("actions_dispatch_confirm_button").assertIsEnabled()
+        }
+    }
+
     private class ActionsControlMockServer(
         initialStatus: String,
         initialConclusion: String?,
@@ -262,6 +439,7 @@ class GitHubActionsRunControlsUiTest {
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<String>()
+        val requestBodies = CopyOnWriteArrayList<String>()
 
         @Volatile private var closed = false
 
@@ -299,19 +477,31 @@ class GitHubActionsRunControlsUiTest {
                     contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
                 }
             }
-            if (contentLength > 0) {
-                var remaining = contentLength
-                val buffer = ByteArray(contentLength)
-                while (remaining > 0) {
-                    val read = input.read(buffer, 0, remaining)
-                    if (read <= 0) break
-                    remaining -= read
+            val bodyText =
+                if (contentLength > 0) {
+                    var remaining = contentLength
+                    val buffer = ByteArray(contentLength)
+                    var offset = 0
+                    while (remaining > 0) {
+                        val read = input.read(buffer, offset, remaining)
+                        if (read <= 0) break
+                        offset += read
+                        remaining -= read
+                    }
+                    String(buffer, 0, offset, StandardCharsets.UTF_8)
+                } else {
+                    ""
                 }
-            }
             requests.add(firstLine)
+            if (bodyText.isNotEmpty()) requestBodies.add(bodyText)
 
             val (status, responseBody) =
                 when {
+                    firstLine.startsWith("POST ") && firstLine.contains("/dispatches") -> {
+                        val code = mutationHttpStatus ?: 204
+                        code to if (code == 204) "" else """{"message":"dispatch error"}"""
+                    }
+
                     firstLine.startsWith("POST ") -> {
                         val code = mutationHttpStatus ?: if (firstLine.contains("/cancel")) 202 else 201
                         if (code in 200..299) {
@@ -319,6 +509,24 @@ class GitHubActionsRunControlsUiTest {
                             currentConclusion = postMutationConclusion
                         }
                         code to "{}"
+                    }
+
+                    firstLine.contains("/branches") -> {
+                        200 to """[{"name":"main"},{"name":"release"}]"""
+                    }
+
+                    firstLine.contains("/tags") -> {
+                        200 to """[{"name":"v1.0.0"}]"""
+                    }
+
+                    firstLine.contains("/actions/workflows/42/runs") || firstLine.contains("/actions/workflows/43/runs") -> {
+                        200 to
+                            """{"total_count":1,"workflow_runs":[{"id":9001,"workflow_id":42,"name":"CI Android","run_number":17,"event":"workflow_dispatch","status":"$currentStatus","conclusion":${conclusionJson(currentConclusion)},"head_branch":"main"}]}"""
+                    }
+
+                    firstLine.contains("/actions/workflows") -> {
+                        200 to
+                            """{"total_count":2,"workflows":[{"id":42,"name":"CI Android","path":".github/workflows/android.yml","state":"active"},{"id":43,"name":"Nightly Disabled","path":".github/workflows/nightly.yml","state":"disabled_manually"}]}"""
                     }
 
                     firstLine.contains("/jobs") -> {
