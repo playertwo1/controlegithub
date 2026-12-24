@@ -6,6 +6,8 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val DEFAULT_ACCEPT_HEADER = "application/vnd.github+json"
+
 internal sealed interface GitHubHttpResult {
     data class Success(
         val statusCode: Int,
@@ -111,7 +113,7 @@ internal class GitHubHttpClient(
         path: String,
         accessToken: String? = null,
         ifNoneMatch: String? = null,
-        accept: String? = null,
+        accept: String = DEFAULT_ACCEPT_HEADER,
     ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
@@ -119,14 +121,15 @@ internal class GitHubHttpClient(
         val target = baseUrl.resolve(path.removePrefix("/"))
         require(sameOrigin(baseUrl, target))
         return GitHubHttpCall(
-            target,
-            accessToken,
-            connectTimeoutMillis,
-            readTimeoutMillis,
-            rateLimitGate,
-            "GET",
-            ifNoneMatch,
-        ).apply { accept?.let(::withAccept) }
+            url = target,
+            accessToken = accessToken,
+            connectTimeoutMillis = connectTimeoutMillis,
+            readTimeoutMillis = readTimeoutMillis,
+            rateLimitGate = rateLimitGate,
+            method = "GET",
+            ifNoneMatch = ifNoneMatch,
+            accept = accept,
+        )
     }
 
     fun patch(
@@ -199,138 +202,135 @@ internal class GitHubHttpClient(
     ): Boolean = base.scheme == target.scheme && base.host == target.host && base.port == target.port
 }
 
-internal class GitHubHttpCall internal constructor(
-    private val url: URI,
-    private val accessToken: String?,
-    private val connectTimeoutMillis: Int,
-    private val readTimeoutMillis: Int,
-    private val rateLimitGate: GitHubRateLimitGate,
-    private val method: String = "GET",
-    private val ifNoneMatch: String? = null,
-    private val jsonBody: String? = null,
-) {
-    private val cancelled = AtomicBoolean(false)
+internal class GitHubHttpCall
+    @Suppress("LongParameterList")
+    internal constructor(
+        private val url: URI,
+        private val accessToken: String?,
+        private val connectTimeoutMillis: Int,
+        private val readTimeoutMillis: Int,
+        private val rateLimitGate: GitHubRateLimitGate,
+        private val method: String = "GET",
+        private val ifNoneMatch: String? = null,
+        private val jsonBody: String? = null,
+        private val accept: String = DEFAULT_ACCEPT_HEADER,
+    ) {
+        private val cancelled = AtomicBoolean(false)
 
-    @Volatile
-    private var connection: HttpURLConnection? = null
+        @Volatile
+        private var connection: HttpURLConnection? = null
 
-    @Volatile
-    private var acceptHeader: String = DEFAULT_ACCEPT
-
-    internal fun withAccept(value: String): GitHubHttpCall = apply { acceptHeader = value }
-
-    fun cancel() {
-        cancelled.set(true)
-        connection?.disconnect()
-    }
-
-    fun execute(): GitHubHttpResult {
-        if (cancelled.get()) return GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
-        rateLimitGate.retryAtEpochMillis()?.let {
-            return GitHubHttpResult.Failure(GitHubHttpError.RATE_LIMITED, retryAtEpochMillis = it)
+        fun cancel() {
+            cancelled.set(true)
+            connection?.disconnect()
         }
 
-        var activeConnection: HttpURLConnection? = null
-        return try {
-            activeConnection = url.toURL().openConnection() as HttpURLConnection
-            connection = activeConnection
+        fun execute(): GitHubHttpResult {
             if (cancelled.get()) return GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
-
-            activeConnection.apply {
-                setRequestMethod(this, method)
-                connectTimeout = connectTimeoutMillis
-                readTimeout = readTimeoutMillis
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", acceptHeader)
-                setRequestProperty("X-GitHub-Api-Version", API_VERSION)
-                setRequestProperty("User-Agent", USER_AGENT)
-                accessToken?.let { setRequestProperty("Authorization", "Bearer $it") }
-                ifNoneMatch?.let { setRequestProperty("If-None-Match", it) }
-                if (jsonBody != null) {
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    doOutput = true
-                    val bytes = jsonBody.toByteArray(Charsets.UTF_8)
-                    setFixedLengthStreamingMode(bytes.size)
-                } else if (method == "PATCH" || method == "POST" || method == "PUT") {
-                    doOutput = true
-                    setFixedLengthStreamingMode(0)
-                }
-            }
-            if (jsonBody != null) {
-                val bytes = jsonBody.toByteArray(Charsets.UTF_8)
-                activeConnection.outputStream.use { it.write(bytes) }
-            } else if (method == "PATCH" || method == "POST" || method == "PUT") {
-                activeConnection.outputStream.close()
+            rateLimitGate.retryAtEpochMillis()?.let {
+                return GitHubHttpResult.Failure(GitHubHttpError.RATE_LIMITED, retryAtEpochMillis = it)
             }
 
-            val statusCode = activeConnection.responseCode
-            val headers =
-                GitHubResponseHeaders(
-                    link = activeConnection.getHeaderField("Link"),
-                    retryAfter = activeConnection.getHeaderField("Retry-After"),
-                    rateLimitRemaining = activeConnection.getHeaderField("X-RateLimit-Remaining"),
-                    rateLimitReset = activeConnection.getHeaderField("X-RateLimit-Reset"),
-                    location = activeConnection.getHeaderField("Location"),
-                    etag = activeConnection.getHeaderField("ETag"),
-                )
-            if (cancelled.get()) {
-                GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
-            } else if (statusCode in 200..299 || statusCode == 304) {
-                val body =
-                    if (statusCode == 204 || statusCode == 205 || statusCode == 304) {
-                        ""
-                    } else {
-                        activeConnection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            var activeConnection: HttpURLConnection? = null
+            return try {
+                activeConnection = url.toURL().openConnection() as HttpURLConnection
+                connection = activeConnection
+                if (cancelled.get()) return GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
+
+                activeConnection.apply {
+                    setRequestMethod(this, method)
+                    connectTimeout = connectTimeoutMillis
+                    readTimeout = readTimeoutMillis
+                    instanceFollowRedirects = false
+                    setRequestProperty("Accept", accept)
+                    setRequestProperty("X-GitHub-Api-Version", API_VERSION)
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    accessToken?.let { setRequestProperty("Authorization", "Bearer $it") }
+                    ifNoneMatch?.let { setRequestProperty("If-None-Match", it) }
+                    if (jsonBody != null) {
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        doOutput = true
+                        val bytes = jsonBody.toByteArray(Charsets.UTF_8)
+                        setFixedLengthStreamingMode(bytes.size)
+                    } else if (method == "PATCH" || method == "POST" || method == "PUT") {
+                        doOutput = true
+                        setFixedLengthStreamingMode(0)
                     }
+                }
+                if (jsonBody != null) {
+                    val bytes = jsonBody.toByteArray(Charsets.UTF_8)
+                    activeConnection.outputStream.use { it.write(bytes) }
+                } else if (method == "PATCH" || method == "POST" || method == "PUT") {
+                    activeConnection.outputStream.close()
+                }
+
+                val statusCode = activeConnection.responseCode
+                val headers =
+                    GitHubResponseHeaders(
+                        link = activeConnection.getHeaderField("Link"),
+                        retryAfter = activeConnection.getHeaderField("Retry-After"),
+                        rateLimitRemaining = activeConnection.getHeaderField("X-RateLimit-Remaining"),
+                        rateLimitReset = activeConnection.getHeaderField("X-RateLimit-Reset"),
+                        location = activeConnection.getHeaderField("Location"),
+                        etag = activeConnection.getHeaderField("ETag"),
+                    )
                 if (cancelled.get()) {
                     GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
+                } else if (statusCode in 200..299 || statusCode == 304) {
+                    val body =
+                        if (statusCode == 204 || statusCode == 205 || statusCode == 304) {
+                            ""
+                        } else {
+                            activeConnection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        }
+                    if (cancelled.get()) {
+                        GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
+                    } else {
+                        GitHubHttpResult.Success(statusCode, body, headers)
+                    }
                 } else {
-                    GitHubHttpResult.Success(statusCode, body, headers)
+                    val rateLimited =
+                        statusCode == 429 ||
+                            (
+                                statusCode == 403 &&
+                                    (headers.retryAfter != null || headers.rateLimitRemaining == "0")
+                            )
+                    val error = if (rateLimited) GitHubHttpError.RATE_LIMITED else errorFor(statusCode)
+                    val retryAt = if (rateLimited) rateLimitGate.block(headers) else null
+                    GitHubHttpResult.Failure(error, statusCode, headers, retryAt)
                 }
-            } else {
-                val rateLimited =
-                    statusCode == 429 ||
-                        (
-                            statusCode == 403 &&
-                                (headers.retryAfter != null || headers.rateLimitRemaining == "0")
-                        )
-                val error = if (rateLimited) GitHubHttpError.RATE_LIMITED else errorFor(statusCode)
-                val retryAt = if (rateLimited) rateLimitGate.block(headers) else null
-                GitHubHttpResult.Failure(error, statusCode, headers, retryAt)
+            } catch (_: SocketTimeoutException) {
+                failureUnlessCancelled(GitHubHttpError.TIMEOUT)
+            } catch (_: IOException) {
+                failureUnlessCancelled(GitHubHttpError.NETWORK)
+            } catch (error: RuntimeException) {
+                // disconnect() chamado por cancel() em outra thread pode estourar dentro da conexão
+                // (ex.: NPE em HttpURLConnection.getResponseCode). Sem cancelamento, é erro de verdade.
+                if (!cancelled.get()) throw error
+                GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
+            } finally {
+                activeConnection?.disconnect()
+                connection = null
             }
-        } catch (_: SocketTimeoutException) {
-            failureUnlessCancelled(GitHubHttpError.TIMEOUT)
-        } catch (_: IOException) {
-            failureUnlessCancelled(GitHubHttpError.NETWORK)
-        } catch (error: RuntimeException) {
-            // disconnect() chamado por cancel() em outra thread pode estourar dentro da conexão
-            // (ex.: NPE em HttpURLConnection.getResponseCode). Sem cancelamento, é erro de verdade.
-            if (!cancelled.get()) throw error
-            GitHubHttpResult.Failure(GitHubHttpError.CANCELLED)
-        } finally {
-            activeConnection?.disconnect()
-            connection = null
-        }
-    }
-
-    private fun failureUnlessCancelled(error: GitHubHttpError) = GitHubHttpResult.Failure(if (cancelled.get()) GitHubHttpError.CANCELLED else error)
-
-    private fun errorFor(statusCode: Int): GitHubHttpError =
-        when (statusCode) {
-            401 -> GitHubHttpError.UNAUTHORIZED
-            403 -> GitHubHttpError.FORBIDDEN
-            404 -> GitHubHttpError.NOT_FOUND
-            429 -> GitHubHttpError.RATE_LIMITED
-            in 500..599 -> GitHubHttpError.SERVER
-            else -> GitHubHttpError.UNEXPECTED
         }
 
-    private companion object {
-        const val DEFAULT_ACCEPT = "application/vnd.github+json"
-        const val API_VERSION = "2026-03-10"
-        const val USER_AGENT = "ControleGitHub/0.1.0 (Android)"
+        private fun failureUnlessCancelled(error: GitHubHttpError) = GitHubHttpResult.Failure(if (cancelled.get()) GitHubHttpError.CANCELLED else error)
+
+        private fun errorFor(statusCode: Int): GitHubHttpError =
+            when (statusCode) {
+                401 -> GitHubHttpError.UNAUTHORIZED
+                403 -> GitHubHttpError.FORBIDDEN
+                404 -> GitHubHttpError.NOT_FOUND
+                429 -> GitHubHttpError.RATE_LIMITED
+                in 500..599 -> GitHubHttpError.SERVER
+                else -> GitHubHttpError.UNEXPECTED
+            }
+
+        private companion object {
+            const val API_VERSION = "2026-03-10"
+            const val USER_AGENT = "ControleGitHub/0.1.0 (Android)"
+        }
     }
-}
 
 private fun setRequestMethod(
     connection: HttpURLConnection,

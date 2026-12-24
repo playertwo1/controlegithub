@@ -58,31 +58,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class CodeSearchMode { FILES, CODE }
 
-private data class CodeSearchUiState(
-    val mode: CodeSearchMode,
-    val query: String,
-    val isOffline: Boolean,
-    val activeRef: String?,
-    val defaultBranch: String?,
-    val treeFiles: RepoTreeFiles?,
-    val treeLoading: Boolean,
-    val treeError: String?,
-    val codeResults: List<RepoCodeMatch>,
-    val codeSubmittedQuery: String?,
-    val codeLoading: Boolean,
-    val codeError: String?,
-) {
-    val isNonDefaultRef: Boolean
-        get() = !activeRef.isNullOrBlank() && !defaultBranch.isNullOrBlank() && activeRef != defaultBranch
-}
-
-private const val MAX_SNIPPET_LINES = 3
-
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubCodeBrowserScreen(
     modifier: Modifier = Modifier,
@@ -116,19 +98,19 @@ internal fun GitHubCodeBrowserScreen(
     var searchOpen by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
     var searchMode by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(CodeSearchMode.FILES) }
     var searchQuery by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val offlineReconnect = LocalOfflineReconnect.current
     val activeRef = ref
     var treeFiles by remember(owner, name, activeRef) { mutableStateOf<RepoTreeFiles?>(null) }
     var treeLoading by remember(owner, name, activeRef) { mutableStateOf(false) }
     var treeError by remember(owner, name, activeRef) { mutableStateOf<String?>(null) }
     var treeRetry by remember(owner, name, activeRef) { mutableIntStateOf(0) }
-    var codeResults by remember(owner, name, defaultBranch) { mutableStateOf<List<RepoCodeMatch>>(emptyList()) }
-    var codeSubmittedQuery by rememberSaveable(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
-    var codeLoading by remember(owner, name, defaultBranch) { mutableStateOf(false) }
-    var codeError by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
-    var codeSearchTrigger by remember(owner, name, defaultBranch) { mutableIntStateOf(0) }
-    var codePendingQuery by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    val offlineReconnect = LocalOfflineReconnect.current
+    var codeSearchResults by remember(owner, name) { mutableStateOf<CodeSearchPage?>(null) }
+    var codeSearchSubmittedQuery by rememberSaveable(owner, name) { mutableStateOf("") }
+    var codeSearchLoading by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchError by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchVersion by remember(owner, name) { mutableIntStateOf(0) }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -144,16 +126,56 @@ internal fun GitHubCodeBrowserScreen(
     fun submitCodeSearch() {
         val trimmed = searchQuery.trim()
         if (isOffline || trimmed.isEmpty()) return
-        codePendingQuery = trimmed
-        codeSearchTrigger++
+        keyboardController?.hide()
+        codeSearchSubmittedQuery = trimmed
+        codeSearchVersion++
     }
 
-    BackHandler(enabled = isActive) {
+    fun handleBack() {
         when {
             searchOpen -> searchOpen = false
             path.isNotEmpty() -> navigateToPath(parentCodePath(path))
             else -> onBack()
         }
+    }
+
+    BackHandler(enabled = isActive, onBack = ::handleBack)
+    LaunchedEffect(searchOpen, searchMode, activeRef, isOffline, treeRetry) {
+        val shouldLoadTree =
+            searchOpen && searchMode == CodeSearchMode.FILES && !isOffline && !activeRef.isNullOrBlank()
+        if (!shouldLoadTree || treeFiles != null) return@LaunchedEffect
+        val targetRef = activeRef ?: return@LaunchedEffect
+        treeLoading = true
+        treeError = null
+        when (
+            val result =
+                withContext(Dispatchers.IO) {
+                    loadRepoTreeFiles(client, accessToken, owner, name, targetRef)
+                }
+        ) {
+            is RepoTreeLoad.Found -> treeFiles = result.tree
+            RepoTreeLoad.Unauthorized -> onSessionExpired()
+            is RepoTreeLoad.RateLimited -> treeError = result.message
+            is RepoTreeLoad.Failed -> treeError = result.message
+        }
+        treeLoading = false
+    }
+    LaunchedEffect(codeSearchVersion, isOffline) {
+        if (codeSearchVersion == 0 || isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
+        codeSearchLoading = true
+        codeSearchError = null
+        when (
+            val result =
+                withContext(Dispatchers.IO) {
+                    loadRepoCodeSearch(client, accessToken, owner, name, codeSearchSubmittedQuery)
+                }
+        ) {
+            is CodeSearchLoad.Found -> codeSearchResults = result.page
+            CodeSearchLoad.Unauthorized -> onSessionExpired()
+            is CodeSearchLoad.RateLimited -> codeSearchError = result.message
+            is CodeSearchLoad.Failed -> codeSearchError = result.message
+        }
+        codeSearchLoading = false
     }
     LaunchedEffect(owner, name, accessToken, isOffline, refRetry) {
         if (isOffline || defaultBranch.isNullOrBlank()) {
@@ -197,63 +219,12 @@ internal fun GitHubCodeBrowserScreen(
         }
         loading = false
     }
-    LaunchedEffect(searchOpen, searchMode, activeRef, isOffline, treeRetry) {
-        val shouldLoadTree = searchOpen && searchMode == CodeSearchMode.FILES
-        if (!shouldLoadTree || isOffline) return@LaunchedEffect
-        if (activeRef.isNullOrBlank() || treeFiles != null) return@LaunchedEffect
-        treeLoading = true
-        treeError = null
-        when (
-            val result =
-                withContext(Dispatchers.IO) {
-                    loadRepoTreeFiles(client, accessToken, owner, name, activeRef)
-                }
-        ) {
-            is RepoTreeLoad.Found -> treeFiles = result.tree
-            RepoTreeLoad.Unauthorized -> onSessionExpired()
-            is RepoTreeLoad.Failed -> treeError = result.message
-        }
-        treeLoading = false
-    }
-    LaunchedEffect(codeSearchTrigger) {
-        val pending = codePendingQuery ?: return@LaunchedEffect
-        if (codeSearchTrigger == 0 || isOffline) return@LaunchedEffect
-        codeLoading = true
-        codeError = null
-        codeSubmittedQuery = pending
-        when (
-            val result =
-                withContext(Dispatchers.IO) {
-                    loadRepoCodeSearch(client, accessToken, owner, name, pending)
-                }
-        ) {
-            is RepoCodeSearchLoad.Found -> {
-                codeResults = result.matches
-            }
-
-            RepoCodeSearchLoad.Unauthorized -> {
-                onSessionExpired()
-            }
-
-            is RepoCodeSearchLoad.Failed -> {
-                codeResults = emptyList()
-                codeError = result.message
-            }
-        }
-        codeLoading = false
-    }
 
     Column(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AccessibleScreenHeader(
             title = "Código",
             titleStyle = MaterialTheme.typography.titleLarge,
-            onBack = {
-                when {
-                    searchOpen -> searchOpen = false
-                    path.isNotEmpty() -> navigateToPath(parentCodePath(path))
-                    else -> onBack()
-                }
-            },
+            onBack = ::handleBack,
         ) {
             IconButton(
                 onClick = { searchOpen = !searchOpen },
@@ -274,113 +245,104 @@ internal fun GitHubCodeBrowserScreen(
             }
         }
         if (searchOpen) {
-            val searchState =
-                CodeSearchUiState(
-                    mode = searchMode,
-                    query = searchQuery,
-                    isOffline = isOffline,
-                    activeRef = activeRef,
-                    defaultBranch = defaultBranch,
-                    treeFiles = treeFiles,
-                    treeLoading = treeLoading,
-                    treeError = treeError,
-                    codeResults = codeResults,
-                    codeSubmittedQuery = codeSubmittedQuery,
-                    codeLoading = codeLoading,
-                    codeError = codeError,
-                )
-            CodeSearchControls(
-                state = searchState,
+            CodeSearchPanel(
+                mode = searchMode,
+                query = searchQuery,
+                activeRef = activeRef,
+                defaultBranch = defaultBranch,
+                isOffline = isOffline,
+                offlineReconnect = offlineReconnect,
+                treeFiles = treeFiles,
+                treeLoading = treeLoading,
+                treeError = treeError,
+                codeSearchResults = codeSearchResults,
+                codeSearchSubmittedQuery = codeSearchSubmittedQuery,
+                codeSearchLoading = codeSearchLoading,
+                codeSearchError = codeSearchError,
                 onModeChange = { searchMode = it },
                 onQueryChange = { searchQuery = it },
                 onSubmitCodeSearch = ::submitCodeSearch,
-            )
-            CodeSearchResults(
-                state = searchState,
-                offlineReconnect = offlineReconnect,
-                onRetry = {
-                    if (searchMode == CodeSearchMode.FILES) {
-                        treeRetry++
-                    } else {
-                        submitCodeSearch()
-                    }
+                onRetryTree = {
+                    treeFiles = null
+                    treeRetry++
                 },
-                onSelectPath = { targetPath ->
+                onRetryCodeSearch = ::submitCodeSearch,
+                onOpenPath = { targetPath ->
                     searchOpen = false
                     navigateToPath(targetPath)
                 },
             )
-        } else {
-            val pathSegments = path.split('/').filter(String::isNotEmpty)
-            AccessibleBreadcrumbBar(
-                segments =
-                    buildList {
-                        add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
-                        pathSegments.forEachIndexed { index, segment ->
-                            val target = pathSegments.take(index + 1).joinToString("/")
-                            add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
-                        }
-                    },
+            return@Column
+        }
+        val pathSegments = path.split('/').filter(String::isNotEmpty)
+        AccessibleBreadcrumbBar(
+            segments =
+                buildList {
+                    add(BreadcrumbSegment(label = name, onClick = { navigateToPath("") }, testTag = "code_breadcrumb_root"))
+                    pathSegments.forEachIndexed { index, segment ->
+                        val target = pathSegments.take(index + 1).joinToString("/")
+                        add(BreadcrumbSegment(label = segment, onClick = { navigateToPath(target) }, testTag = "code_breadcrumb_$index"))
+                    }
+                },
+        )
+        if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
+            AccessibleStatusBanner(
+                text = "Não foi possível carregar branches e tags.",
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_refs_retry_button",
+                onAction = { refRetry++ },
+                modifier = Modifier.testTag("code_refs_error_banner"),
             )
-            if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
+        }
+        when {
+            isOffline -> {
                 AccessibleStatusBanner(
-                    text = "Não foi possível carregar branches e tags.",
+                    text = "Modo offline: conexão necessária para ler o código.",
                     isError = true,
-                    actionLabel = "Tentar novamente",
-                    actionTestTag = "code_refs_retry_button",
-                    onAction = { refRetry++ },
-                    modifier = Modifier.testTag("code_refs_error_banner"),
+                    actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                    actionTestTag = "offline_reconnect_button",
+                    onAction = offlineReconnect,
+                    modifier = Modifier.testTag("code_offline_banner"),
                 )
             }
-            when {
-                isOffline -> {
-                    AccessibleStatusBanner(
-                        text = "Modo offline: conexão necessária para ler o código.",
-                        isError = true,
-                        actionLabel = if (offlineReconnect != null) "Reconectar" else null,
-                        actionTestTag = "offline_reconnect_button",
-                        onAction = offlineReconnect,
-                        modifier = Modifier.testTag("code_offline_banner"),
-                    )
-                }
 
-                activeRef.isNullOrBlank() -> {
-                    AccessibleStatusBanner(
-                        text = "Branch padrão indisponível.",
-                        isError = true,
-                    )
-                }
+            activeRef.isNullOrBlank() -> {
+                AccessibleStatusBanner(
+                    text = "Branch padrão indisponível.",
+                    isError = true,
+                )
+            }
 
-                loading && listing == null -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator()
-                        Text("Carregando código…")
-                    }
+            loading && listing == null -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Text("Carregando código…")
                 }
+            }
 
-                error != null -> {
-                    AccessibleErrorBanner(
-                        message = error.orEmpty(),
-                        onRetry = { retry++ },
-                    )
-                }
+            error != null -> {
+                AccessibleErrorBanner(
+                    message = error.orEmpty(),
+                    onRetry = { retry++ },
+                )
+            }
 
-                listing is CodeListing.Directory -> {
-                    DirectoryList(listing as CodeListing.Directory) { entry ->
-                        navigateToPath(entry.path)
-                    }
+            listing is CodeListing.Directory -> {
+                DirectoryList(listing as CodeListing.Directory) { entry ->
+                    navigateToPath(entry.path)
                 }
+            }
 
-                listing is CodeListing.File -> {
-                    FileBody(
-                        body = (listing as CodeListing.File).body,
-                        scrollResetKey = "$activeRef:$path",
-                        repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
-                        onOpenLink = { url ->
-                            pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
-                        },
-                    )
-                }
+            listing is CodeListing.File -> {
+                FileBody(
+                    body = (listing as CodeListing.File).body,
+                    scrollResetKey = "$activeRef:$path",
+                    repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
+                    onOpenLink = { url ->
+                        pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+                    },
+                )
             }
         }
     }
@@ -432,242 +394,6 @@ internal fun GitHubCodeBrowserScreen(
             confirmButton = { TextButton(onClick = { browserUnavailable = false }) { Text("Fechar") } },
         )
     }
-}
-
-@Composable
-private fun CodeSearchControls(
-    state: CodeSearchUiState,
-    onModeChange: (CodeSearchMode) -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSubmitCodeSearch: () -> Unit,
-) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val isFilesMode = state.mode == CodeSearchMode.FILES
-    val submit: () -> Unit = {
-        keyboardController?.hide()
-        onSubmitCodeSearch()
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = isFilesMode,
-                onClick = { onModeChange(CodeSearchMode.FILES) },
-                label = { Text("Arquivos") },
-                modifier = Modifier.testTag("code_search_mode_files"),
-            )
-            FilterChip(
-                selected = !isFilesMode,
-                onClick = { onModeChange(CodeSearchMode.CODE) },
-                label = { Text("Código") },
-                modifier = Modifier.testTag("code_search_mode_code"),
-            )
-        }
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth().testTag("code_search_input"),
-            singleLine = true,
-            label = { Text(if (isFilesMode) "Filtrar arquivos pelo nome ou caminho" else "Buscar no código") },
-            placeholder = { Text(if (isFilesMode) "Ex.: App.kt, docs/" else "Ex.: fun main") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { if (isFilesMode) keyboardController?.hide() else submit() }),
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.testTag("code_search_clear_button"),
-                    ) { Icon(Icons.Outlined.Close, contentDescription = "Limpar busca") }
-                }
-            },
-        )
-        if (!isFilesMode) {
-            if (state.isNonDefaultRef) {
-                Text(
-                    "A busca de código pesquisa apenas na branch padrão (${state.defaultBranch}).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("code_search_default_branch_note"),
-                )
-            }
-            Button(
-                onClick = submit,
-                enabled = !state.isOffline && !state.codeLoading && state.query.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("code_search_submit_button"),
-            ) { Text("Buscar código") }
-        }
-    }
-}
-
-@Composable
-private fun CodeSearchResults(
-    state: CodeSearchUiState,
-    offlineReconnect: (() -> Unit)?,
-    onRetry: () -> Unit,
-    onSelectPath: (String) -> Unit,
-) {
-    when {
-        state.isOffline -> {
-            AccessibleStatusBanner(
-                text = "Modo offline: conexão necessária para buscar arquivos e código.",
-                isError = true,
-                actionLabel = if (offlineReconnect != null) "Reconectar" else null,
-                actionTestTag = "offline_reconnect_button",
-                onAction = offlineReconnect,
-                modifier = Modifier.testTag("code_search_offline_banner"),
-            )
-        }
-
-        state.mode == CodeSearchMode.FILES -> {
-            CodeFileResultsList(state = state, onRetry = onRetry, onSelectPath = onSelectPath)
-        }
-
-        else -> {
-            CodeMatchResultsList(state = state, onRetry = onRetry, onSelectPath = onSelectPath)
-        }
-    }
-}
-
-@Composable
-private fun CodeFileResultsList(
-    state: CodeSearchUiState,
-    onRetry: () -> Unit,
-    onSelectPath: (String) -> Unit,
-) {
-    val tree = state.treeFiles
-    when {
-        state.treeLoading && tree == null -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator()
-                Text("Carregando lista de arquivos…")
-            }
-        }
-
-        state.treeError != null -> {
-            CodeSearchErrorBanner(message = state.treeError, onRetry = onRetry)
-        }
-
-        tree != null -> {
-            val filtered = remember(tree.paths, state.query) { filterRepoTreeFiles(tree.paths, state.query) }
-            if (tree.truncated) {
-                AccessibleStatusBanner(
-                    text = "A árvore do repositório é grande e pode estar incompleta.",
-                    modifier = Modifier.testTag("code_tree_truncated_banner"),
-                )
-            }
-            if (filtered.isEmpty()) {
-                Text(
-                    text = "Nenhum arquivo encontrado.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("code_search_empty"),
-                )
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(filtered, key = { it }) { filePath ->
-                        val parentDir = filePath.substringBeforeLast('/', "")
-                        AccessibleClickableCard(
-                            onClick = { onSelectPath(filePath) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.testTag("code_file_result_$filePath"),
-                        ) {
-                            Text(text = filePath.substringAfterLast('/'), fontWeight = FontWeight.Medium)
-                            if (parentDir.isNotEmpty()) {
-                                Text(
-                                    text = parentDir,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CodeMatchResultsList(
-    state: CodeSearchUiState,
-    onRetry: () -> Unit,
-    onSelectPath: (String) -> Unit,
-) {
-    when {
-        state.codeLoading -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator()
-                Text("Buscando no código…")
-            }
-        }
-
-        state.codeError != null -> {
-            CodeSearchErrorBanner(message = state.codeError, onRetry = onRetry)
-        }
-
-        state.codeSubmittedQuery == null -> {
-            Text(
-                text = "Digite um termo e toque em \"Buscar código\" para pesquisar no repositório.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("code_search_prompt"),
-            )
-        }
-
-        state.codeResults.isEmpty() -> {
-            Text(
-                text = "Nenhum resultado encontrado para \"${state.codeSubmittedQuery}\".",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("code_search_empty"),
-            )
-        }
-
-        else -> {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.codeResults, key = { it.path }) { match ->
-                    AccessibleClickableCard(
-                        onClick = { onSelectPath(match.path) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.testTag("code_search_result_${match.path}"),
-                    ) {
-                        Text(text = match.name, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = match.path,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        match.snippets.take(2).forEach { snippet ->
-                            Text(
-                                text = snippet,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = MAX_SNIPPET_LINES,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CodeSearchErrorBanner(
-    message: String,
-    onRetry: () -> Unit,
-) {
-    AccessibleStatusBanner(
-        text = message,
-        isError = true,
-        actionLabel = "Tentar novamente",
-        actionTestTag = "code_search_retry_button",
-        onAction = onRetry,
-        modifier = Modifier.testTag("code_search_error_banner"),
-    )
 }
 
 @Composable
@@ -816,4 +542,284 @@ private fun highlighted(
         cursor = token.end
     }
     if (cursor < line.length) append(line.substring(cursor))
+}
+
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+@Composable
+private fun CodeSearchPanel(
+    mode: CodeSearchMode,
+    query: String,
+    activeRef: String?,
+    defaultBranch: String?,
+    isOffline: Boolean,
+    offlineReconnect: (() -> Unit)?,
+    treeFiles: RepoTreeFiles?,
+    treeLoading: Boolean,
+    treeError: String?,
+    codeSearchResults: CodeSearchPage?,
+    codeSearchSubmittedQuery: String,
+    codeSearchLoading: Boolean,
+    codeSearchError: String?,
+    onModeChange: (CodeSearchMode) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSubmitCodeSearch: () -> Unit,
+    onRetryTree: () -> Unit,
+    onRetryCodeSearch: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            label = {
+                Text(if (mode == CodeSearchMode.FILES) "Filtrar arquivos por nome ou caminho" else "Buscar no código")
+            },
+            placeholder = {
+                Text(if (mode == CodeSearchMode.FILES) "Ex.: MainActivity.kt" else "Ex.: fun main")
+            },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Limpar busca")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+                KeyboardActions(
+                    onSearch = {
+                        if (mode == CodeSearchMode.CODE) onSubmitCodeSearch()
+                    },
+                ),
+            modifier = Modifier.fillMaxWidth().testTag("code_search_input"),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = mode == CodeSearchMode.FILES,
+                onClick = { onModeChange(CodeSearchMode.FILES) },
+                label = { Text("Arquivos") },
+                modifier = Modifier.testTag("code_search_mode_files"),
+            )
+            FilterChip(
+                selected = mode == CodeSearchMode.CODE,
+                onClick = { onModeChange(CodeSearchMode.CODE) },
+                label = { Text("Código") },
+                modifier = Modifier.testTag("code_search_mode_code"),
+            )
+        }
+        val showDefaultBranchNote =
+            mode == CodeSearchMode.CODE &&
+                !defaultBranch.isNullOrBlank() &&
+                activeRef != null &&
+                activeRef != defaultBranch
+        if (showDefaultBranchNote) {
+            Text(
+                text = "A busca de código pesquisa na branch padrão ($defaultBranch).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.testTag("code_search_default_branch_note"),
+            )
+        }
+        if (mode == CodeSearchMode.CODE) {
+            Button(
+                onClick = onSubmitCodeSearch,
+                enabled = !isOffline && !codeSearchLoading && query.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("code_search_submit_button"),
+            ) {
+                Text("Pesquisar código")
+            }
+        }
+        if (isOffline) {
+            AccessibleStatusBanner(
+                text = "Modo offline: conexão necessária para buscar no repositório.",
+                isError = true,
+                actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                actionTestTag = "offline_reconnect_button",
+                onAction = offlineReconnect,
+                modifier = Modifier.testTag("code_search_offline_banner"),
+            )
+            return@Column
+        }
+        if (mode == CodeSearchMode.FILES) {
+            FileFinderResults(
+                query = query,
+                treeFiles = treeFiles,
+                loading = treeLoading,
+                error = treeError,
+                onRetry = onRetryTree,
+                onOpenPath = onOpenPath,
+            )
+        } else {
+            CodeSearchResultsList(
+                results = codeSearchResults,
+                submittedQuery = codeSearchSubmittedQuery,
+                loading = codeSearchLoading,
+                error = codeSearchError,
+                onRetry = onRetryCodeSearch,
+                onOpenPath = onOpenPath,
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+private fun FileFinderResults(
+    query: String,
+    treeFiles: RepoTreeFiles?,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    when {
+        loading && treeFiles == null -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.politeLiveRegion(),
+            ) {
+                CircularProgressIndicator()
+                Text("Carregando arquivos do repositório…")
+            }
+        }
+
+        error != null -> {
+            AccessibleStatusBanner(
+                text = error,
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_search_retry_button",
+                onAction = onRetry,
+                modifier = Modifier.testTag("code_search_error_banner"),
+            )
+        }
+
+        treeFiles != null -> {
+            val filtered = remember(treeFiles.paths, query) { filterRepoTreePaths(treeFiles.paths, query) }
+            if (treeFiles.truncated) {
+                Text(
+                    "Repositório muito grande: exibindo lista parcial de arquivos.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                )
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    "Nenhum arquivo corresponde ao filtro.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.politeLiveRegion(),
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filtered, key = { it }) { filePath ->
+                        TextButton(
+                            onClick = { onOpenPath(filePath) },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minTouchTargetHeight()
+                                    .testTag("code_search_file_$filePath"),
+                        ) {
+                            Text(
+                                text = filePath,
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+private fun CodeSearchResultsList(
+    results: CodeSearchPage?,
+    submittedQuery: String,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    when {
+        loading -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.politeLiveRegion(),
+            ) {
+                CircularProgressIndicator()
+                Text("Pesquisando no código…")
+            }
+        }
+
+        error != null -> {
+            AccessibleStatusBanner(
+                text = error,
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_search_retry_button",
+                onAction = onRetry,
+                modifier = Modifier.testTag("code_search_error_banner"),
+            )
+        }
+
+        results == null -> {
+            Text(
+                "Digite um termo e toque em Pesquisar código.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        results.items.isEmpty() -> {
+            Text(
+                "Nenhum trecho encontrado para \"$submittedQuery\".",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.politeLiveRegion(),
+            )
+        }
+
+        else -> {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(results.items, key = { it.path }) { match ->
+                    AccessibleClickableCard(
+                        onClick = { onOpenPath(match.path) },
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 1.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier.testTag("code_search_result_${match.path}"),
+                    ) {
+                        Text(match.name, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            match.path,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                        match.snippets.firstOrNull()?.let { snippet ->
+                            Text(
+                                text = snippet,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

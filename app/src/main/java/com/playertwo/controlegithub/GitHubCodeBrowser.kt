@@ -5,7 +5,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
@@ -17,13 +16,11 @@ import java.util.Locale
 
 internal const val MAX_CODE_FILE_BYTES = 1_048_576
 internal const val GITHUB_TEXT_MATCH_ACCEPT = "application/vnd.github.text-match+json"
-internal const val DEFAULT_CODE_SEARCH_PER_PAGE = 30
-internal const val MAX_CODE_SEARCH_PER_PAGE = 100
-internal const val MAX_FILE_FINDER_RESULTS = 100
-private const val HTTP_STATUS_OK = 200
-private const val HTTP_STATUS_FORBIDDEN = 403
-private const val CODE_SEARCH_RATE_LIMIT_MESSAGE =
-    "Limite de buscas de código do GitHub atingido (403). Aguarde um instante e tente novamente."
+private const val DEFAULT_CODE_SEARCH_PER_PAGE = 30
+private const val MAX_CODE_SEARCH_PER_PAGE = 100
+private const val MAX_TREE_FILTER_RESULTS = 100
+private const val CODE_HTTP_OK = 200
+private const val CODE_HTTP_FORBIDDEN = 403
 
 internal enum class CodeLanguage { KOTLIN, JAVA, JAVASCRIPT, PYTHON, JSON, XML, YAML, MARKDOWN, PLAIN }
 
@@ -103,23 +100,31 @@ internal sealed interface CodeRefsLoad {
     data object Unauthorized : CodeRefsLoad
 }
 
-internal data class RepoCodeMatch(
+internal data class CodeSearchMatch(
     val name: String,
     val path: String,
     val snippets: List<String> = emptyList(),
 )
 
-internal sealed interface RepoCodeSearchLoad {
-    data class Found(
-        val matches: List<RepoCodeMatch>,
-    ) : RepoCodeSearchLoad
+internal data class CodeSearchPage(
+    val items: List<CodeSearchMatch>,
+    val totalCount: Int,
+)
 
-    data object Unauthorized : RepoCodeSearchLoad
+internal sealed interface CodeSearchLoad {
+    data class Found(
+        val page: CodeSearchPage,
+    ) : CodeSearchLoad
+
+    data object Unauthorized : CodeSearchLoad
+
+    data class RateLimited(
+        val message: String,
+    ) : CodeSearchLoad
 
     data class Failed(
         val message: String,
-        val isRateLimited: Boolean = false,
-    ) : RepoCodeSearchLoad
+    ) : CodeSearchLoad
 }
 
 internal data class RepoTreeFiles(
@@ -133,6 +138,10 @@ internal sealed interface RepoTreeLoad {
     ) : RepoTreeLoad
 
     data object Unauthorized : RepoTreeLoad
+
+    data class RateLimited(
+        val message: String,
+    ) : RepoTreeLoad
 
     data class Failed(
         val message: String,
@@ -180,148 +189,125 @@ internal fun githubRepoCodeSearchPath(
     page: Int = 1,
     perPage: Int = DEFAULT_CODE_SEARCH_PER_PAGE,
 ): String {
-    val cleanOwner = owner.trim()
-    val cleanName = name.trim()
     val trimmedQuery = query.trim()
-    require(cleanOwner.isNotEmpty() && cleanName.isNotEmpty()) { "Repositório inválido." }
-    require(trimmedQuery.isNotEmpty()) { "O termo de busca não pode ser vazio." }
-    require(page >= 1) { "A página deve ser maior ou igual a 1." }
-    require(perPage in 1..MAX_CODE_SEARCH_PER_PAGE) { "O limite por página deve estar entre 1 e 100." }
-    val qualified = "$trimmedQuery repo:$cleanOwner/$cleanName"
-    val encoded = URLEncoder.encode(qualified, StandardCharsets.UTF_8.name())
-    return "/search/code?q=$encoded&per_page=$perPage&page=$page"
+    require(trimmedQuery.isNotEmpty())
+    require(page >= 1)
+    require(perPage in 1..MAX_CODE_SEARCH_PER_PAGE)
+    val fullQuery = "$trimmedQuery repo:${owner.trim()}/${name.trim()}"
+    val encodedQuery = URLEncoder.encode(fullQuery, StandardCharsets.UTF_8.name())
+    return "/search/code?q=$encodedQuery&page=$page&per_page=$perPage"
+}
+
+internal fun parseRepoCodeSearch(json: String): CodeSearchPage {
+    val root = JSONObject(json)
+    val itemsArray = root.opt("items") as? JSONArray ?: throw IOException("Resposta de busca de código inválida")
+    val totalCount = root.optInt("total_count", itemsArray.length()).coerceAtLeast(0)
+    val items =
+        buildList {
+            for (index in 0 until itemsArray.length()) {
+                val item = itemsArray.optJSONObject(index) ?: throw IOException("Item de busca de código inválido")
+                val path = item.optString("path").trim()
+                if (path.isEmpty()) continue
+                val name = item.optString("name").trim().ifEmpty { path.substringAfterLast('/') }
+                val snippets =
+                    buildList {
+                        val matches = item.optJSONArray("text_matches")
+                        if (matches != null) {
+                            for (matchIndex in 0 until matches.length()) {
+                                val fragment =
+                                    matches
+                                        .optJSONObject(matchIndex)
+                                        ?.optString("fragment")
+                                        ?.trim()
+                                        .orEmpty()
+                                if (fragment.isNotEmpty()) add(fragment)
+                            }
+                        }
+                    }
+                add(CodeSearchMatch(name = name, path = path, snippets = snippets))
+            }
+        }
+    return CodeSearchPage(items = items, totalCount = totalCount)
 }
 
 internal fun githubRepoTreePath(
     owner: String,
     name: String,
     ref: String,
-): String {
-    val cleanOwner = owner.trim()
-    val cleanName = name.trim()
-    val cleanRef = ref.trim()
-    require(cleanOwner.isNotEmpty() && cleanName.isNotEmpty() && cleanRef.isNotEmpty()) {
-        "Parâmetros inválidos para a árvore do repositório."
-    }
-    return "/repos/${encodeSegment(cleanOwner)}/${encodeSegment(cleanName)}/git/trees/" +
-        "${encodeSegment(cleanRef)}?recursive=1"
-}
-
-internal fun parseRepoCodeSearch(json: String): List<RepoCodeMatch> {
-    val root =
-        try {
-            JSONObject(json)
-        } catch (exception: JSONException) {
-            invalidResponse("Resposta de busca de código inválida.", exception)
-        }
-    if (root.has("items") && !root.isNull("items") && root.optJSONArray("items") == null) {
-        invalidResponse("Resposta de busca de código inválida.")
-    }
-    val items = root.optJSONArray("items") ?: return emptyList()
-    val seenPaths = mutableSetOf<String>()
-    return buildList {
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: invalidResponse("Resposta de busca de código inválida.")
-            val path = item.optString("path").trim()
-            if (path.isEmpty() || !seenPaths.add(path)) continue
-            val name = item.optString("name").trim().ifEmpty { path.substringAfterLast('/') }
-            val snippets = parseTextMatchSnippets(item.optJSONArray("text_matches"))
-            add(RepoCodeMatch(name = name, path = path, snippets = snippets))
-        }
-    }
-}
+): String = "/repos/${encodeSegment(owner)}/${encodeSegment(name)}/git/trees/${encodeSegment(ref)}?recursive=1"
 
 internal fun parseRepoTreeFiles(json: String): RepoTreeFiles {
-    val root =
-        try {
-            JSONObject(json)
-        } catch (exception: JSONException) {
-            invalidResponse("Resposta de árvore de arquivos inválida.", exception)
-        }
-    val tree =
-        root.optJSONArray("tree")
-            ?: invalidResponse("Resposta de árvore de arquivos inválida.")
+    val root = JSONObject(json)
+    val treeArray = root.opt("tree") as? JSONArray ?: throw IOException("Árvore de arquivos inválida")
     val truncated = root.optBoolean("truncated", false)
     val paths =
         buildList {
-            for (index in 0 until tree.length()) {
-                val item = tree.optJSONObject(index) ?: invalidResponse("Resposta de árvore de arquivos inválida.")
-                if (item.optString("type").trim() != "blob") continue
-                val path = item.optString("path").trim()
+            for (index in 0 until treeArray.length()) {
+                val entry = treeArray.optJSONObject(index) ?: throw IOException("Entrada de árvore inválida")
+                if (entry.optString("type") != "blob") continue
+                val path = entry.optString("path").trim()
                 if (path.isNotEmpty()) add(path)
             }
-        }.distinct().sortedBy { it.lowercase(Locale.ROOT) }
+        }
     return RepoTreeFiles(paths = paths, truncated = truncated)
 }
 
-private fun invalidResponse(
-    message: String,
-    cause: Throwable? = null,
-): Nothing = throw IOException(message, cause)
-
-internal fun filterRepoTreeFiles(
+internal fun filterRepoTreePaths(
     paths: List<String>,
     query: String,
-    limit: Int = MAX_FILE_FINDER_RESULTS,
+    limit: Int = MAX_TREE_FILTER_RESULTS,
 ): List<String> {
-    val tokens =
-        query
-            .trim()
-            .lowercase(Locale.ROOT)
-            .split(Regex("\\s+"))
-            .filter(String::isNotEmpty)
-    if (tokens.isEmpty()) return paths.take(limit)
-    val matching =
-        paths.filter { path ->
-            val normalized = path.lowercase(Locale.ROOT)
-            tokens.all { token -> normalized.contains(token) }
-        }
-    val primary = tokens.first()
-    return matching
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return paths.take(limit)
+    val needle = trimmed.lowercase(Locale.ROOT)
+    return paths
+        .asSequence()
+        .filter { it.lowercase(Locale.ROOT).contains(needle) }
         .sortedWith(
-            compareBy<String> { path ->
-                val fileName = path.substringAfterLast('/').lowercase(Locale.ROOT)
-                when {
-                    fileName.startsWith(primary) -> 0
-                    fileName.contains(primary) -> 1
-                    else -> 2
-                }
-            }.thenBy { it.lowercase(Locale.ROOT) },
+            compareByDescending<String> { it.substringAfterLast('/').lowercase(Locale.ROOT).contains(needle) }
+                .thenBy { it.length }
+                .thenBy { it.lowercase(Locale.ROOT) },
         ).take(limit)
+        .toList()
 }
 
+@Suppress("LongParameterList")
 internal fun loadRepoCodeSearch(
     client: GitHubHttpClient,
     accessToken: String,
     owner: String,
     name: String,
     query: String,
-): RepoCodeSearchLoad {
-    val path =
-        runCatching { githubRepoCodeSearchPath(owner, name, query) }
-            .getOrElse { return RepoCodeSearchLoad.Failed("Informe um termo para buscar no código.") }
+    page: Int = 1,
+    perPage: Int = DEFAULT_CODE_SEARCH_PER_PAGE,
+): CodeSearchLoad {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return CodeSearchLoad.Found(CodeSearchPage(emptyList(), 0))
+    val path = githubRepoCodeSearchPath(owner, name, trimmed, page, perPage)
     return when (val result = client.get(path, accessToken, accept = GITHUB_TEXT_MATCH_ACCEPT).execute()) {
         is GitHubHttpResult.Success -> {
-            if (result.statusCode == HTTP_STATUS_OK) {
-                runCatching { RepoCodeSearchLoad.Found(parseRepoCodeSearch(result.body)) }
-                    .getOrElse { RepoCodeSearchLoad.Failed("Resposta de busca de código inválida.") }
+            if (result.statusCode == CODE_HTTP_OK) {
+                runCatching { CodeSearchLoad.Found(parseRepoCodeSearch(result.body)) }
+                    .getOrElse { CodeSearchLoad.Failed("Resposta de busca de código inválida.") }
             } else {
-                RepoCodeSearchLoad.Failed("Não foi possível buscar no código.")
+                CodeSearchLoad.Failed("Não foi possível pesquisar no código deste repositório.")
             }
         }
 
         is GitHubHttpResult.Failure -> {
             when {
                 result.error == GitHubHttpError.UNAUTHORIZED -> {
-                    RepoCodeSearchLoad.Unauthorized
+                    CodeSearchLoad.Unauthorized
                 }
 
-                result.error == GitHubHttpError.RATE_LIMITED || result.statusCode == HTTP_STATUS_FORBIDDEN -> {
-                    RepoCodeSearchLoad.Failed(CODE_SEARCH_RATE_LIMIT_MESSAGE, isRateLimited = true)
+                result.error == GitHubHttpError.RATE_LIMITED || result.statusCode == CODE_HTTP_FORBIDDEN -> {
+                    CodeSearchLoad.RateLimited(
+                        "Limite de buscas de código do GitHub atingido. Aguarde um momento e tente novamente.",
+                    )
                 }
 
                 else -> {
-                    RepoCodeSearchLoad.Failed(result.error.userMessage)
+                    CodeSearchLoad.Failed(result.error.userMessage)
                 }
             }
         }
@@ -334,44 +320,35 @@ internal fun loadRepoTreeFiles(
     owner: String,
     name: String,
     ref: String,
-): RepoTreeLoad {
-    val path =
-        runCatching { githubRepoTreePath(owner, name, ref) }
-            .getOrElse { return RepoTreeLoad.Failed("Não foi possível listar os arquivos.") }
-    return when (val result = client.get(path, accessToken).execute()) {
+): RepoTreeLoad =
+    when (val result = client.get(githubRepoTreePath(owner, name, ref), accessToken).execute()) {
         is GitHubHttpResult.Success -> {
-            if (result.statusCode == HTTP_STATUS_OK) {
+            if (result.statusCode == CODE_HTTP_OK) {
                 runCatching { RepoTreeLoad.Found(parseRepoTreeFiles(result.body)) }
-                    .getOrElse { RepoTreeLoad.Failed("Resposta de árvore de arquivos inválida.") }
+                    .getOrElse { RepoTreeLoad.Failed("Não foi possível ler a lista de arquivos.") }
             } else {
-                RepoTreeLoad.Failed("Não foi possível listar os arquivos deste branch.")
+                RepoTreeLoad.Failed("Não foi possível carregar a lista de arquivos.")
             }
         }
 
         is GitHubHttpResult.Failure -> {
-            if (result.error == GitHubHttpError.UNAUTHORIZED) {
-                RepoTreeLoad.Unauthorized
-            } else {
-                RepoTreeLoad.Failed(result.error.userMessage)
+            when {
+                result.error == GitHubHttpError.UNAUTHORIZED -> {
+                    RepoTreeLoad.Unauthorized
+                }
+
+                result.error == GitHubHttpError.RATE_LIMITED || result.statusCode == CODE_HTTP_FORBIDDEN -> {
+                    RepoTreeLoad.RateLimited(
+                        "Limite de consultas do GitHub atingido. Aguarde um momento e tente novamente.",
+                    )
+                }
+
+                else -> {
+                    RepoTreeLoad.Failed(result.error.userMessage)
+                }
             }
         }
     }
-}
-
-private fun parseTextMatchSnippets(array: JSONArray?): List<String> {
-    if (array == null) return emptyList()
-    return buildList {
-        for (index in 0 until array.length()) {
-            val fragment =
-                array
-                    .optJSONObject(index)
-                    ?.optString("fragment")
-                    ?.trim()
-                    .orEmpty()
-            if (fragment.isNotEmpty() && fragment !in this) add(fragment)
-        }
-    }
-}
 
 internal fun parseRefNames(json: String): List<String> {
     val array = JSONArray(json)

@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Candidata v2.13.0 (2026-12-24)
+
+- Versão `2.13.0` (`versionCode = 118`) na branch `release/2.13.0`, ainda não publicada. Inclui o painel de PRs (#80), o disparo de workflow com escolha de branch (#78) e as correções #73–#77.
+- O `release.yml` passa a ler o Client ID da variable `OAUTH_CLIENT_ID` (o nome antigo `GITHUB_OAUTH_CLIENT_ID` é inválido no GitHub).
+
 ## Não publicado — Painel de PRs (C32.1, 2026-12-22)
 
 - Nova tela com a situação de todos os PRs abertos nos repositórios da conta, aberta pelo Início e pela área Pull requests. Implementação local, sem commit; tarefa `IN_PROGRESS`.

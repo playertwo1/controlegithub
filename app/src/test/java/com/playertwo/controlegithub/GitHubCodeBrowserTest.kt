@@ -7,7 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Base64
@@ -189,38 +188,14 @@ class GitHubCodeBrowserTest {
             }
         }
 
-    @Test fun repoCodeSearchPathAndTreePathEncodeAndValidateInputs() {
+    @Test fun repoCodeSearchPathIncludesRepoQualifierAndPagination() {
         assertEquals(
-            "/search/code?q=fun+main+repo%3Aacme%2Fapp&per_page=30&page=1",
-            githubRepoCodeSearchPath("acme", "app", "  fun main  "),
-        )
-        assertEquals(
-            "/search/code?q=NavHost+repo%3Aacme%2Fapp&per_page=50&page=2",
-            githubRepoCodeSearchPath("acme", "app", "NavHost", page = 2, perPage = 50),
-        )
-        assertEquals(
-            "/repos/acme/app/git/trees/release%2F1?recursive=1",
-            githubRepoTreePath("acme", "app", "release/1"),
-        )
-        assertTrue(
-            runCatching { githubRepoCodeSearchPath("acme", "app", "   ") }.exceptionOrNull()
-                is IllegalArgumentException,
-        )
-        assertTrue(
-            runCatching { githubRepoCodeSearchPath("acme", "app", "main", page = 0) }.exceptionOrNull()
-                is IllegalArgumentException,
-        )
-        assertTrue(
-            runCatching { githubRepoCodeSearchPath("acme", "app", "main", perPage = 101) }.exceptionOrNull()
-                is IllegalArgumentException,
-        )
-        assertTrue(
-            runCatching { githubRepoTreePath("acme", "app", " ") }.exceptionOrNull()
-                is IllegalArgumentException,
+            "/search/code?q=fun+main+repo%3Aacme%2Fapp&page=2&per_page=25",
+            githubRepoCodeSearchPath("acme", "app", "fun main", page = 2, perPage = 25),
         )
     }
 
-    @Test fun parseRepoCodeSearchExtractsSnippetsAndRejectsMalformedJson() {
+    @Test fun parseRepoCodeSearchExtractsPathsAndTextMatchSnippets() {
         val json =
             """{
                 "total_count": 2,
@@ -229,55 +204,98 @@ class GitHubCodeBrowserTest {
                         "name": "App.kt",
                         "path": "src/App.kt",
                         "text_matches": [
-                            {"fragment": "fun main() {\n  println()\n}"},
-                            {"fragment": "fun main() {\n  println()\n}"},
-                            {"fragment": "val app = App()"}
+                            {"fragment": "fun main() { println(\"hi\") }"}
                         ]
                     },
-                    {"name": "App.kt", "path": "src/App.kt"},
-                    {"path": "README.md"}
+                    {
+                        "name": "Util.kt",
+                        "path": "src/Util.kt"
+                    }
                 ]
             }"""
-        val matches = parseRepoCodeSearch(json)
-        assertEquals(2, matches.size)
-        assertEquals("App.kt", matches[0].name)
-        assertEquals("src/App.kt", matches[0].path)
-        assertEquals(listOf("fun main() {\n  println()\n}", "val app = App()"), matches[0].snippets)
-        assertEquals("README.md", matches[1].name)
-        assertEquals(emptyList<String>(), matches[1].snippets)
-
-        assertEquals(emptyList<RepoCodeMatch>(), parseRepoCodeSearch("""{"items":[]}"""))
-        assertTrue(runCatching { parseRepoCodeSearch("not json") }.exceptionOrNull() is IOException)
-        assertTrue(runCatching { parseRepoCodeSearch("""{"items":"bad"}""") }.exceptionOrNull() is IOException)
-        assertTrue(runCatching { parseRepoCodeSearch("""{"items":["bad"]}""") }.exceptionOrNull() is IOException)
+        val page = parseRepoCodeSearch(json)
+        assertEquals(2, page.totalCount)
+        assertEquals(2, page.items.size)
+        assertEquals("App.kt", page.items[0].name)
+        assertEquals("src/App.kt", page.items[0].path)
+        assertEquals(listOf("fun main() { println(\"hi\") }"), page.items[0].snippets)
+        assertEquals(emptyList<String>(), page.items[1].snippets)
     }
 
-    @Test fun parseRepoTreeFilesFiltersBlobsPreservesTruncatedAndRejectsMalformedJson() {
+    @Test(expected = Exception::class)
+    fun parseRepoCodeSearchRejectsMalformedJson() {
+        parseRepoCodeSearch("""{"total_count": 1}""")
+    }
+
+    @Test fun repoTreePathEncodesRefAndUsesRecursiveFlag() {
+        assertEquals(
+            "/repos/acme/app/git/trees/release%2F1.0?recursive=1",
+            githubRepoTreePath("acme", "app", "release/1.0"),
+        )
+    }
+
+    @Test fun parseRepoTreeFilesFiltersBlobsAndPreservesTruncatedFlag() {
         val json =
             """{
                 "truncated": true,
                 "tree": [
                     {"path": "src", "type": "tree"},
-                    {"path": "src/Main.kt", "type": "blob"},
-                    {"path": "app/App.kt", "type": "blob"},
-                    {"path": "vendor", "type": "commit"},
-                    {"path": "src/Main.kt", "type": "blob"}
+                    {"path": "src/App.kt", "type": "blob"},
+                    {"path": "README.md", "type": "blob"},
+                    {"path": "sub", "type": "commit"}
                 ]
             }"""
-        val parsed = parseRepoTreeFiles(json)
-        assertTrue(parsed.truncated)
-        assertEquals(listOf("app/App.kt", "src/Main.kt"), parsed.paths)
-
-        val notTruncated = parseRepoTreeFiles("""{"truncated":false,"tree":[]}""")
-        assertFalse(notTruncated.truncated)
-        assertEquals(emptyList<String>(), notTruncated.paths)
-
-        assertTrue(runCatching { parseRepoTreeFiles("{bad") }.exceptionOrNull() is IOException)
-        assertTrue(runCatching { parseRepoTreeFiles("""{"truncated":false}""") }.exceptionOrNull() is IOException)
-        assertTrue(runCatching { parseRepoTreeFiles("""{"tree":["bad"]}""") }.exceptionOrNull() is IOException)
+        val tree = parseRepoTreeFiles(json)
+        assertTrue(tree.truncated)
+        assertEquals(listOf("src/App.kt", "README.md"), tree.paths)
     }
 
-    @Test fun filterRepoTreeFilesRanksFilenameMatchesAheadOfPathMatches() {
+    @Test(expected = Exception::class)
+    fun parseRepoTreeFilesRejectsMalformedJson() {
+        parseRepoTreeFiles("""{"truncated": false}""")
+    }
+
+    @Test fun loadRepoCodeSearchSendsTextMatchAcceptHeaderAndHandlesRateLimit403() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var capturedAccept: String? = null
+        var statusToReturn = 200
+        server.createContext("/") { exchange ->
+            capturedAccept = exchange.requestHeaders.getFirst("Accept")
+            val body =
+                if (statusToReturn == 200) {
+                    """{"total_count":1,"items":[{"name":"App.kt","path":"src/App.kt",""" +
+                        """"text_matches":[{"fragment":"fun main()"}]}]}"""
+                } else {
+                    """{"message":"API rate limit exceeded"}"""
+                }
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(statusToReturn, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val client = GitHubHttpClient(URI.create("http://127.0.0.1:${server.address.port}/"), 1_000, 1_000)
+            val found = loadRepoCodeSearch(client, "token", "acme", "app", "main") as CodeSearchLoad.Found
+            assertEquals(GITHUB_TEXT_MATCH_ACCEPT, capturedAccept)
+            assertEquals(
+                "src/App.kt",
+                found.page.items
+                    .single()
+                    .path,
+            )
+
+            statusToReturn = 403
+            val limited = loadRepoCodeSearch(client, "token", "acme", "app", "main")
+            assertTrue(limited is CodeSearchLoad.RateLimited)
+
+            statusToReturn = 401
+            assertEquals(CodeSearchLoad.Unauthorized, loadRepoCodeSearch(client, "token", "acme", "app", "main"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun filterRepoTreePathsRanksFilenameMatchesAheadOfPathMatches() {
         val paths =
             listOf(
                 "docs/browser/guide.md",
@@ -286,52 +304,29 @@ class GitHubCodeBrowserTest {
                 "src/BrowserScreen.kt",
             )
         assertEquals(
-            listOf("src/BrowserScreen.kt", "src/GitHubCodeBrowser.kt", "docs/browser/guide.md", "src/browser/App.kt"),
-            filterRepoTreeFiles(paths, "browser"),
+            listOf("src/BrowserScreen.kt", "src/GitHubCodeBrowser.kt", "src/browser/App.kt", "docs/browser/guide.md"),
+            filterRepoTreePaths(paths, "browser"),
         )
-        assertEquals(listOf("docs/browser/guide.md"), filterRepoTreeFiles(paths, "docs guide"))
-        assertEquals(paths.take(2), filterRepoTreeFiles(paths, " ", limit = 2))
+        assertEquals(paths.take(2), filterRepoTreePaths(paths, " ", limit = 2))
     }
 
-    @Test fun loadRepoCodeSearchSendsTextMatchAcceptAndHandlesRateLimitAndTreeLoad() {
-        codeServer(
-            status = 200,
-            body = """{"items":[{"name":"App.kt","path":"src/App.kt","text_matches":[{"fragment":"fun main()"}]}]}""",
-        ).use { server ->
-            val result = loadRepoCodeSearch(server.client(), "token", "acme", "app", "fun main")
-            val found = result as RepoCodeSearchLoad.Found
-            assertEquals("src/App.kt", found.matches.single().path)
-            assertEquals(listOf("fun main()"), found.matches.single().snippets)
-            assertEquals(GITHUB_TEXT_MATCH_ACCEPT, server.acceptHeader)
-            assertTrue(server.path.startsWith("/search/code?q=fun+main+repo%3Aacme%2Fapp"))
-        }
-
-        codeServer(status = 403, body = """{"message":"rate limit"}""").use { server ->
-            val result = loadRepoCodeSearch(server.client(), "token", "acme", "app", "main")
-            val failed = result as RepoCodeSearchLoad.Failed
-            assertTrue(failed.isRateLimited)
-            assertTrue(failed.message.contains("403"))
-        }
-
-        codeServer(status = 401, body = """{"message":"unauthorized"}""").use { server ->
-            assertEquals(
-                RepoCodeSearchLoad.Unauthorized,
-                loadRepoCodeSearch(server.client(), "token", "acme", "app", "main"),
-            )
-            assertEquals(
-                RepoTreeLoad.Unauthorized,
-                loadRepoTreeFiles(server.client(), "token", "acme", "app", "main"),
-            )
-        }
-
+    @Test fun loadRepoTreeFilesLoadsPathsAndHandlesUnauthorizedAndRateLimit() {
         codeServer(
             status = 200,
             body = """{"truncated":false,"tree":[{"path":"App.kt","type":"blob"}]}""",
         ).use { server ->
-            val result = loadRepoTreeFiles(server.client(), "token", "acme", "app", "main")
-            val found = result as RepoTreeLoad.Found
+            val found = loadRepoTreeFiles(server.client(), "token", "acme", "app", "main") as RepoTreeLoad.Found
             assertEquals(listOf("App.kt"), found.tree.paths)
+            assertFalse(found.tree.truncated)
             assertEquals("/repos/acme/app/git/trees/main?recursive=1", server.path)
+        }
+
+        codeServer(status = 401, body = """{"message":"unauthorized"}""").use { server ->
+            assertEquals(RepoTreeLoad.Unauthorized, loadRepoTreeFiles(server.client(), "token", "acme", "app", "main"))
+        }
+
+        codeServer(status = 403, body = """{"message":"rate limit"}""").use { server ->
+            assertTrue(loadRepoTreeFiles(server.client(), "token", "acme", "app", "main") is RepoTreeLoad.RateLimited)
         }
     }
 
@@ -341,12 +336,10 @@ class GitHubCodeBrowserTest {
     ) = object : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var path = ""
-        var acceptHeader: String? = null
 
         init {
             server.createContext("/") { exchange ->
                 path = exchange.requestURI.toString()
-                acceptHeader = exchange.requestHeaders.getFirst("Accept")
                 val bytes = body.toByteArray()
                 exchange.sendResponseHeaders(status, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }

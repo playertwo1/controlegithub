@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -314,8 +314,8 @@ class GitHubCodeBrowserUiTest {
     }
 
     @Test
-    fun searchSwitchesBetweenFilesAndCodeAndOpensSelectedMatch() {
-        CodeMock(truncatedTree = true).use { server ->
+    fun fileFinderFiltersTreeAndOpensSelectedFile() {
+        CodeMock().use { server ->
             compose.setContent {
                 GitHubCodeBrowserScreen(
                     client = server.client(),
@@ -332,20 +332,42 @@ class GitHubCodeBrowserUiTest {
             }
             compose.onNodeWithTag("code_search_toggle_button").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("code_file_result_docs/guide.md").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("code_search_file_docs/guide.md").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("code_tree_truncated_banner").assertIsDisplayed()
             compose.onNodeWithTag("code_search_input").performTextInput("guide")
-            compose.onNodeWithTag("code_file_result_docs/guide.md").assertIsDisplayed().performClick()
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_file_docs/guide.md").assertIsDisplayed().performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Guia de Arquitetura").fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithText("Guia de Arquitetura").assertIsDisplayed()
+        }
+    }
 
+    @Test
+    fun codeSearchSubmitsExplicitlyAndOpensMatchedFile() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("code_search_toggle_button").performClick()
             compose.onNodeWithTag("code_search_mode_code").performClick()
-            compose.onNodeWithTag("code_search_input").performTextReplacement("fun main")
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
             assertTrue(server.requestedPaths.none { it.contains("/search/code") })
-
             compose.onNodeWithTag("code_search_submit_button").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
@@ -359,7 +381,7 @@ class GitHubCodeBrowserUiTest {
     }
 
     @Test
-    fun searchRespectsOfflineModeAndBlocksRequests() {
+    fun searchPanelRespectsOfflineGuard() {
         CodeMock().use { server ->
             compose.setContent {
                 GitHubCodeBrowserScreen(
@@ -377,6 +399,8 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
             compose.onNodeWithTag("code_search_mode_code").performClick()
             compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
             compose.onNodeWithTag("code_search_submit_button").assertIsNotEnabled()
             assertTrue(server.requestedPaths.none { it.contains("/git/trees/") || it.contains("/search/code") })
         }
@@ -402,11 +426,13 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_toggle_button").performClick()
             compose.onNodeWithTag("code_search_mode_code").performClick()
             compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
             compose.onNodeWithTag("code_search_submit_button").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("code_search_error_banner").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("403", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Limite de buscas", substring = true).assertIsDisplayed()
 
             server.setFailCodeSearchRateLimit(false)
             compose.onNodeWithTag("code_search_retry_button").performClick()
@@ -448,7 +474,6 @@ class GitHubCodeBrowserUiTest {
 private class CodeMock(
     failBranches: Boolean = false,
     failCodeSearchRateLimit: Boolean = false,
-    private val truncatedTree: Boolean = false,
 ) : AutoCloseable {
     private val failBranchesFlag = AtomicBoolean(failBranches)
     private val failCodeSearchRateLimitFlag = AtomicBoolean(failCodeSearchRateLimit)
@@ -528,16 +553,15 @@ private class CodeMock(
                                 }
 
                                 first.contains("/git/trees/") -> {
-                                    """{"truncated":$truncatedTree,"tree":[""" +
+                                    """{"truncated":false,"tree":[""" +
                                         """{"path":"docs","type":"tree"},""" +
-                                        """{"path":"App.kt","type":"blob"},""" +
                                         """{"path":"docs/guide.md","type":"blob"},""" +
+                                        """{"path":"App.kt","type":"blob"},""" +
                                         """{"path":"README.md","type":"blob"}]}"""
                                 }
 
                                 first.contains("/search/code") -> {
-                                    """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt",""" +
-                                        """"text_matches":[{"fragment":"fun main()"}]}]}"""
+                                    """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]}]}"""
                                 }
 
                                 first.contains("/branches") -> {

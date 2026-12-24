@@ -7,8 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -28,6 +33,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -235,6 +241,62 @@ class PullRequestDashboardUiTest {
     @Test fun offlineShowsWhenTheReadingWasSaved() {
         show(state(), isOffline = true)
         compose.onNodeWithTag("cache-offline-indicator").assertIsDisplayed()
+    }
+
+    @Test fun statusBannersExposePoliteLiveRegionSemantics() {
+        val loadingState =
+            PullDashboardState().apply {
+                loading = true
+                progress = 3 to 10
+            }
+        show(loadingState)
+        compose
+            .onNodeWithText("Carregando 3 de 10 pull requests…")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        compose.runOnIdle {
+            loadingState.loading = false
+            loadingState.snapshot = PullDashboardSnapshot(fixture, totalCount = 30, fetchedAt = Instant.now())
+        }
+        compose
+            .onNodeWithText("Leitura parcial: 12 de 30", substring = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun offlineWithoutCacheExposesPoliteLiveRegionSemantics() {
+        show(PullDashboardState(), isOffline = true)
+        compose
+            .onNodeWithText("Sem conexão e nenhum painel salvo neste aparelho.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun summaryTilesExposeFilterClickLabelAndSelectionSemantics() {
+        show(state())
+        scrollTo("pull_dashboard_tile_failing")
+        val tile = compose.onNodeWithTag("pull_dashboard_tile_failing")
+        val clickAction = tile.fetchSemanticsNode().config[SemanticsActions.OnClick]
+        assertEquals("Filtrar a lista", clickAction.label)
+        tile.assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+        tile.performClick()
+        compose.waitForIdle()
+        scrollTo("pull_dashboard_tile_failing")
+        compose
+            .onNodeWithTag("pull_dashboard_tile_failing")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Test fun groupHeaderRemainsReadableAtLargeFontScale() {
+        show(state()) { content ->
+            compose.setContent {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                    content()
+                }
+            }
+        }
+        scrollToText("exemplo-servidor · 4")
+        compose.onNodeWithText("exemplo-servidor · 4").assertIsDisplayed()
+        compose.onAllNodesWithText("Ver no GitHub")[0].assertIsDisplayed()
     }
 
     @Test fun homeCardOpensTheDashboard() {
