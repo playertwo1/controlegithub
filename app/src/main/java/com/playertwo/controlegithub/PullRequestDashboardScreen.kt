@@ -326,6 +326,7 @@ private fun PullDashboardStatusArea(
                 Text(
                     "Sem conexão e nenhum painel salvo neste aparelho.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.politeLiveRegion(),
                 )
             }
         }
@@ -334,6 +335,7 @@ private fun PullDashboardStatusArea(
                 message,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
+                modifier = Modifier.politeLiveRegion(),
             )
         }
         state.failure?.let { failure ->
@@ -350,7 +352,11 @@ private fun PullDashboardStatusArea(
 
 @Composable
 private fun PullDashboardProgress(progress: Pair<Int, Int>?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.politeLiveRegion(),
+    ) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Text(
             progress?.let { (loaded, total) -> "Carregando $loaded de $total pull requests…" }

@@ -143,15 +143,17 @@ private fun PullDashboardTile(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val tileShape = RoundedCornerShape(20.dp)
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = tileShape,
         color = MaterialTheme.colorScheme.surface,
         border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier =
             modifier
+                .clip(tileShape)
+                .clickable(role = Role.Button, onClickLabel = "Filtrar a lista", onClick = onClick)
                 .testTag("pull_dashboard_tile_${category.name.lowercase()}")
-                .semantics { selected = isSelected },
+                .semantics(mergeDescendants = true) { selected = isSelected },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(

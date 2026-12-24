@@ -188,6 +188,110 @@ class GitHubCodeBrowserTest {
             }
         }
 
+    @Test fun repoCodeSearchPathIncludesRepoQualifierAndPagination() {
+        assertEquals(
+            "/search/code?q=fun+main+repo%3Aacme%2Fapp&page=2&per_page=25",
+            githubRepoCodeSearchPath("acme", "app", "fun main", page = 2, perPage = 25),
+        )
+    }
+
+    @Test fun parseRepoCodeSearchExtractsPathsAndTextMatchSnippets() {
+        val json =
+            """{
+                "total_count": 2,
+                "items": [
+                    {
+                        "name": "App.kt",
+                        "path": "src/App.kt",
+                        "text_matches": [
+                            {"fragment": "fun main() { println(\"hi\") }"}
+                        ]
+                    },
+                    {
+                        "name": "Util.kt",
+                        "path": "src/Util.kt"
+                    }
+                ]
+            }"""
+        val page = parseRepoCodeSearch(json)
+        assertEquals(2, page.totalCount)
+        assertEquals(2, page.items.size)
+        assertEquals("App.kt", page.items[0].name)
+        assertEquals("src/App.kt", page.items[0].path)
+        assertEquals(listOf("fun main() { println(\"hi\") }"), page.items[0].snippets)
+        assertEquals(emptyList<String>(), page.items[1].snippets)
+    }
+
+    @Test(expected = Exception::class)
+    fun parseRepoCodeSearchRejectsMalformedJson() {
+        parseRepoCodeSearch("""{"total_count": 1}""")
+    }
+
+    @Test fun repoTreePathEncodesRefAndUsesRecursiveFlag() {
+        assertEquals(
+            "/repos/acme/app/git/trees/release%2F1.0?recursive=1",
+            githubRepoTreePath("acme", "app", "release/1.0"),
+        )
+    }
+
+    @Test fun parseRepoTreeFilesFiltersBlobsAndPreservesTruncatedFlag() {
+        val json =
+            """{
+                "truncated": true,
+                "tree": [
+                    {"path": "src", "type": "tree"},
+                    {"path": "src/App.kt", "type": "blob"},
+                    {"path": "README.md", "type": "blob"},
+                    {"path": "sub", "type": "commit"}
+                ]
+            }"""
+        val tree = parseRepoTreeFiles(json)
+        assertTrue(tree.truncated)
+        assertEquals(listOf("src/App.kt", "README.md"), tree.paths)
+    }
+
+    @Test(expected = Exception::class)
+    fun parseRepoTreeFilesRejectsMalformedJson() {
+        parseRepoTreeFiles("""{"truncated": false}""")
+    }
+
+    @Test fun loadRepoCodeSearchSendsTextMatchAcceptHeaderAndHandlesRateLimit403() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var capturedAccept: String? = null
+        var statusToReturn = 200
+        server.createContext("/") { exchange ->
+            capturedAccept = exchange.requestHeaders.getFirst("Accept")
+            val body =
+                if (statusToReturn == 200) {
+                    """{"total_count":1,"items":[{"name":"App.kt","path":"src/App.kt",""" +
+                        """"text_matches":[{"fragment":"fun main()"}]}]}"""
+                } else {
+                    """{"message":"API rate limit exceeded"}"""
+                }
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(statusToReturn, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val client = GitHubHttpClient(URI.create("http://127.0.0.1:${server.address.port}/"), 1_000, 1_000)
+            val found = loadRepoCodeSearch(client, "token", "acme", "app", "main") as CodeSearchLoad.Found
+            assertEquals(GITHUB_TEXT_MATCH_ACCEPT, capturedAccept)
+            assertEquals(
+                "src/App.kt",
+                found.page.items
+                    .single()
+                    .path,
+            )
+
+            statusToReturn = 403
+            val limited = loadRepoCodeSearch(client, "token", "acme", "app", "main")
+            assertTrue(limited is CodeSearchLoad.RateLimited)
+        } finally {
+            server.stop(0)
+        }
+    }
+
     private fun codeServer(
         status: Int,
         body: String,

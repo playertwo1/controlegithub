@@ -328,6 +328,166 @@ class GitHubActionsTest {
         assertEquals(GitHubHttpError.RATE_LIMITED.userMessage, rateLimited403)
     }
 
+    @Test
+    fun parseWorkflowDispatchYamlDetectsTriggerFormsAndIgnoresCommentsOrJobs() {
+        assertTrue(parseWorkflowDispatchYaml("on: workflow_dispatch\njobs:\n  build: {}").supportsDispatch)
+        assertTrue(parseWorkflowDispatchYaml("on: [push, workflow_dispatch]\n").supportsDispatch)
+        assertTrue(
+            parseWorkflowDispatchYaml(
+                """
+                "on":
+                  - push
+                  - workflow_dispatch
+                """.trimIndent(),
+            ).supportsDispatch,
+        )
+        assertFalse(
+            parseWorkflowDispatchYaml(
+                """
+                on:
+                  push:
+                    branches: [main]
+                  # workflow_dispatch:
+                jobs:
+                  build:
+                    steps:
+                      - run: echo workflow_dispatch
+                """.trimIndent(),
+            ).supportsDispatch,
+        )
+    }
+
+    @Test
+    fun parseWorkflowDispatchYamlExtractsTypedInputsAndOptions() {
+        val yaml =
+            """
+            name: Release
+            on:
+              push:
+                branches: [main]
+              workflow_dispatch:
+                inputs:
+                  environment:
+                    description: 'Target environment'
+                    required: true
+                    default: staging
+                    type: choice
+                    options:
+                      - staging
+                      - production
+                  dry_run:
+                    description: "Skip publish"
+                    required: false
+                    default: true
+                    type: boolean
+                  tag_name:
+                    description: Release tag
+                    required: true
+                    type: string
+            jobs:
+              deploy:
+                runs-on: ubuntu-latest
+            """.trimIndent()
+
+        val config = parseWorkflowDispatchYaml(yaml)
+        assertTrue(config.supportsDispatch)
+        assertEquals(3, config.inputs.size)
+
+        val env = config.inputs[0]
+        assertEquals("environment", env.name)
+        assertEquals("Target environment", env.description)
+        assertTrue(env.required)
+        assertEquals("staging", env.defaultValue)
+        assertEquals(WorkflowDispatchInputType.CHOICE, env.type)
+        assertEquals(listOf("staging", "production"), env.options)
+
+        val dryRun = config.inputs[1]
+        assertEquals("dry_run", dryRun.name)
+        assertEquals("Skip publish", dryRun.description)
+        assertFalse(dryRun.required)
+        assertEquals("true", dryRun.defaultValue)
+        assertEquals(WorkflowDispatchInputType.BOOLEAN, dryRun.type)
+
+        val tagName = config.inputs[2]
+        assertEquals("tag_name", tagName.name)
+        assertEquals("Release tag", tagName.description)
+        assertTrue(tagName.required)
+        assertEquals(WorkflowDispatchInputType.STRING, tagName.type)
+    }
+
+    @Test
+    fun loadWorkflowDispatchInspectionCachesSuccessfulResultAndFallsBackWhenUnreadable() {
+        val yaml = "on:\n  workflow_dispatch:\n    inputs:\n      env:\n        type: string\n        default: dev\n"
+        val encoded =
+            java.util.Base64
+                .getEncoder()
+                .encodeToString(yaml.toByteArray(Charsets.UTF_8))
+        val fileJson =
+            """{"name":"ci.yml","path":".github/workflows/ci.yml","type":"file","size":${yaml.length},""" +
+                """"encoding":"base64","content":"$encoded"}"""
+        fixture(status = 200, body = fileJson).use { fixture ->
+            val cache = WorkflowDispatchYamlCache()
+            val first =
+                loadWorkflowDispatchInspection(
+                    client = fixture.client(),
+                    accessToken = "test-token",
+                    owner = "playertwo1",
+                    name = "controlegithub",
+                    workflowPath = ".github/workflows/ci.yml",
+                    defaultBranch = "main",
+                    cache = cache,
+                ) as WorkflowDispatchInspectionLoad.Inspected
+            assertTrue(first.inspection is WorkflowDispatchInspection.Supported)
+            assertEquals(1, fixture.requestCount)
+
+            val second =
+                loadWorkflowDispatchInspection(
+                    client = fixture.client(),
+                    accessToken = "test-token",
+                    owner = "playertwo1",
+                    name = "controlegithub",
+                    workflowPath = ".github/workflows/ci.yml",
+                    defaultBranch = "main",
+                    cache = cache,
+                ) as WorkflowDispatchInspectionLoad.Inspected
+            assertTrue(second.inspection is WorkflowDispatchInspection.Supported)
+            assertEquals(1, fixture.requestCount)
+        }
+
+        fixture(status = 404, body = """{"message":"Not Found"}""").use { fixture ->
+            val fallback =
+                loadWorkflowDispatchInspection(
+                    client = fixture.client(),
+                    accessToken = "test-token",
+                    owner = "playertwo1",
+                    name = "controlegithub",
+                    workflowPath = ".github/workflows/missing.yml",
+                    defaultBranch = "main",
+                ) as WorkflowDispatchInspectionLoad.Inspected
+            assertEquals(WorkflowDispatchInspection.Unavailable, fallback.inspection)
+        }
+    }
+
+    @Test
+    fun dispatchWorkflowSerializesInputsAndCustomRefWhenProvided() =
+        fixture(status = 204, body = "").use { fixture ->
+            val actions = GitHubActionsRepository(fixture.client(), "test-token", sampleRepository)
+
+            val result =
+                actions.dispatchWorkflow(
+                    workflowId = 42L,
+                    ref = "feature/custom-branch-101",
+                    inputs = mapOf("environment" to "production", "dry_run" to "false"),
+                )
+
+            assertEquals(GitHubActionRunMutationResult.Success(204), result)
+            val body = JSONObject(fixture.requestBody.get())
+            assertEquals("feature/custom-branch-101", body.getString("ref"))
+            val inputs = body.getJSONObject("inputs")
+            assertEquals("production", inputs.getString("environment"))
+            assertEquals("false", inputs.getString("dry_run"))
+        }
+
     private fun sampleRun(
         status: String,
         conclusion: String?,
