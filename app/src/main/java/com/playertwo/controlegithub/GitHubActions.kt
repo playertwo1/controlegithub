@@ -269,6 +269,7 @@ internal class GitHubActionsRepository(
     fun dispatchWorkflow(
         workflowId: Long,
         ref: String,
+        inputs: Map<String, String> = emptyMap(),
         isOffline: Boolean = false,
     ): GitHubActionRunMutationResult {
         require(workflowId > 0)
@@ -276,7 +277,13 @@ internal class GitHubActionsRepository(
         require(trimmedRef.isNotEmpty())
         if (isOffline) return GitHubActionRunMutationResult.Offline
         val path = "${actionsRepositoryRoute(repository)}/actions/workflows/$workflowId/dispatches"
-        val payload = JSONObject().put("ref", trimmedRef).toString()
+        val payloadJson = JSONObject().put("ref", trimmedRef)
+        if (inputs.isNotEmpty()) {
+            val inputsJson = JSONObject()
+            inputs.forEach { (key, value) -> inputsJson.put(key, value) }
+            payloadJson.put("inputs", inputsJson)
+        }
+        val payload = payloadJson.toString()
         return when (val result = client.post(path, accessToken = accessToken, jsonBody = payload).execute()) {
             is GitHubHttpResult.Success -> {
                 if (
@@ -344,6 +351,13 @@ internal const val WORKFLOW_DISPATCH_OFFLINE_MESSAGE =
     "Modo offline: conecte-se à internet para executar workflows do GitHub Actions."
 
 internal fun canDispatchWorkflow(workflow: GitHubWorkflow): Boolean = workflow.state.equals("active", ignoreCase = true)
+
+internal fun canDispatchWorkflow(
+    workflow: GitHubWorkflow,
+    inspection: WorkflowDispatchInspection,
+): Boolean =
+    canDispatchWorkflow(workflow) &&
+        (inspection is WorkflowDispatchInspection.Supported || inspection is WorkflowDispatchInspection.Unavailable)
 
 internal fun workflowDispatchSuccessMessage(ref: String): String = "Execução do workflow solicitada em $ref."
 
