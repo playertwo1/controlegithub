@@ -141,7 +141,7 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
         run: |
           set -euo pipefail
 
@@ -250,7 +250,8 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build-and-attest.outputs.artifact_name }}
+          # Não usar outputs.artifact_name: o GitHub descarta outputs que contêm o valor de um secret.
+          name: controlegithub-release-${{ needs.build-and-attest.outputs.tag }}
           path: release-dist
 
       - name: Publish GitHub Release

@@ -10,7 +10,7 @@
 
 O **ControleGitHub** é um cliente Android nativo para acompanhar seus repositórios, issues, pull requests, notificações e GitHub Actions em um só lugar. A interface em português é feita com Kotlin e Jetpack Compose; o aplicativo conversa diretamente com a API do GitHub, sem servidor intermediário próprio.
 
-[Baixar a versão 2.12.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.12.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
+[Baixar a versão 2.13.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.13.0) · [Manual do usuário](docs/MANUAL_DO_USUARIO.md) · [Política de privacidade](PRIVACY.md)
 
 ## Conteúdo
 
@@ -58,15 +58,11 @@ Consulte a [Política de Privacidade](PRIVACY.md) para os detalhes sobre dados e
 
 ## Instalar o aplicativo
 
-1. Baixe `ControleGitHub-v2.12.0.apk` na [release v2.12.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.12.0).
+1. Baixe `ControleGitHub-v2.13.0.apk` na [release v2.13.0](https://github.com/playertwo1/controlegithub/releases/tag/v2.13.0).
 2. (Opcional) Baixe também `SHA256SUMS.txt` e confira o SHA-256 do APK.
 3. Abra o APK no Android e confirme a instalação. Se necessário, permita a instalação para a origem usada.
 
-Requer **Android 8.0 (API 26) ou superior**. O SHA-256 da versão 2.12.0 é:
-
-```text
-7F0EE1D66FE630B078EAF7F64AEF225E3E7E9BE8B77E23F5CF1C0DCC1ECDD9DD
-```
+Requer **Android 8.0 (API 26) ou superior**. O SHA-256 da versão 2.13.0 está no `SHA256SUMS.txt` anexado à release.
 
 Atualizações entre versões **2.x** preservam os dados locais. Para migrar diretamente de uma versão **1.x**, é necessário desinstalá-la; isso apaga os dados locais daquela instalação. Consulte [todas as releases](https://github.com/playertwo1/controlegithub/releases).
 
@@ -124,6 +120,7 @@ flowchart LR
 ## Documentação
 
 - [Manual do usuário](docs/MANUAL_DO_USUARIO.md)
+- [Notas da versão 2.13.0](docs/RELEASE_NOTES_v2.13.0.md)
 - [Notas da versão 2.12.0](docs/RELEASE_NOTES_v2.12.0.md)
 - [Notas da versão 2.11.0](docs/RELEASE_NOTES_v2.11.0.md)
 - [Guia de release, assinatura e distribuição](docs/RELEASE.md)
