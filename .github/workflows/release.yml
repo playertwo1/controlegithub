@@ -250,7 +250,8 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build-and-attest.outputs.artifact_name }}
+          # Não usar outputs.artifact_name: o GitHub descarta outputs que contêm o valor de um secret.
+          name: controlegithub-release-${{ needs.build-and-attest.outputs.tag }}
           path: release-dist
 
       - name: Publish GitHub Release
