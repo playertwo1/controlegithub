@@ -121,7 +121,7 @@ Configure os segredos do repositório abaixo (sem nunca versionar keystores ou s
 - `RELEASE_STORE_PASSWORD`: senha do keystore.
 - `RELEASE_KEY_ALIAS`: alias da chave de produção v2.x.
 - `RELEASE_KEY_PASSWORD`: senha da chave.
-- `GITHUB_OAUTH_CLIENT_ID` (opcional): Client ID do OAuth App para habilitar o Device Flow no build de produção.
+- Variable `OAUTH_CLIENT_ID` (em **Settings → Secrets and variables → Actions → Variables**): Client ID público do OAuth App, que o workflow passa ao Gradle como `GITHUB_OAUTH_CLIENT_ID` para habilitar o Device Flow. O GitHub não aceita nomes de secret ou variable começando com `GITHUB_`; sem esta variable o APK sai com o login indisponível.
 
 Configure também o ambiente protegido `release` em **Settings → Environments** (com aprovadores obrigatórios e política de tags `v*.*.*`). O job `build-and-attest` executa com permissão mínima (`contents: read`, `id-token: write`, `attestations: write`), valida a tag contra `versionName`, executa testes/lint, compila e verifica o APK (`apksigner` e `aapt`), gera `SHA256SUMS.txt` e cria atestações de proveniência com `actions/attest-build-provenance`. Somente após aprovação do ambiente `release`, o job `publish-release` (`contents: write`) publica os artefatos em [GitHub Releases](https://github.com/playertwo1/controlegithub/releases).
 
