@@ -397,12 +397,146 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun openingCodeSearchMatchOnFeatureBranchSwitchesToDefaultBranch() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_release").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("release").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_default_branch_note").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_result_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_line_1").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_branch_switch_notice").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("main").assertIsDisplayed()
+            compose.onNodeWithTag("code_branch_switch_notice").assertIsDisplayed()
+            assertTrue(
+                "Expected App.kt to be fetched on default branch main",
+                server.requestedPaths().any { it.contains("/contents/App.kt?ref=main") },
+            )
+            assertTrue(
+                "Did not expect App.kt to be fetched on release branch",
+                server.requestedPaths().none { it.contains("/contents/App.kt?ref=release") },
+            )
+        }
+    }
+
+    @Test
+    fun codeSearchShowsResultSummaryAndLoadsNextPage() {
+        CodeMock(paginatedCodeSearch = true).use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_search_load_more_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Exibindo 1 de 2 resultados").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_load_more_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_docs/guide.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Exibindo 2 de 2 resultados").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_result_App.kt").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_result_docs/guide.md").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_load_more_button").assertDoesNotExist()
+            assertTrue(server.requestedPaths().any { it.contains("/search/code") && it.contains("page=2") })
+        }
+    }
+
+    @Test
+    fun codeSearchReloadsSubmittedQueryAfterStateRestoration() {
+        CodeMock().use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                GitHubCodeBrowserScreen(
+                    client = client,
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_result_App.kt").assertIsDisplayed()
+        }
+    }
 }
 
 private class CodeMock(
     failBranches: Boolean = false,
+    private val paginatedCodeSearch: Boolean = false,
 ) : AutoCloseable {
     private val failBranchesFlag = AtomicBoolean(failBranches)
+    private val requests = ConcurrentLinkedQueue<String>()
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val encodedKotlin = encode("fun main()")
     private val encodedLinks =
@@ -457,6 +591,7 @@ private class CodeMock(
                     server.accept().use { socket ->
                         val input = socket.getInputStream()
                         val first = readLine(input)
+                        requests.add(first)
                         while (readLine(input).isNotEmpty()) Unit
                         val failBranchesNow = first.contains("/branches") && failBranchesFlag.get()
                         val statusLine = if (failBranchesNow) "HTTP/1.1 500 Internal Server Error" else "HTTP/1.1 200 OK"
@@ -475,7 +610,21 @@ private class CodeMock(
                                 }
 
                                 first.contains("/search/code") -> {
-                                    """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]}]}"""
+                                    when {
+                                        paginatedCodeSearch && first.contains("page=2") -> {
+                                            """{"total_count":2,"items":[""" +
+                                                """{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]},""" +
+                                                """{"name":"guide.md","path":"docs/guide.md","text_matches":[{"fragment":"Guia de Arquitetura"}]}]}"""
+                                        }
+
+                                        paginatedCodeSearch -> {
+                                            """{"total_count":2,"items":[{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]}]}"""
+                                        }
+
+                                        else -> {
+                                            """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]}]}"""
+                                        }
+                                    }
                                 }
 
                                 first.contains("/branches") -> {
@@ -537,6 +686,8 @@ private class CodeMock(
     fun setFailBranches(value: Boolean) {
         failBranchesFlag.set(value)
     }
+
+    fun requestedPaths(): List<String> = requests.toList()
 
     fun client() = GitHubHttpClient(URI.create("http://127.0.0.1:${server.localPort}/"), 5_000, 5_000)
 

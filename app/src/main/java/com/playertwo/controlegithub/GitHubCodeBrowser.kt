@@ -15,6 +15,7 @@ import java.util.Base64
 import java.util.Locale
 
 internal const val MAX_CODE_FILE_BYTES = 1_048_576
+internal const val MAX_CODE_SEARCH_RESULTS = 1_000
 internal const val GITHUB_TEXT_MATCH_ACCEPT = "application/vnd.github.text-match+json"
 private const val DEFAULT_CODE_SEARCH_PER_PAGE = 30
 private const val MAX_CODE_SEARCH_PER_PAGE = 100
@@ -228,6 +229,36 @@ internal fun parseRepoCodeSearch(json: String): CodeSearchPage {
             }
         }
     return CodeSearchPage(items = items, totalCount = totalCount)
+}
+
+internal fun mergeCodeSearchPages(
+    existing: CodeSearchPage,
+    next: CodeSearchPage,
+): CodeSearchPage {
+    val seenPaths = existing.items.mapTo(HashSet()) { it.path }
+    val mergedItems = existing.items + next.items.filter { seenPaths.add(it.path) }
+    return CodeSearchPage(
+        items = mergedItems,
+        totalCount = maxOf(next.totalCount, mergedItems.size),
+    )
+}
+
+internal fun codeSearchResultsSummary(page: CodeSearchPage): String {
+    val cappedTotal = minOf(page.totalCount, MAX_CODE_SEARCH_RESULTS)
+    val shown = page.items.size
+    return when {
+        page.totalCount > MAX_CODE_SEARCH_RESULTS -> {
+            "Exibindo $shown de $cappedTotal resultados (limite da busca)"
+        }
+
+        cappedTotal == 1 -> {
+            "Exibindo $shown de 1 resultado"
+        }
+
+        else -> {
+            "Exibindo $shown de $cappedTotal resultados"
+        }
+    }
 }
 
 internal fun githubRepoTreePath(

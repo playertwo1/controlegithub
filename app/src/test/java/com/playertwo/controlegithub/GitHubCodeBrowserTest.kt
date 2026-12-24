@@ -292,6 +292,65 @@ class GitHubCodeBrowserTest {
         }
     }
 
+    @Test fun loadRepoCodeSearchRequestsPage2Url() {
+        codeServer(
+            200,
+            """{"total_count":45,"items":[{"name":"PageTwo.kt","path":"src/PageTwo.kt"}]}""",
+        ).use { server ->
+            val found =
+                loadRepoCodeSearch(server.client(), "token", "acme", "app", "fun main", page = 2)
+                    as CodeSearchLoad.Found
+            assertEquals("/search/code?q=fun+main+repo%3Aacme%2Fapp&page=2&per_page=30", server.path)
+            assertEquals(45, found.page.totalCount)
+            assertEquals(listOf("src/PageTwo.kt"), found.page.items.map { it.path })
+        }
+    }
+
+    @Test fun mergeCodeSearchPagesDeduplicatesByPathAndPreservesOrder() {
+        val page1 =
+            CodeSearchPage(
+                items =
+                    listOf(
+                        CodeSearchMatch(name = "App.kt", path = "src/App.kt", snippets = listOf("fun main()")),
+                        CodeSearchMatch(name = "Util.kt", path = "src/Util.kt"),
+                    ),
+                totalCount = 4,
+            )
+        val page2 =
+            CodeSearchPage(
+                items =
+                    listOf(
+                        CodeSearchMatch(name = "Util.kt", path = "src/Util.kt", snippets = listOf("duplicate")),
+                        CodeSearchMatch(name = "Extra.kt", path = "src/Extra.kt"),
+                    ),
+                totalCount = 4,
+            )
+        val merged = mergeCodeSearchPages(page1, page2)
+        assertEquals(listOf("src/App.kt", "src/Util.kt", "src/Extra.kt"), merged.items.map { it.path })
+        assertEquals(4, merged.totalCount)
+        assertEquals(emptyList<String>(), merged.items[1].snippets)
+    }
+
+    @Test fun codeSearchResultsSummaryCapsAtGitHubLimit() {
+        assertEquals(
+            "Exibindo 1 de 1 resultado",
+            codeSearchResultsSummary(CodeSearchPage(listOf(CodeSearchMatch("App.kt", "App.kt")), totalCount = 1)),
+        )
+        assertEquals(
+            "Exibindo 2 de 45 resultados",
+            codeSearchResultsSummary(
+                CodeSearchPage(
+                    listOf(CodeSearchMatch("A.kt", "A.kt"), CodeSearchMatch("B.kt", "B.kt")),
+                    totalCount = 45,
+                ),
+            ),
+        )
+        assertEquals(
+            "Exibindo 1 de 1000 resultados (limite da busca)",
+            codeSearchResultsSummary(CodeSearchPage(listOf(CodeSearchMatch("App.kt", "App.kt")), totalCount = 1_450)),
+        )
+    }
+
     private fun codeServer(
         status: Int,
         body: String,
