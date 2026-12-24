@@ -269,6 +269,7 @@ internal class GitHubActionsRepository(
     fun dispatchWorkflow(
         workflowId: Long,
         ref: String,
+        inputs: Map<String, String> = emptyMap(),
         isOffline: Boolean = false,
     ): GitHubActionRunMutationResult {
         require(workflowId > 0)
@@ -276,7 +277,17 @@ internal class GitHubActionsRepository(
         require(trimmedRef.isNotEmpty())
         if (isOffline) return GitHubActionRunMutationResult.Offline
         val path = "${actionsRepositoryRoute(repository)}/actions/workflows/$workflowId/dispatches"
-        val payload = JSONObject().put("ref", trimmedRef).toString()
+        val json = JSONObject().put("ref", trimmedRef)
+        if (inputs.isNotEmpty()) {
+            val inputsJson = JSONObject()
+            inputs.forEach { (key, value) ->
+                if (key.isNotBlank()) inputsJson.put(key.trim(), value)
+            }
+            if (inputsJson.length() > 0) {
+                json.put("inputs", inputsJson)
+            }
+        }
+        val payload = json.toString()
         return when (val result = client.post(path, accessToken = accessToken, jsonBody = payload).execute()) {
             is GitHubHttpResult.Success -> {
                 if (

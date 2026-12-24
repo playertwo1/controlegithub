@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -144,18 +143,17 @@ private fun PullDashboardTile(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
+    val tileShape = RoundedCornerShape(20.dp)
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = tileShape,
         color = MaterialTheme.colorScheme.surface,
         border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier =
             modifier
+                .clip(tileShape)
+                .clickable(role = Role.Button, onClickLabel = "Filtrar a lista", onClick = onClick)
                 .testTag("pull_dashboard_tile_${category.name.lowercase()}")
-                .semantics(mergeDescendants = true) {
-                    selected = isSelected
-                    onClick(label = "Filtrar a lista", action = null)
-                },
+                .semantics(mergeDescendants = true) { selected = isSelected },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(

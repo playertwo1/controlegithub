@@ -1,5 +1,6 @@
 package com.playertwo.controlegithub
 
+import android.util.Base64
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,6 +13,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -430,12 +435,121 @@ class GitHubActionsRunControlsUiTest {
         }
     }
 
+    @Test
+    fun workflowWithoutDispatchTriggerDisablesButtonWithHint() {
+        val yamlWithoutDispatch = "on:\n  push:\n    branches: [main]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+            workflowYaml = yamlWithoutDispatch,
+        ).use { server ->
+            val client = server.client()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_unsupported_hint").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").assertIsNotEnabled()
+            compose.onNodeWithTag("actions_dispatch_unsupported_hint").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun workflowDispatchSupportsCustomRefAndTypedInputsValidation() {
+        val yamlWithInputs =
+            """
+            on:
+              workflow_dispatch:
+                inputs:
+                  tag_name:
+                    description: Release tag
+                    required: true
+                    type: string
+                  dry_run:
+                    description: Dry run mode
+                    default: false
+                    type: boolean
+            """.trimIndent()
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+            workflowYaml = yamlWithInputs,
+        ).use { server ->
+            val client = server.client()
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_workflow_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_input_tag_name").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("actions_dispatch_confirm_button").assertIsNotEnabled()
+            compose.onNodeWithTag("actions_dispatch_custom_ref_input").performScrollTo().performTextInput("feature/custom-101")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("actions_dispatch_input_tag_name").performScrollTo().performTextInput("v2.0.0")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("actions_dispatch_input_dry_run").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("actions_dispatch_confirm_button").assertIsEnabled().performClick()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_status_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            val dispatchPayload =
+                server.requestBodies
+                    .mapNotNull { body -> runCatching { JSONObject(body) }.getOrNull() }
+                    .firstOrNull { it.has("ref") }
+            assertEquals("feature/custom-101", dispatchPayload?.optString("ref"))
+            val inputsJson = dispatchPayload?.optJSONObject("inputs")
+            assertEquals("v2.0.0", inputsJson?.optString("tag_name"))
+            assertEquals("true", inputsJson?.optString("dry_run"))
+        }
+    }
+
     private class ActionsControlMockServer(
         initialStatus: String,
         initialConclusion: String?,
         private val postMutationStatus: String = initialStatus,
         private val postMutationConclusion: String? = initialConclusion,
         private val mutationHttpStatus: Int? = null,
+        private val workflowYaml: String? = null,
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<String>()
@@ -509,6 +623,12 @@ class GitHubActionsRunControlsUiTest {
                             currentConclusion = postMutationConclusion
                         }
                         code to "{}"
+                    }
+
+                    firstLine.contains("/contents/.github/workflows/") && workflowYaml != null -> {
+                        val encoded = Base64.encodeToString(workflowYaml.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                        200 to
+                            """{"name":"android.yml","path":".github/workflows/android.yml","type":"file","size":${workflowYaml.length},"encoding":"base64","content":"$encoded"}"""
                     }
 
                     firstLine.contains("/branches") -> {

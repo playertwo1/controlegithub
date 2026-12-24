@@ -9,9 +9,23 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [2.13.0] — 2026-12-24
+
 ### Adicionado
 
-- Painel de PRs: situação de todos os pull requests abertos nos repositórios da conta, resumo por repositório, busca, filtros e ordenação, com a última leitura disponível offline.
+- Painel de PRs: situação de todos os pull requests abertos nos repositórios da conta, resumo por repositório, busca, filtros e ordenação, com a última leitura disponível offline (#80).
+- GitHub Actions: disparo manual de workflow com escolha da branch (#78).
+
+### Alterado
+
+- O resumo de PRs nos cartões de repositório ignora repositórios sem atividade e faz as consultas em paralelo (#73).
+- Exclusões usam estilo de ação destrutiva (#75).
+
+### Corrigido
+
+- O texto do comentário de revisão em linha é preservado, e descartar pede confirmação; títulos marcados como cabeçalhos para leitores de tela (#77).
+- Diálogos abertos continuam abertos após rotação e outras mudanças de configuração (#75, #78).
+- Erros ao carregar o veredito de CI passam a ser exibidos, e o resumo de PRs atualiza junto com a tela (#74).
 
 ## [2.12.0] — 2026-12-20
 

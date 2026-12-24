@@ -283,11 +283,11 @@ class PullRequestDashboardUiTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
-    @Test fun summaryTilesExposeFilterClickLabelAndSelectionState() {
+    @Test fun summaryTilesExposeFilterClickLabelAndSelectionSemantics() {
         show(state())
         scrollTo("pull_dashboard_tile_failing")
-        val failingTile = compose.onNodeWithTag("pull_dashboard_tile_failing")
-        failingTile
+        val tile = compose.onNodeWithTag("pull_dashboard_tile_failing")
+        tile
             .assertIsDisplayed()
             .assertIsNotSelected()
             .assert(
@@ -296,10 +296,10 @@ class PullRequestDashboardUiTest {
                 },
             )
 
-        failingTile.performClick()
+        tile.performClick()
         compose.waitForIdle()
         scrollTo("pull_dashboard_tile_failing")
-        failingTile.assertIsSelected()
+        tile.assertIsSelected()
     }
 
     @Test fun groupHeaderRemainsReadableAtLargeFontScale() {

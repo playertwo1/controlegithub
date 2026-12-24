@@ -18,15 +18,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,16 +47,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private enum class CodeSearchMode { FILES, CODE }
+
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubCodeBrowserScreen(
     modifier: Modifier = Modifier,
@@ -82,9 +95,22 @@ internal fun GitHubCodeBrowserScreen(
         stateSaver = GitHubMarkdownExternalLinkSaver,
     ) { mutableStateOf<GitHubMarkdownLinkTarget.External?>(null) }
     var browserUnavailable by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
+    var searchOpen by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(false) }
+    var searchMode by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(CodeSearchMode.FILES) }
+    var searchQuery by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val offlineReconnect = LocalOfflineReconnect.current
     val activeRef = ref
+    var treeFiles by remember(owner, name, activeRef) { mutableStateOf<RepoTreeFiles?>(null) }
+    var treeLoading by remember(owner, name, activeRef) { mutableStateOf(false) }
+    var treeError by remember(owner, name, activeRef) { mutableStateOf<String?>(null) }
+    var treeRetry by remember(owner, name, activeRef) { mutableIntStateOf(0) }
+    var codeSearchResults by remember(owner, name) { mutableStateOf<CodeSearchPage?>(null) }
+    var codeSearchSubmittedQuery by rememberSaveable(owner, name) { mutableStateOf("") }
+    var codeSearchLoading by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchError by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchVersion by remember(owner, name) { mutableIntStateOf(0) }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -97,8 +123,59 @@ internal fun GitHubCodeBrowserScreen(
         }
     }
 
-    BackHandler(enabled = isActive) {
-        if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack()
+    fun submitCodeSearch() {
+        val trimmed = searchQuery.trim()
+        if (isOffline || trimmed.isEmpty()) return
+        keyboardController?.hide()
+        codeSearchSubmittedQuery = trimmed
+        codeSearchVersion++
+    }
+
+    fun handleBack() {
+        when {
+            searchOpen -> searchOpen = false
+            path.isNotEmpty() -> navigateToPath(parentCodePath(path))
+            else -> onBack()
+        }
+    }
+
+    BackHandler(enabled = isActive, onBack = ::handleBack)
+    LaunchedEffect(searchOpen, searchMode, activeRef, isOffline, treeRetry) {
+        val shouldLoadTree =
+            searchOpen && searchMode == CodeSearchMode.FILES && !isOffline && !activeRef.isNullOrBlank()
+        if (!shouldLoadTree || treeFiles != null) return@LaunchedEffect
+        val targetRef = activeRef ?: return@LaunchedEffect
+        treeLoading = true
+        treeError = null
+        when (
+            val result =
+                withContext(Dispatchers.IO) {
+                    loadRepoTreeFiles(client, accessToken, owner, name, targetRef)
+                }
+        ) {
+            is RepoTreeLoad.Found -> treeFiles = result.tree
+            RepoTreeLoad.Unauthorized -> onSessionExpired()
+            is RepoTreeLoad.RateLimited -> treeError = result.message
+            is RepoTreeLoad.Failed -> treeError = result.message
+        }
+        treeLoading = false
+    }
+    LaunchedEffect(codeSearchVersion, isOffline) {
+        if (codeSearchVersion == 0 || isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
+        codeSearchLoading = true
+        codeSearchError = null
+        when (
+            val result =
+                withContext(Dispatchers.IO) {
+                    loadRepoCodeSearch(client, accessToken, owner, name, codeSearchSubmittedQuery)
+                }
+        ) {
+            is CodeSearchLoad.Found -> codeSearchResults = result.page
+            CodeSearchLoad.Unauthorized -> onSessionExpired()
+            is CodeSearchLoad.RateLimited -> codeSearchError = result.message
+            is CodeSearchLoad.Failed -> codeSearchError = result.message
+        }
+        codeSearchLoading = false
     }
     LaunchedEffect(owner, name, accessToken, isOffline, refRetry) {
         if (isOffline || defaultBranch.isNullOrBlank()) {
@@ -147,8 +224,18 @@ internal fun GitHubCodeBrowserScreen(
         AccessibleScreenHeader(
             title = "Código",
             titleStyle = MaterialTheme.typography.titleLarge,
-            onBack = { if (path.isNotEmpty()) navigateToPath(parentCodePath(path)) else onBack() },
+            onBack = ::handleBack,
         ) {
+            IconButton(
+                onClick = { searchOpen = !searchOpen },
+                enabled = activeRef != null,
+                modifier = Modifier.testTag("code_search_toggle_button"),
+            ) {
+                Icon(
+                    imageVector = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                    contentDescription = if (searchOpen) "Fechar busca" else "Buscar no repositório",
+                )
+            }
             TextButton(
                 onClick = { choosingRef = true },
                 enabled = activeRef != null,
@@ -156,6 +243,36 @@ internal fun GitHubCodeBrowserScreen(
             ) {
                 Text(activeRef ?: "Sem ref")
             }
+        }
+        if (searchOpen) {
+            CodeSearchPanel(
+                mode = searchMode,
+                query = searchQuery,
+                activeRef = activeRef,
+                defaultBranch = defaultBranch,
+                isOffline = isOffline,
+                offlineReconnect = offlineReconnect,
+                treeFiles = treeFiles,
+                treeLoading = treeLoading,
+                treeError = treeError,
+                codeSearchResults = codeSearchResults,
+                codeSearchSubmittedQuery = codeSearchSubmittedQuery,
+                codeSearchLoading = codeSearchLoading,
+                codeSearchError = codeSearchError,
+                onModeChange = { searchMode = it },
+                onQueryChange = { searchQuery = it },
+                onSubmitCodeSearch = ::submitCodeSearch,
+                onRetryTree = {
+                    treeFiles = null
+                    treeRetry++
+                },
+                onRetryCodeSearch = ::submitCodeSearch,
+                onOpenPath = { targetPath ->
+                    searchOpen = false
+                    navigateToPath(targetPath)
+                },
+            )
+            return@Column
         }
         val pathSegments = path.split('/').filter(String::isNotEmpty)
         AccessibleBreadcrumbBar(
@@ -425,4 +542,284 @@ private fun highlighted(
         cursor = token.end
     }
     if (cursor < line.length) append(line.substring(cursor))
+}
+
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+@Composable
+private fun CodeSearchPanel(
+    mode: CodeSearchMode,
+    query: String,
+    activeRef: String?,
+    defaultBranch: String?,
+    isOffline: Boolean,
+    offlineReconnect: (() -> Unit)?,
+    treeFiles: RepoTreeFiles?,
+    treeLoading: Boolean,
+    treeError: String?,
+    codeSearchResults: CodeSearchPage?,
+    codeSearchSubmittedQuery: String,
+    codeSearchLoading: Boolean,
+    codeSearchError: String?,
+    onModeChange: (CodeSearchMode) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSubmitCodeSearch: () -> Unit,
+    onRetryTree: () -> Unit,
+    onRetryCodeSearch: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            label = {
+                Text(if (mode == CodeSearchMode.FILES) "Filtrar arquivos por nome ou caminho" else "Buscar no código")
+            },
+            placeholder = {
+                Text(if (mode == CodeSearchMode.FILES) "Ex.: MainActivity.kt" else "Ex.: fun main")
+            },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Limpar busca")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+                KeyboardActions(
+                    onSearch = {
+                        if (mode == CodeSearchMode.CODE) onSubmitCodeSearch()
+                    },
+                ),
+            modifier = Modifier.fillMaxWidth().testTag("code_search_input"),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = mode == CodeSearchMode.FILES,
+                onClick = { onModeChange(CodeSearchMode.FILES) },
+                label = { Text("Arquivos") },
+                modifier = Modifier.testTag("code_search_mode_files"),
+            )
+            FilterChip(
+                selected = mode == CodeSearchMode.CODE,
+                onClick = { onModeChange(CodeSearchMode.CODE) },
+                label = { Text("Código") },
+                modifier = Modifier.testTag("code_search_mode_code"),
+            )
+        }
+        val showDefaultBranchNote =
+            mode == CodeSearchMode.CODE &&
+                !defaultBranch.isNullOrBlank() &&
+                activeRef != null &&
+                activeRef != defaultBranch
+        if (showDefaultBranchNote) {
+            Text(
+                text = "A busca de código pesquisa na branch padrão ($defaultBranch).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.testTag("code_search_default_branch_note"),
+            )
+        }
+        if (mode == CodeSearchMode.CODE) {
+            Button(
+                onClick = onSubmitCodeSearch,
+                enabled = !isOffline && !codeSearchLoading && query.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("code_search_submit_button"),
+            ) {
+                Text("Pesquisar código")
+            }
+        }
+        if (isOffline) {
+            AccessibleStatusBanner(
+                text = "Modo offline: conexão necessária para buscar no repositório.",
+                isError = true,
+                actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                actionTestTag = "offline_reconnect_button",
+                onAction = offlineReconnect,
+                modifier = Modifier.testTag("code_search_offline_banner"),
+            )
+            return@Column
+        }
+        if (mode == CodeSearchMode.FILES) {
+            FileFinderResults(
+                query = query,
+                treeFiles = treeFiles,
+                loading = treeLoading,
+                error = treeError,
+                onRetry = onRetryTree,
+                onOpenPath = onOpenPath,
+            )
+        } else {
+            CodeSearchResultsList(
+                results = codeSearchResults,
+                submittedQuery = codeSearchSubmittedQuery,
+                loading = codeSearchLoading,
+                error = codeSearchError,
+                onRetry = onRetryCodeSearch,
+                onOpenPath = onOpenPath,
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+private fun FileFinderResults(
+    query: String,
+    treeFiles: RepoTreeFiles?,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    when {
+        loading && treeFiles == null -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.politeLiveRegion(),
+            ) {
+                CircularProgressIndicator()
+                Text("Carregando arquivos do repositório…")
+            }
+        }
+
+        error != null -> {
+            AccessibleStatusBanner(
+                text = error,
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_search_retry_button",
+                onAction = onRetry,
+                modifier = Modifier.testTag("code_search_error_banner"),
+            )
+        }
+
+        treeFiles != null -> {
+            val filtered = remember(treeFiles.paths, query) { filterRepoTreePaths(treeFiles.paths, query) }
+            if (treeFiles.truncated) {
+                Text(
+                    "Repositório muito grande: exibindo lista parcial de arquivos.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                )
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    "Nenhum arquivo corresponde ao filtro.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.politeLiveRegion(),
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filtered, key = { it }) { filePath ->
+                        TextButton(
+                            onClick = { onOpenPath(filePath) },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minTouchTargetHeight()
+                                    .testTag("code_search_file_$filePath"),
+                        ) {
+                            Text(
+                                text = filePath,
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+private fun CodeSearchResultsList(
+    results: CodeSearchPage?,
+    submittedQuery: String,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onOpenPath: (String) -> Unit,
+) {
+    when {
+        loading -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.politeLiveRegion(),
+            ) {
+                CircularProgressIndicator()
+                Text("Pesquisando no código…")
+            }
+        }
+
+        error != null -> {
+            AccessibleStatusBanner(
+                text = error,
+                isError = true,
+                actionLabel = "Tentar novamente",
+                actionTestTag = "code_search_retry_button",
+                onAction = onRetry,
+                modifier = Modifier.testTag("code_search_error_banner"),
+            )
+        }
+
+        results == null -> {
+            Text(
+                "Digite um termo e toque em Pesquisar código.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        results.items.isEmpty() -> {
+            Text(
+                "Nenhum trecho encontrado para \"$submittedQuery\".",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.politeLiveRegion(),
+            )
+        }
+
+        else -> {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(results.items, key = { it.path }) { match ->
+                    AccessibleClickableCard(
+                        onClick = { onOpenPath(match.path) },
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 1.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier.testTag("code_search_result_${match.path}"),
+                    ) {
+                        Text(match.name, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            match.path,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                        match.snippets.firstOrNull()?.let { snippet ->
+                            Text(
+                                text = snippet,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
