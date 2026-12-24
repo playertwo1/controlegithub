@@ -7,40 +7,6 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
-internal enum class WorkflowDispatchInputType {
-    STRING,
-    BOOLEAN,
-    CHOICE,
-    NUMBER,
-    ENVIRONMENT,
-}
-
-internal data class WorkflowDispatchInput(
-    val name: String,
-    val description: String? = null,
-    val required: Boolean = false,
-    val defaultValue: String? = null,
-    val type: WorkflowDispatchInputType = WorkflowDispatchInputType.STRING,
-    val options: List<String> = emptyList(),
-)
-
-internal data class WorkflowDispatchConfig(
-    val supportsDispatch: Boolean,
-    val inputs: List<WorkflowDispatchInput> = emptyList(),
-)
-
-internal sealed interface WorkflowDispatchInspection {
-    data object Loading : WorkflowDispatchInspection
-
-    data class Supported(
-        val inputs: List<WorkflowDispatchInput>,
-    ) : WorkflowDispatchInspection
-
-    data object Unsupported : WorkflowDispatchInspection
-
-    data object Unavailable : WorkflowDispatchInspection
-}
-
 internal sealed interface WorkflowDispatchFetchResult {
     data class Parsed(
         val config: WorkflowDispatchConfig,

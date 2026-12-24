@@ -115,13 +115,6 @@ internal fun GitHubActionsScreen(
     var selectedDispatchRef by rememberSaveable(selectedWorkflow?.id, defaultBranch) {
         mutableStateOf(defaultBranch?.takeIf(String::isNotBlank) ?: "")
     }
-    var dispatchRefSearchQuery by rememberSaveable(selectedWorkflow?.id) { mutableStateOf("") }
-    var dispatchInputValues by rememberSaveable(selectedWorkflow?.id, stateSaver = DispatchInputsMapSaver) {
-        mutableStateOf(emptyMap())
-    }
-    var dispatchInspection by remember(repository.id, selectedWorkflow?.id, selectedWorkflow?.path, defaultBranch) {
-        mutableStateOf<WorkflowDispatchInspection>(WorkflowDispatchInspection.Loading)
-    }
     var dispatchingWorkflow by remember(selectedWorkflow?.id) { mutableStateOf(false) }
     var dispatchFeedback by rememberSaveable(selectedWorkflow?.id) { mutableStateOf<String?>(null) }
     var dispatchError by rememberSaveable(selectedWorkflow?.id) { mutableStateOf<String?>(null) }
@@ -131,6 +124,10 @@ internal fun GitHubActionsScreen(
     var dispatchRefsLoading by remember(repository.id) { mutableStateOf(false) }
     var dispatchRefsLoadFailed by remember(repository.id) { mutableStateOf(false) }
     var dispatchRefsRetry by remember(repository.id) { mutableIntStateOf(0) }
+    val workflowYamlCache = remember(client, accessToken) { WorkflowDispatchYamlCache() }
+    var dispatchInspection by remember(repository.id, selectedWorkflow?.id, selectedWorkflow?.path, defaultBranch) {
+        mutableStateOf<WorkflowDispatchInspection>(WorkflowDispatchInspection.Loading)
+    }
     val actions =
         remember(client, accessToken, repository) {
             GitHubActionsRepository(client, accessToken, repository)
@@ -234,12 +231,7 @@ internal fun GitHubActionsScreen(
             try {
                 val result =
                     withContext(Dispatchers.IO) {
-                        actions.dispatchWorkflow(
-                            workflowId = workflow.id,
-                            ref = chosenRef,
-                            inputs = inputs,
-                            isOffline = isOffline,
-                        )
+                        actions.dispatchWorkflow(workflow.id, chosenRef, inputs = inputs, isOffline = isOffline)
                     }
                 if (selectedWorkflow?.id != workflow.id) return@launch
                 when (result) {
@@ -267,46 +259,35 @@ internal fun GitHubActionsScreen(
         }
     }
 
-    LaunchedEffect(repository.id, selectedWorkflow?.id, selectedWorkflow?.path, defaultBranch, accessToken, isOffline) {
-        val workflow = selectedWorkflow
-        if (workflow == null || !canDispatchWorkflow(workflow)) {
-            dispatchInspection = WorkflowDispatchInspection.Unsupported
+    LaunchedEffect(repository.id, selectedWorkflow?.id, selectedWorkflow?.path, defaultBranch, isOffline) {
+        val workflow = selectedWorkflow ?: return@LaunchedEffect
+        if (!canDispatchWorkflow(workflow)) return@LaunchedEffect
+        val cached = workflowYamlCache.get(repository.owner, repository.name, workflow.path)
+        if (cached != null) {
+            dispatchInspection = cached
+            return@LaunchedEffect
+        }
+        if (isOffline) {
+            dispatchInspection = WorkflowDispatchInspection.Unavailable
             return@LaunchedEffect
         }
         dispatchInspection = WorkflowDispatchInspection.Loading
-        val fetched =
+        val loaded =
             withContext(Dispatchers.IO) {
-                fetchWorkflowDispatchConfig(
+                loadWorkflowDispatchInspection(
                     client = client,
                     accessToken = accessToken,
-                    repository = repository,
+                    owner = repository.owner,
+                    name = repository.name,
                     workflowPath = workflow.path,
-                    ref = defaultBranch,
-                    isOffline = isOffline,
+                    defaultBranch = defaultBranch,
+                    cache = workflowYamlCache,
                 )
             }
-        when (fetched) {
-            is WorkflowDispatchFetchResult.Parsed -> {
-                val config = fetched.config
-                dispatchInspection =
-                    if (config.supportsDispatch) {
-                        WorkflowDispatchInspection.Supported(config.inputs)
-                    } else {
-                        WorkflowDispatchInspection.Unsupported
-                    }
-                if (config.supportsDispatch && dispatchInputValues.isEmpty() && config.inputs.isNotEmpty()) {
-                    dispatchInputValues = initialWorkflowDispatchInputValues(config.inputs)
-                }
-            }
-
-            WorkflowDispatchFetchResult.Unauthorized -> {
-                dispatchInspection = WorkflowDispatchInspection.Unavailable
-                reportSessionExpired()
-            }
-
-            WorkflowDispatchFetchResult.Unavailable -> {
-                dispatchInspection = WorkflowDispatchInspection.Unavailable
-            }
+        if (selectedWorkflow?.id != workflow.id) return@LaunchedEffect
+        when (loaded) {
+            WorkflowDispatchInspectionLoad.Unauthorized -> reportSessionExpired()
+            is WorkflowDispatchInspectionLoad.Inspected -> dispatchInspection = loaded.inspection
         }
     }
 
@@ -515,7 +496,6 @@ internal fun GitHubActionsScreen(
 
             selectedWorkflow != null || allRuns -> {
                 val workflow = selectedWorkflow
-                val dispatchInputs = (dispatchInspection as? WorkflowDispatchInspection.Supported)?.inputs.orEmpty()
                 val workflowHeader: (@Composable () -> Unit)? =
                     workflow?.let { currentWorkflow ->
                         {
@@ -531,9 +511,6 @@ internal fun GitHubActionsScreen(
                                         selectedDispatchRef =
                                             defaultBranch?.takeIf(String::isNotBlank)
                                                 ?: dispatchRefs.firstOrNull().orEmpty()
-                                    }
-                                    if (dispatchInputValues.isEmpty() && dispatchInputs.isNotEmpty()) {
-                                        dispatchInputValues = initialWorkflowDispatchInputValues(dispatchInputs)
                                     }
                                     showDispatchDialog = true
                                 },
@@ -561,29 +538,22 @@ internal fun GitHubActionsScreen(
                     RunCard(run, selectedWorkflow?.name ?: run.workflowName ?: "Workflow", { selectedRun = run })
                 }
                 if (workflow != null && showDispatchDialog) {
+                    val dispatchInputs = (dispatchInspection as? WorkflowDispatchInspection.Supported)?.inputs.orEmpty()
                     WorkflowDispatchDialog(
                         workflow = workflow,
                         repository = repository,
                         refs = dispatchRefs,
                         selectedRef = selectedDispatchRef,
-                        refSearchQuery = dispatchRefSearchQuery,
+                        dispatchInputs = dispatchInputs,
                         refsLoading = dispatchRefsLoading,
                         refsLoadFailed = dispatchRefsLoadFailed,
-                        dispatchInputs = dispatchInputs,
-                        inputValues = dispatchInputValues,
                         isOffline = isOffline,
                         isDispatching = dispatchingWorkflow,
                         onSelectRef = { selectedDispatchRef = it },
-                        onRefSearchQueryChange = { dispatchRefSearchQuery = it },
-                        onInputValueChange = { key, value ->
-                            dispatchInputValues = dispatchInputValues + (key to value)
-                        },
                         onRetryRefs = { dispatchRefsRetry++ },
-                        onConfirm = {
-                            val chosenRef = selectedDispatchRef
-                            val payloadInputs = buildWorkflowDispatchInputsPayload(dispatchInputs, dispatchInputValues)
+                        onConfirm = { effectiveRef, inputValues ->
                             showDispatchDialog = false
-                            executeWorkflowDispatch(workflow, chosenRef, payloadInputs)
+                            executeWorkflowDispatch(workflow, effectiveRef, inputValues)
                         },
                         onDismiss = { showDispatchDialog = false },
                     )
@@ -628,6 +598,7 @@ private fun WorkflowRunsHeader(
     dispatchError: String?,
     onRunWorkflowClick: () -> Unit,
 ) {
+    val isUnsupported = dispatchInspection is WorkflowDispatchInspection.Unsupported
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -637,12 +608,34 @@ private fun WorkflowRunsHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (canDispatchWorkflow(workflow)) {
-            WorkflowDispatchHeaderControl(
-                dispatchInspection = dispatchInspection,
-                isOffline = isOffline,
-                isDispatching = isDispatching,
-                onRunWorkflowClick = onRunWorkflowClick,
-            )
+            Button(
+                onClick = onRunWorkflowClick,
+                enabled = !isOffline && !isDispatching && !isUnsupported,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("actions_dispatch_workflow_button"),
+            ) {
+                WorkflowRunActionButtonContent(
+                    label = "Executar workflow",
+                    submittingLabel = "Executando…",
+                    isSubmitting = isDispatching,
+                    isPrimary = true,
+                )
+            }
+            if (isUnsupported) {
+                Text(
+                    text = "Este workflow não possui gatilho manual (workflow_dispatch).",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("actions_dispatch_unsupported_hint"),
+                )
+            } else if (dispatchInspection is WorkflowDispatchInspection.Unavailable) {
+                Text(
+                    text = "Não foi possível inspecionar o YAML do workflow; a execução manual ainda pode ser tentada.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("actions_dispatch_unavailable_note"),
+                )
+            }
         }
         dispatchFeedback?.let { feedback ->
             AccessibleStatusBanner(
@@ -662,109 +655,31 @@ private fun WorkflowRunsHeader(
     }
 }
 
-@Composable
-private fun WorkflowDispatchHeaderControl(
-    dispatchInspection: WorkflowDispatchInspection,
-    isOffline: Boolean,
-    isDispatching: Boolean,
-    onRunWorkflowClick: () -> Unit,
-) {
-    when (dispatchInspection) {
-        WorkflowDispatchInspection.Loading -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.testTag("actions_dispatch_checking_indicator"),
-            ) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(
-                    "Verificando suporte a execução manual…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-
-        is WorkflowDispatchInspection.Supported -> {
-            WorkflowDispatchPrimaryButton(
-                enabled = !isOffline && !isDispatching,
-                isDispatching = isDispatching,
-                onClick = onRunWorkflowClick,
-            )
-        }
-
-        WorkflowDispatchInspection.Unsupported -> {
-            Text(
-                "Este workflow não possui gatilho manual (workflow_dispatch).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                modifier = Modifier.testTag("actions_dispatch_unsupported_hint"),
-            )
-        }
-
-        WorkflowDispatchInspection.Unavailable -> {
-            WorkflowDispatchPrimaryButton(
-                enabled = !isOffline && !isDispatching,
-                isDispatching = isDispatching,
-                onClick = onRunWorkflowClick,
-            )
-            Text(
-                "Não foi possível ler o arquivo do workflow; a execução manual ainda pode ser tentada.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                modifier = Modifier.testTag("actions_dispatch_unavailable_note"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkflowDispatchPrimaryButton(
-    enabled: Boolean,
-    isDispatching: Boolean,
-    onClick: () -> Unit,
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .minTouchTargetHeight()
-                .testTag("actions_dispatch_workflow_button"),
-    ) {
-        WorkflowRunActionButtonContent(
-            label = "Executar workflow",
-            submittingLabel = "Executando…",
-            isSubmitting = isDispatching,
-            isPrimary = true,
-        )
-    }
-}
-
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun WorkflowDispatchDialog(
     workflow: GitHubWorkflow,
     repository: GitHubRepository,
     refs: List<String>,
     selectedRef: String,
-    refSearchQuery: String,
+    dispatchInputs: List<WorkflowDispatchInput>,
     refsLoading: Boolean,
     refsLoadFailed: Boolean,
-    dispatchInputs: List<WorkflowDispatchInput>,
-    inputValues: Map<String, String>,
     isOffline: Boolean,
     isDispatching: Boolean,
     onSelectRef: (String) -> Unit,
-    onRefSearchQueryChange: (String) -> Unit,
-    onInputValueChange: (String, String) -> Unit,
     onRetryRefs: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (String, Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val filteredRefs = remember(refs, refSearchQuery) { filterWorkflowDispatchRefs(refs, refSearchQuery) }
+    var refFilter by rememberSaveable(workflow.id) { mutableStateOf("") }
+    var customRef by rememberSaveable(workflow.id) { mutableStateOf("") }
+    val inputsKey = remember(dispatchInputs) { dispatchInputs.joinToString(",") { it.name } }
+    var inputValues by rememberSaveable(workflow.id, inputsKey, stateSaver = DispatchInputsMapSaver) {
+        mutableStateOf(initialWorkflowDispatchInputValues(dispatchInputs))
+    }
+    val filteredRefs = remember(refs, refFilter) { filterWorkflowDispatchRefs(refs, refFilter) }
+    val effectiveRef = customRef.trim().ifEmpty { selectedRef.trim() }
     val missingRequired =
         remember(dispatchInputs, inputValues) {
             missingRequiredWorkflowDispatchInputs(dispatchInputs, inputValues)
@@ -776,37 +691,12 @@ private fun WorkflowDispatchDialog(
         title = { Text("Executar workflow") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     "Selecione ou digite a branch ou tag para executar ${workflow.name} em ${repository.fullName}.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = selectedRef,
-                    onValueChange = onSelectRef,
-                    label = { Text("Branch ou tag") },
-                    placeholder = { Text("Ex.: main, release/v2 ou v1.0.0") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_custom_ref_input"),
-                )
-                OutlinedTextField(
-                    value = refSearchQuery,
-                    onValueChange = onRefSearchQueryChange,
-                    label = { Text("Buscar branch ou tag") },
-                    placeholder = { Text("Filtrar branches e tags carregadas") },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (refSearchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onRefSearchQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Limpar busca")
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_ref_search_input"),
                 )
                 if (refsLoadFailed) {
                     AccessibleStatusBanner(
@@ -818,27 +708,120 @@ private fun WorkflowDispatchDialog(
                         modifier = Modifier.testTag("actions_dispatch_refs_error_banner"),
                     )
                 }
-                WorkflowDispatchRefList(
-                    refs = refs,
-                    filteredRefs = filteredRefs,
-                    selectedRef = selectedRef,
-                    refsLoading = refsLoading,
-                    onSelectRef = onSelectRef,
+                OutlinedTextField(
+                    value = refFilter,
+                    onValueChange = { refFilter = it },
+                    singleLine = true,
+                    label = { Text("Filtrar branches e tags") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (refFilter.isNotEmpty()) {
+                            IconButton(onClick = { refFilter = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Limpar filtro de ref")
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_ref_filter"),
+                )
+                when {
+                    refsLoading && refs.isEmpty() -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Carregando branches e tags…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    filteredRefs.isEmpty() -> {
+                        val emptyText =
+                            if (refs.isEmpty()) {
+                                "Nenhuma branch ou tag disponível."
+                            } else {
+                                "Nenhuma ref corresponde ao filtro."
+                            }
+                        Text(
+                            emptyText,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    else -> {
+                        Column(
+                            modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            filteredRefs.forEach { refItem ->
+                                val isSelected = customRef.isBlank() && refItem == selectedRef
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .minTouchTargetHeight()
+                                            .clickable {
+                                                customRef = ""
+                                                onSelectRef(refItem)
+                                            }.padding(horizontal = 4.dp)
+                                            .testTag("actions_dispatch_ref_$refItem"),
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = null,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = refItem,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = customRef,
+                    onValueChange = { customRef = it },
+                    singleLine = true,
+                    label = { Text("Ou informe outra branch, tag ou SHA") },
+                    placeholder = { Text("Ex.: feature/minha-branch") },
+                    modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_custom_ref_input"),
                 )
                 if (dispatchInputs.isNotEmpty()) {
-                    WorkflowDispatchInputsSection(
-                        inputs = dispatchInputs,
-                        values = inputValues,
-                        missingRequired = missingRequired,
-                        onValueChange = onInputValueChange,
+                    Text(
+                        "Parâmetros de entrada",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
                     )
+                    dispatchInputs.forEach { input ->
+                        WorkflowDispatchInputField(
+                            input = input,
+                            value = inputValues[input.name].orEmpty(),
+                            onValueChange = { updated ->
+                                inputValues = inputValues + (input.name to updated)
+                            },
+                        )
+                    }
+                    if (missingRequired.isNotEmpty()) {
+                        Text(
+                            "Preencha os campos obrigatórios: ${missingRequired.joinToString(", ")}",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("actions_dispatch_missing_inputs_hint"),
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
-                enabled = !isOffline && !isDispatching && selectedRef.isNotBlank() && missingRequired.isEmpty(),
+                onClick = {
+                    val payloadInputs = buildWorkflowDispatchInputsPayload(dispatchInputs, inputValues)
+                    onConfirm(effectiveRef, payloadInputs)
+                },
+                enabled = !isOffline && !isDispatching && effectiveRef.isNotBlank() && missingRequired.isEmpty(),
                 modifier = Modifier.minTouchTargetHeight().testTag("actions_dispatch_confirm_button"),
             ) {
                 Text("Executar")
@@ -855,240 +838,103 @@ private fun WorkflowDispatchDialog(
     )
 }
 
+@Suppress("LongMethod")
 @Composable
-private fun WorkflowDispatchRefList(
-    refs: List<String>,
-    filteredRefs: List<String>,
-    selectedRef: String,
-    refsLoading: Boolean,
-    onSelectRef: (String) -> Unit,
-) {
-    when {
-        refsLoading && refs.isEmpty() -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text("Carregando branches e tags…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        refs.isEmpty() -> {
-            Text(
-                "Nenhuma branch ou tag carregada. Digite o nome completo acima.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
-        }
-
-        filteredRefs.isEmpty() -> {
-            Text(
-                "Nenhuma branch ou tag carregada corresponde à busca. Você pode digitar o nome completo acima.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                modifier = Modifier.testTag("actions_dispatch_ref_search_empty"),
-            )
-        }
-
-        else -> {
-            Column(
-                modifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                filteredRefs.forEach { refItem ->
-                    val isSelected = refItem == selectedRef
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .minTouchTargetHeight()
-                                .clickable { onSelectRef(refItem) }
-                                .padding(horizontal = 4.dp)
-                                .testTag("actions_dispatch_ref_$refItem"),
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = refItem,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkflowDispatchInputsSection(
-    inputs: List<WorkflowDispatchInput>,
-    values: Map<String, String>,
-    missingRequired: List<String>,
-    onValueChange: (String, String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            "Parâmetros de entrada",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-        )
-        inputs.forEach { input ->
-            val currentValue = values[input.name].orEmpty()
-            when {
-                input.type == WorkflowDispatchInputType.BOOLEAN -> {
-                    WorkflowDispatchBooleanInput(
-                        input = input,
-                        checked = currentValue.equals("true", ignoreCase = true),
-                        onCheckedChange = { checked -> onValueChange(input.name, if (checked) "true" else "false") },
-                    )
-                }
-
-                input.type == WorkflowDispatchInputType.CHOICE && input.options.isNotEmpty() -> {
-                    WorkflowDispatchChoiceInput(
-                        input = input,
-                        selectedValue = currentValue,
-                        onSelect = { chosen -> onValueChange(input.name, chosen) },
-                    )
-                }
-
-                else -> {
-                    WorkflowDispatchTextInput(
-                        input = input,
-                        value = currentValue,
-                        onValueChange = { updated -> onValueChange(input.name, updated) },
-                    )
-                }
-            }
-        }
-        if (missingRequired.isNotEmpty()) {
-            Text(
-                "Preencha os campos obrigatórios: ${missingRequired.joinToString(", ")}",
-                color = MaterialTheme.colorScheme.error,
-                fontSize = 12.sp,
-                modifier = Modifier.testTag("actions_dispatch_missing_inputs_hint"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkflowDispatchBooleanInput(
-    input: WorkflowDispatchInput,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().minTouchTargetHeight(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = input.name,
-                fontWeight = FontWeight.Medium,
-            )
-            input.description?.let { description ->
-                Text(
-                    text = description,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag("actions_dispatch_input_${input.name}"),
-        )
-    }
-}
-
-@Composable
-private fun WorkflowDispatchChoiceInput(
-    input: WorkflowDispatchInput,
-    selectedValue: String,
-    onSelect: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val labelText = if (input.required) "${input.name} *" else input.name
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(text = labelText, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-        input.description?.let { description ->
-            Text(text = description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        }
-        Box {
-            OutlinedButton(
-                onClick = { expanded = true },
-                contentPadding = PaddingValues(start = 16.dp, end = 10.dp),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .minTouchTargetHeight()
-                        .expandableState(expanded)
-                        .testTag("actions_dispatch_input_${input.name}"),
-            ) {
-                Text(
-                    text = selectedValue.ifBlank { "Selecionar opção" },
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                input.options.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option) },
-                        onClick = {
-                            expanded = false
-                            onSelect(option)
-                        },
-                        modifier = Modifier.testTag("actions_dispatch_input_${input.name}_option_$option"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkflowDispatchTextInput(
+private fun WorkflowDispatchInputField(
     input: WorkflowDispatchInput,
     value: String,
     onValueChange: (String) -> Unit,
 ) {
     val labelText = if (input.required) "${input.name} *" else input.name
-    val isMissing = input.required && value.isBlank()
-    val supporting =
-        when {
-            isMissing -> "Campo obrigatório"
-            !input.description.isNullOrBlank() -> input.description
-            else -> null
+    when (input.type) {
+        WorkflowDispatchInputType.BOOLEAN -> {
+            Row(
+                modifier = Modifier.fillMaxWidth().minTouchTargetHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(labelText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    input.description?.let { desc ->
+                        Text(desc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+                Switch(
+                    checked = value.equals("true", ignoreCase = true),
+                    onCheckedChange = { checked -> onValueChange(if (checked) "true" else "false") },
+                    modifier = Modifier.testTag("actions_dispatch_input_${input.name}"),
+                )
+            }
         }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(labelText) },
-        supportingText = supporting?.let { text -> { Text(text) } },
-        isError = isMissing,
-        singleLine = true,
-        keyboardOptions =
-            if (input.type == WorkflowDispatchInputType.NUMBER) {
-                KeyboardOptions(keyboardType = KeyboardType.Number)
-            } else {
-                KeyboardOptions.Default
-            },
-        modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_input_${input.name}"),
-    )
+
+        WorkflowDispatchInputType.CHOICE -> {
+            var expanded by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(labelText, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                input.description?.let { desc ->
+                    Text(desc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+                Box {
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .minTouchTargetHeight()
+                                .expandableState(expanded)
+                                .testTag("actions_dispatch_input_${input.name}"),
+                    ) {
+                        Text(value.ifBlank { "Selecionar opção" }, modifier = Modifier.weight(1f))
+                        Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        input.options.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    expanded = false
+                                    onValueChange(option)
+                                },
+                                modifier = Modifier.testTag("actions_dispatch_choice_${input.name}_$option"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        else -> {
+            val isError = input.required && value.isBlank()
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                isError = isError,
+                label = { Text(labelText) },
+                keyboardOptions =
+                    if (input.type == WorkflowDispatchInputType.NUMBER) {
+                        KeyboardOptions(keyboardType = KeyboardType.Number)
+                    } else {
+                        KeyboardOptions.Default
+                    },
+                supportingText =
+                    when {
+                        isError -> {
+                            { Text("Campo obrigatório") }
+                        }
+
+                        input.description != null -> {
+                            { Text(input.description) }
+                        }
+
+                        else -> {
+                            null
+                        }
+                    },
+                modifier = Modifier.fillMaxWidth().testTag("actions_dispatch_input_${input.name}"),
+            )
+        }
+    }
 }
 
 private val DispatchInputsMapSaver =
