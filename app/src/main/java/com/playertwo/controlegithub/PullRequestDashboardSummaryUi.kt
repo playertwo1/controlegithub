@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -151,7 +152,10 @@ private fun PullDashboardTile(
         modifier =
             modifier
                 .testTag("pull_dashboard_tile_${category.name.lowercase()}")
-                .semantics { selected = isSelected },
+                .semantics(mergeDescendants = true) {
+                    selected = isSelected
+                    onClick(label = "Filtrar a lista", action = null)
+                },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(

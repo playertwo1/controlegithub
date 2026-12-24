@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -147,6 +146,7 @@ private fun <T> PullDashboardPicker(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PullDashboardGroupHeader(
     repository: String,
@@ -154,14 +154,23 @@ internal fun PullDashboardGroupHeader(
 ) {
     val context = LocalContext.current
     val url = githubRepositoryBrowserUrl(repository)?.let { "$it/pulls" }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         AccessibleSectionHeading(
             "${repository.substringAfter('/')} · $pullCount",
             fontSize = 17.sp,
-            modifier = Modifier.weight(1f),
         )
         if (url != null) {
-            TextButton(onClick = { openExternalUriSafely(context, url) }) { Text("Ver no GitHub") }
+            TextButton(
+                onClick = { openExternalUriSafely(context, url) },
+                modifier = Modifier.minTouchTargetHeight(),
+            ) {
+                Text("Ver no GitHub")
+            }
         }
     }
 }

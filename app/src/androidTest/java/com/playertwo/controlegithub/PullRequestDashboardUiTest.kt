@@ -7,9 +7,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -19,6 +28,7 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,7 +38,13 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -235,6 +251,107 @@ class PullRequestDashboardUiTest {
     @Test fun offlineShowsWhenTheReadingWasSaved() {
         show(state(), isOffline = true)
         compose.onNodeWithTag("cache-offline-indicator").assertIsDisplayed()
+    }
+
+    @Test fun statusBannersExposePoliteLiveRegionSemantics() {
+        val loadingState =
+            PullDashboardState().apply {
+                loading = true
+                progress = 3 to 10
+            }
+        show(loadingState)
+        compose
+            .onNodeWithText("Carregando 3 de 10 pull requests…")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        compose.runOnIdle {
+            loadingState.loading = false
+            loadingState.snapshot = PullDashboardSnapshot(fixture, totalCount = 30, fetchedAt = Instant.now())
+        }
+        compose
+            .onNodeWithText("Leitura parcial: 12 de 30", substring = true)
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun offlineWithoutCacheExposesPoliteLiveRegionSemantics() {
+        show(PullDashboardState(), isOffline = true)
+        compose
+            .onNodeWithText("Sem conexão e nenhum painel salvo neste aparelho.")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun summaryTilesExposeFilterClickLabelAndSelectionState() {
+        show(state())
+        scrollTo("pull_dashboard_tile_failing")
+        val failingTile = compose.onNodeWithTag("pull_dashboard_tile_failing")
+        failingTile
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+            .assert(
+                SemanticsMatcher("has onClickLabel 'Filtrar a lista'") { node ->
+                    node.config.getOrNull(SemanticsActions.OnClick)?.label == "Filtrar a lista"
+                },
+            )
+
+        failingTile.performClick()
+        compose.waitForIdle()
+        scrollTo("pull_dashboard_tile_failing")
+        failingTile.assertIsSelected()
+    }
+
+    @Test fun groupHeaderRemainsReadableAtLargeFontScale() {
+        show(state()) { content ->
+            compose.setContent {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                    content()
+                }
+            }
+        }
+        scrollToText("exemplo-app · 5")
+        compose
+            .onNodeWithText("exemplo-app · 5")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose
+            .onAllNodesWithText("Ver no GitHub")
+            .onFirst()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test fun repositoriesScreenNonGridBranchMarksTitleAsHeading() {
+        val pendingDataStore =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = emptyFlow()
+
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = error("Not expected in non-grid heading test")
+            }
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                GitHubRepositoriesScreen(
+                    modifier = Modifier,
+                    client = GitHubHttpClient(URI.create("http://127.0.0.1:1/")),
+                    session = null,
+                    sessionRestoring = false,
+                    sessionStorageError = false,
+                    sessionExpired = false,
+                    onConnected = { true },
+                    onSessionExpired = {},
+                    onLogout = {},
+                    onAppearance = {},
+                    gridPreferences = RepositoryGridPreferences(pendingDataStore),
+                )
+            }
+        }
+
+        compose
+            .onNodeWithText("Seus repositórios")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
     }
 
     @Test fun homeCardOpensTheDashboard() {
