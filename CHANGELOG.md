@@ -13,6 +13,10 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 - Painel de PRs: situação de todos os pull requests abertos nos repositórios da conta, resumo por repositório, busca, filtros e ordenação, com a última leitura disponível offline.
 
+### Corrigido
+
+- Sair da conta: uma leitura ou revalidação de sessão ainda em andamento não regrava mais o cache da conta que saiu.
+
 ## [2.12.0] — 2026-12-20
 
 ### Adicionado

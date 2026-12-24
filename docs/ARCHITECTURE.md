@@ -11,8 +11,8 @@ O módulo único `app` contém a navegação Compose, telas e integração Andro
 `DemoData` alimenta somente a demonstração identificada como tal. Fluxos reais
 usam cliente REST GitHub, armazenamento cifrado da sessão protegido pelo Android
 Keystore e estado de tela separado conforme necessário. A implementação continua
-deliberadamente sem backend próprio, banco de cache ou framework de injeção de
-dependências.
+deliberadamente sem backend próprio ou framework de injeção de dependências; o
+cache offline local usa SQLite nativo (seção C11 abaixo).
 
 ## Integração atual e limites
 
@@ -24,12 +24,14 @@ Actions/jobs/logs têm integrações de leitura. Favoritos são locais, por cont
 O estado por tela, as limitações e as verificações estão
 em [PROJECT_STATE.md](../PROJECT_STATE.md) e `docs/evidence/`.
 
-Escrita no GitHub e cache persistente permanecem fora do estado implementado;
-dependências e decisões futuras seguem o roadmap. C09.1 (caixa de notificações)
-está concluído e comprovado com OAuth Device Flow real e testes instrumentados;
+Também estão implementados o cache persistente SQLite com revalidação
+condicional (C11.1/C11.2) e operações de escrita no GitHub (C09.2 marcar
+notificações como lidas, C12.1–C12.3 issues, C13.1–C13.2 comentários e revisões
+de PR, e C28.1 Star/Watch). C09.1 (caixa de notificações) está concluído e
+comprovado com OAuth Device Flow real e testes instrumentados;
 `GET /notifications` foi validado empiricamente retornando 200 OK com token OAuth
 clássico (escopos `repo` e `notifications`), resolvendo a divergência histórica de
-documentação. C09.2 (marcar como lida) é a próxima etapa de mutação.
+documentação.
 
 ## Notificações e Autenticação (C09.1)
 

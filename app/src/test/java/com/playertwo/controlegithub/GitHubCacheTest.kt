@@ -5,8 +5,64 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GitHubCacheTest {
+    @Test
+    fun cacheWriteBarrierClosesReopensAndNormalizesAccounts() {
+        AccountCacheWriteBarrier.reopen(" Alice ")
+
+        assertTrue(AccountCacheWriteBarrier.withOpenAccounts(setOf("ALICE")) { "alice" in it })
+        AccountCacheWriteBarrier.closeAndRun(" ALIce ") {}
+        assertFalse(AccountCacheWriteBarrier.withOpenAccounts(setOf("alice")) { "alice" in it })
+        assertTrue(AccountCacheWriteBarrier.withOpenAccounts(setOf("bob")) { "bob" in it })
+
+        AccountCacheWriteBarrier.reopen(" Alice ")
+        assertTrue(AccountCacheWriteBarrier.withOpenAccounts(setOf("ALICE")) { "alice" in it })
+    }
+
+    @Test
+    fun closingWaitsForInFlightWriteThenClearsItUnderTheSameLock() {
+        AccountCacheWriteBarrier.reopen("alice")
+        val writeStarted = CountDownLatch(1)
+        val allowWriteFinish = CountDownLatch(1)
+        val closeStarted = CountDownLatch(1)
+        val closeFinished = CountDownLatch(1)
+        var hasData = false
+
+        val writer =
+            Thread {
+                AccountCacheWriteBarrier.withOpenAccounts(setOf("alice")) { openAccounts ->
+                    if ("alice" in openAccounts) {
+                        writeStarted.countDown()
+                        check(allowWriteFinish.await(5, TimeUnit.SECONDS))
+                        hasData = true
+                    }
+                }
+            }
+        writer.start()
+        assertTrue(writeStarted.await(5, TimeUnit.SECONDS))
+
+        val closer =
+            Thread {
+                closeStarted.countDown()
+                AccountCacheWriteBarrier.closeAndRun("alice") {
+                    hasData = false
+                }
+                closeFinished.countDown()
+            }
+        closer.start()
+        assertTrue(closeStarted.await(5, TimeUnit.SECONDS))
+        allowWriteFinish.countDown()
+
+        assertTrue(closeFinished.await(5, TimeUnit.SECONDS))
+        writer.join(5_000)
+        closer.join(5_000)
+        assertFalse(hasData)
+        assertTrue(AccountCacheWriteBarrier.isClosed("alice"))
+    }
+
     @Test
     fun rejectsSensitiveOAuthAndAuthRoutes() {
         val payload = """[{"id": 1, "name": "repo"}]"""

@@ -1,12 +1,21 @@
 # Estado do projeto
 
+## Não publicado — Cache no logout e pendências sem aparelho (2026-12-23)
+
+- `AccountCacheWriteBarrier` recusa gravações no cache de uma conta depois do logout ou da expiração, até um login novo ou uma restauração iniciada depois da saída. Uma restauração iniciada antes é descartada.
+- C21.3 ganhou contrato em `plan/contracts/C21.3.md` e segue `PLANNED`/`NOT_RUN`: falta aparelho físico e repositório privado de teste.
+- O teste de simultaneidade de `GitHubRepositorySocialTest` não depende mais do relógio.
+- `check_plan.py`, `spotlessCheck`, `detekt`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug` e `testDebugUnitTest` (473 testes, 0 falhas, 2 ignorados): **PASS**. Testes instrumentados, inclusive `SQLiteGitHubCacheStoreTest.closedAccount_rejectsLateWritesUntilReopened`: **NOT_RUN**.
+- Auditoria independente por leitura: **FAIL** nas duas rodadas; os achados da primeira foram corrigidos e conferidos na segunda, que reprovou só uma asserção de teste, corrigida depois sem nova rodada.
+- Defeitos anteriores ainda abertos em `GitHubSessionManager` e `SessionCleanup`: logout durante a renovação do token pode regravar credenciais; destruir a Activity logo após o logout pode interromper a limpeza local.
+
 ## Não publicado — Painel de PRs (C32.1, 2026-12-22)
 
-- Nova tela com a situação de todos os PRs abertos nos repositórios da conta, aberta pelo Início e pela área Pull requests. Implementação local, sem commit; tarefa `IN_PROGRESS`.
+- Nova tela com a situação de todos os PRs abertos nos repositórios da conta, aberta pelo Início e pela área Pull requests. PR #80; tarefa `IN_PROGRESS`.
 - `check_plan.py`, `spotlessCheck`, `detekt`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug` e `testDebugUnitTest` (463/463): **PASS**. `PullRequestDashboardUiTest` no emulador API 36: **PASS** (14/14). `NavigationTest`: **PASS** (7/7).
-- Suíte instrumentada completa: **NOT PASS**. Quatro testes de telas não alteradas falham; um deles já falhava no CI da `main`. A comparação com o código-base ficou **NOT_RUN**.
+- Suíte instrumentada: local **NOT PASS** (quatro testes de telas não alteradas). No CI da PR #80 em `09ebf60`, verde só na segunda tentativa; a primeira falhou em `GitHubNotificationsScreenTest.releaseFromNotificationReachesManualApkInstall`. Os testes que falham mudam a cada execução.
 - `clean assembleRelease` local com R8: **PASS** (2.379.298 bytes, certificado de produção; não publicado). Auditoria independente por leitura do código: **PASS** na segunda rodada.
-- Conta real no app, TalkBack e aparelho físico: **NOT_RUN**. Próxima ação: rodar os quatro testes no código-base `870ae2a`. Detalhes em `docs/evidence/C32.1.md`.
+- Conta real no app, TalkBack e aparelho físico: **NOT_RUN**. Próxima ação: estabilizar a suíte instrumentada. Detalhes em `docs/evidence/C32.1.md`.
 
 ## Release v2.12.0 (2026-12-20)
 

@@ -63,11 +63,14 @@ internal class GitHubSessionManager(
                 userProfileUrl = session.user.profileUrl,
             )
         store.save(updated)
+        AccountCacheWriteBarrier.reopen(session.user.login)
     }
 
     suspend fun logout() = store.clear()
 
     suspend fun restore(): SessionRestoreResult {
+        // Antes de ler as credenciais: um logout durante a restauração não pode ser desfeito por ela.
+        val barrierMark = AccountCacheWriteBarrier.mark()
         var credentials =
             try {
                 store.load()
@@ -97,13 +100,14 @@ internal class GitHubSessionManager(
             }
         }
 
-        when (val profile = loadProfile(credentials.accessToken)) {
+        when (val profile = loadProfile(credentials.accessToken, barrierMark)) {
             is ProfileOutcome.Valid -> {
                 if (credentials.userLogin != profile.user.login || credentials.userProfileUrl != profile.user.profileUrl) {
                     saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
                 }
-                return SessionRestoreResult.Restored(
+                return restored(
                     GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
+                    barrierMark,
                 )
             }
 
@@ -113,8 +117,9 @@ internal class GitHubSessionManager(
                 if (cachedLogin != null && cachedUrl != null &&
                     (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis > now)
                 ) {
-                    return SessionRestoreResult.Restored(
+                    return restored(
                         GitHubSession(GitHubUser(cachedLogin, cachedUrl), credentials, isOffline = true),
+                        barrierMark,
                     )
                 }
                 return SessionRestoreResult.Retry
@@ -131,13 +136,14 @@ internal class GitHubSessionManager(
             is RefreshOutcome.Success -> {
                 credentials = result.credentials
                 if (!saveAfterRefresh(credentials)) return SessionRestoreResult.Retry
-                when (val profile = loadProfile(credentials.accessToken)) {
+                when (val profile = loadProfile(credentials.accessToken, barrierMark)) {
                     is ProfileOutcome.Valid -> {
                         if (credentials.userLogin != profile.user.login || credentials.userProfileUrl != profile.user.profileUrl) {
                             saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
                         }
-                        SessionRestoreResult.Restored(
+                        restored(
                             GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
+                            barrierMark,
                         )
                     }
 
@@ -151,8 +157,9 @@ internal class GitHubSessionManager(
                         if (cachedLogin != null && cachedUrl != null &&
                             (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis > nowMillis())
                         ) {
-                            SessionRestoreResult.Restored(
+                            restored(
                                 GitHubSession(GitHubUser(cachedLogin, cachedUrl), credentials, isOffline = true),
+                                barrierMark,
                             )
                         } else {
                             SessionRestoreResult.Retry
@@ -214,6 +221,17 @@ internal class GitHubSessionManager(
             false
         }
 
+    private fun restored(
+        session: GitHubSession,
+        barrierMark: Long,
+    ): SessionRestoreResult =
+        if (AccountCacheWriteBarrier.reopenUnlessClosedSince(session.user.login, barrierMark)) {
+            SessionRestoreResult.Restored(session)
+        } else {
+            // Retry mantém a sessão atual: pode já haver um login novo, que esta resposta antiga não deve trocar.
+            SessionRestoreResult.Retry
+        }
+
     private suspend fun clearAndSignOut(): Boolean =
         try {
             store.clear()
@@ -224,31 +242,33 @@ internal class GitHubSessionManager(
             false
         }
 
-    private suspend fun loadProfile(accessToken: String): ProfileOutcome =
+    private fun profileFrom(
+        response: GitHubHttpResult.Success,
+        barrierMark: Long,
+    ): ProfileOutcome {
+        val user = response.takeIf { it.statusCode == 200 }?.let { runCatching { parseUser(it.body) }.getOrNull() }
+        if (user == null || !AccountCacheWriteBarrier.reopenUnlessClosedSince(user.login, barrierMark)) {
+            return ProfileOutcome.Unavailable
+        }
+        cacheStore?.put(
+            accountLogin = user.login,
+            resourceKey = USER_PROFILE_CACHE_KEY,
+            payload = response.body,
+            statusCode = response.statusCode,
+            etag = response.headers.etag,
+        )
+        val accountProfile = runCatching { GitHubAccountProfile.parse(response.body, user.login) }.getOrNull()
+        return ProfileOutcome.Valid(user, accountProfile)
+    }
+
+    private suspend fun loadProfile(
+        accessToken: String,
+        barrierMark: Long,
+    ): ProfileOutcome =
         try {
             when (val response = loadUser(accessToken)) {
                 is GitHubHttpResult.Success -> {
-                    if (response.statusCode == 200) {
-                        val user = runCatching { parseUser(response.body) }.getOrNull()
-                        if (user == null) {
-                            ProfileOutcome.Unavailable
-                        } else {
-                            val accountProfile =
-                                runCatching {
-                                    GitHubAccountProfile.parse(response.body, user.login)
-                                }.getOrNull()
-                            cacheStore?.put(
-                                accountLogin = user.login,
-                                resourceKey = USER_PROFILE_CACHE_KEY,
-                                payload = response.body,
-                                statusCode = response.statusCode,
-                                etag = response.headers.etag,
-                            )
-                            ProfileOutcome.Valid(user, accountProfile)
-                        }
-                    } else {
-                        ProfileOutcome.Unavailable
-                    }
+                    profileFrom(response, barrierMark)
                 }
 
                 is GitHubHttpResult.Failure -> {

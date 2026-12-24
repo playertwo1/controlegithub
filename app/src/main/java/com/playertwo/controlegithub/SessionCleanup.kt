@@ -31,7 +31,9 @@ internal class SessionCleanup(
         draftWriter: MarkdownDraftWriter = markdownDraftWriter,
     ) {
         withContext(ioDispatcher) {
-            runCancellableIgnoringFailure { cacheStore.clear(login) }
+            runCancellableIgnoringFailure {
+                AccountCacheWriteBarrier.closeAndRun(login) { cacheStore.clear(login) }
+            }
             runCancellableIgnoringFailure { draftWriter.clearAccount(draftStore, login) }
             clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)
             clearKanbanBeforeLogout(login, kanbanStore)
@@ -49,7 +51,9 @@ internal class SessionCleanup(
         draftWriter: MarkdownDraftWriter = markdownDraftWriter,
     ) {
         withContext(ioDispatcher) {
-            runCancellableIgnoringFailure { cacheStore.clear(login) }
+            runCancellableIgnoringFailure {
+                AccountCacheWriteBarrier.closeAndRun(login) { cacheStore.clear(login) }
+            }
             runCancellableIgnoringFailure { draftWriter.clearAccount(draftStore, login) }
             clearKanbanBeforeLogout(login, kanbanStore)
             clearRecentRepositoriesBeforeLogout(login, recentRepositoriesStore)

@@ -47,6 +47,8 @@ class SessionCleanupTest {
             lockHolder.join()
             cleanupJob.await()
 
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+
             assertNull(fixture.cacheStore.get("octocat", "/user"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
@@ -73,6 +75,9 @@ class SessionCleanupTest {
                 draftWriter = fixture.draftWriter,
             )
 
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(fixture.cacheStore.wasClosedAtClear)
+
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
             assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
             assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
@@ -94,6 +99,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.SESSION_NOT_CLOSED, result)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
             assertFalse(backgroundCancelled)
             assertNotNull(fixture.cacheStore.get("octocat", "/user"))
             assertEquals("unsaved draft", fixture.draftStore.load("octocat|issue|1"))
@@ -121,6 +127,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.FAVORITES_NOT_CLEARED, result)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
             assertFalse(logoutCalled)
             assertFalse(backgroundCancelled)
             assertNotNull(fixture.cacheStore.get("octocat", "/user"))
@@ -144,6 +151,8 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.LOGGED_OUT, result)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(fixture.cacheStore.wasClosedAtClear)
             assertEquals(1, fixture.recentStore.clearCount)
             assertNull(fixture.cacheStore.get("octocat", "/user"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
@@ -177,6 +186,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.LOGGED_OUT, result)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
             assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
@@ -287,6 +297,8 @@ class SessionCleanupTest {
         companion object {
             suspend fun populated(): CleanupFixture {
                 val fixture = CleanupFixture()
+                AccountCacheWriteBarrier.reopen("octocat")
+                AccountCacheWriteBarrier.reopen("other")
                 fixture.cacheStore.put("octocat", "/user", """{"login":"octocat"}""")
                 fixture.cacheStore.put("other", "/user", """{"login":"other"}""")
                 fixture.draftStore.save("octocat|issue|1", "unsaved draft")
@@ -313,6 +325,7 @@ class SessionCleanupTest {
     ) : GitHubCacheStore {
         private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
         var clearFailure: Throwable? = null
+        var wasClosedAtClear = false
 
         override fun get(
             accountLogin: String,
@@ -350,6 +363,7 @@ class SessionCleanupTest {
 
         override fun clear(accountLogin: String): Boolean {
             events += "cache.clear"
+            wasClosedAtClear = AccountCacheWriteBarrier.isClosed(accountLogin)
             clearFailure?.let { throw it }
             entries.keys
                 .filter { it.first == accountLogin }
