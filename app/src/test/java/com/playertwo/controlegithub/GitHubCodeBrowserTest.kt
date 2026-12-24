@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Base64
@@ -188,16 +189,164 @@ class GitHubCodeBrowserTest {
             }
         }
 
+    @Test fun repoCodeSearchPathAndTreePathEncodeAndValidateInputs() {
+        assertEquals(
+            "/search/code?q=fun+main+repo%3Aacme%2Fapp&per_page=30&page=1",
+            githubRepoCodeSearchPath("acme", "app", "  fun main  "),
+        )
+        assertEquals(
+            "/search/code?q=NavHost+repo%3Aacme%2Fapp&per_page=50&page=2",
+            githubRepoCodeSearchPath("acme", "app", "NavHost", page = 2, perPage = 50),
+        )
+        assertEquals(
+            "/repos/acme/app/git/trees/release%2F1?recursive=1",
+            githubRepoTreePath("acme", "app", "release/1"),
+        )
+        assertTrue(
+            runCatching { githubRepoCodeSearchPath("acme", "app", "   ") }.exceptionOrNull()
+                is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { githubRepoCodeSearchPath("acme", "app", "main", page = 0) }.exceptionOrNull()
+                is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { githubRepoCodeSearchPath("acme", "app", "main", perPage = 101) }.exceptionOrNull()
+                is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { githubRepoTreePath("acme", "app", " ") }.exceptionOrNull()
+                is IllegalArgumentException,
+        )
+    }
+
+    @Test fun parseRepoCodeSearchExtractsSnippetsAndRejectsMalformedJson() {
+        val json =
+            """{
+                "total_count": 2,
+                "items": [
+                    {
+                        "name": "App.kt",
+                        "path": "src/App.kt",
+                        "text_matches": [
+                            {"fragment": "fun main() {\n  println()\n}"},
+                            {"fragment": "fun main() {\n  println()\n}"},
+                            {"fragment": "val app = App()"}
+                        ]
+                    },
+                    {"name": "App.kt", "path": "src/App.kt"},
+                    {"path": "README.md"}
+                ]
+            }"""
+        val matches = parseRepoCodeSearch(json)
+        assertEquals(2, matches.size)
+        assertEquals("App.kt", matches[0].name)
+        assertEquals("src/App.kt", matches[0].path)
+        assertEquals(listOf("fun main() {\n  println()\n}", "val app = App()"), matches[0].snippets)
+        assertEquals("README.md", matches[1].name)
+        assertEquals(emptyList<String>(), matches[1].snippets)
+
+        assertEquals(emptyList<RepoCodeMatch>(), parseRepoCodeSearch("""{"items":[]}"""))
+        assertTrue(runCatching { parseRepoCodeSearch("not json") }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { parseRepoCodeSearch("""{"items":"bad"}""") }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { parseRepoCodeSearch("""{"items":["bad"]}""") }.exceptionOrNull() is IOException)
+    }
+
+    @Test fun parseRepoTreeFilesFiltersBlobsPreservesTruncatedAndRejectsMalformedJson() {
+        val json =
+            """{
+                "truncated": true,
+                "tree": [
+                    {"path": "src", "type": "tree"},
+                    {"path": "src/Main.kt", "type": "blob"},
+                    {"path": "app/App.kt", "type": "blob"},
+                    {"path": "vendor", "type": "commit"},
+                    {"path": "src/Main.kt", "type": "blob"}
+                ]
+            }"""
+        val parsed = parseRepoTreeFiles(json)
+        assertTrue(parsed.truncated)
+        assertEquals(listOf("app/App.kt", "src/Main.kt"), parsed.paths)
+
+        val notTruncated = parseRepoTreeFiles("""{"truncated":false,"tree":[]}""")
+        assertFalse(notTruncated.truncated)
+        assertEquals(emptyList<String>(), notTruncated.paths)
+
+        assertTrue(runCatching { parseRepoTreeFiles("{bad") }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { parseRepoTreeFiles("""{"truncated":false}""") }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { parseRepoTreeFiles("""{"tree":["bad"]}""") }.exceptionOrNull() is IOException)
+    }
+
+    @Test fun filterRepoTreeFilesRanksFilenameMatchesAheadOfPathMatches() {
+        val paths =
+            listOf(
+                "docs/browser/guide.md",
+                "src/GitHubCodeBrowser.kt",
+                "src/browser/App.kt",
+                "src/BrowserScreen.kt",
+            )
+        assertEquals(
+            listOf("src/BrowserScreen.kt", "src/GitHubCodeBrowser.kt", "docs/browser/guide.md", "src/browser/App.kt"),
+            filterRepoTreeFiles(paths, "browser"),
+        )
+        assertEquals(listOf("docs/browser/guide.md"), filterRepoTreeFiles(paths, "docs guide"))
+        assertEquals(paths.take(2), filterRepoTreeFiles(paths, " ", limit = 2))
+    }
+
+    @Test fun loadRepoCodeSearchSendsTextMatchAcceptAndHandlesRateLimitAndTreeLoad() {
+        codeServer(
+            status = 200,
+            body = """{"items":[{"name":"App.kt","path":"src/App.kt","text_matches":[{"fragment":"fun main()"}]}]}""",
+        ).use { server ->
+            val result = loadRepoCodeSearch(server.client(), "token", "acme", "app", "fun main")
+            val found = result as RepoCodeSearchLoad.Found
+            assertEquals("src/App.kt", found.matches.single().path)
+            assertEquals(listOf("fun main()"), found.matches.single().snippets)
+            assertEquals(GITHUB_TEXT_MATCH_ACCEPT, server.acceptHeader)
+            assertTrue(server.path.startsWith("/search/code?q=fun+main+repo%3Aacme%2Fapp"))
+        }
+
+        codeServer(status = 403, body = """{"message":"rate limit"}""").use { server ->
+            val result = loadRepoCodeSearch(server.client(), "token", "acme", "app", "main")
+            val failed = result as RepoCodeSearchLoad.Failed
+            assertTrue(failed.isRateLimited)
+            assertTrue(failed.message.contains("403"))
+        }
+
+        codeServer(status = 401, body = """{"message":"unauthorized"}""").use { server ->
+            assertEquals(
+                RepoCodeSearchLoad.Unauthorized,
+                loadRepoCodeSearch(server.client(), "token", "acme", "app", "main"),
+            )
+            assertEquals(
+                RepoTreeLoad.Unauthorized,
+                loadRepoTreeFiles(server.client(), "token", "acme", "app", "main"),
+            )
+        }
+
+        codeServer(
+            status = 200,
+            body = """{"truncated":false,"tree":[{"path":"App.kt","type":"blob"}]}""",
+        ).use { server ->
+            val result = loadRepoTreeFiles(server.client(), "token", "acme", "app", "main")
+            val found = result as RepoTreeLoad.Found
+            assertEquals(listOf("App.kt"), found.tree.paths)
+            assertEquals("/repos/acme/app/git/trees/main?recursive=1", server.path)
+        }
+    }
+
     private fun codeServer(
         status: Int,
         body: String,
     ) = object : AutoCloseable {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var path = ""
+        var acceptHeader: String? = null
 
         init {
             server.createContext("/") { exchange ->
                 path = exchange.requestURI.toString()
+                acceptHeader = exchange.requestHeaders.getFirst("Accept")
                 val bytes = body.toByteArray()
                 exchange.sendResponseHeaders(status, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }

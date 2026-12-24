@@ -111,13 +111,22 @@ internal class GitHubHttpClient(
         path: String,
         accessToken: String? = null,
         ifNoneMatch: String? = null,
+        accept: String? = null,
     ): GitHubHttpCall {
         require(path.startsWith('/') && !path.startsWith("//") && '#' !in path)
         require(accessToken == null || (accessToken.isNotBlank() && accessToken.none(Char::isWhitespace)))
 
         val target = baseUrl.resolve(path.removePrefix("/"))
         require(sameOrigin(baseUrl, target))
-        return GitHubHttpCall(target, accessToken, connectTimeoutMillis, readTimeoutMillis, rateLimitGate, "GET", ifNoneMatch)
+        return GitHubHttpCall(
+            target,
+            accessToken,
+            connectTimeoutMillis,
+            readTimeoutMillis,
+            rateLimitGate,
+            "GET",
+            ifNoneMatch,
+        ).apply { accept?.let(::withAccept) }
     }
 
     fun patch(
@@ -205,6 +214,11 @@ internal class GitHubHttpCall internal constructor(
     @Volatile
     private var connection: HttpURLConnection? = null
 
+    @Volatile
+    private var acceptHeader: String = DEFAULT_ACCEPT
+
+    internal fun withAccept(value: String): GitHubHttpCall = apply { acceptHeader = value }
+
     fun cancel() {
         cancelled.set(true)
         connection?.disconnect()
@@ -227,7 +241,7 @@ internal class GitHubHttpCall internal constructor(
                 connectTimeout = connectTimeoutMillis
                 readTimeout = readTimeoutMillis
                 instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Accept", acceptHeader)
                 setRequestProperty("X-GitHub-Api-Version", API_VERSION)
                 setRequestProperty("User-Agent", USER_AGENT)
                 accessToken?.let { setRequestProperty("Authorization", "Bearer $it") }
@@ -312,6 +326,7 @@ internal class GitHubHttpCall internal constructor(
         }
 
     private companion object {
+        const val DEFAULT_ACCEPT = "application/vnd.github+json"
         const val API_VERSION = "2026-03-10"
         const val USER_AGENT = "ControleGitHub/0.1.0 (Android)"
     }

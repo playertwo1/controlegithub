@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -309,12 +312,147 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithText("Branch ou tag").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun searchSwitchesBetweenFilesAndCodeAndOpensSelectedMatch() {
+        CodeMock(truncatedTree = true).use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_file_result_docs/guide.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_tree_truncated_banner").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_input").performTextInput("guide")
+            compose.onNodeWithTag("code_file_result_docs/guide.md").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Guia de Arquitetura").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextReplacement("fun main")
+            assertTrue(server.requestedPaths.none { it.contains("/search/code") })
+
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("code_search_result_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_line_1").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun searchRespectsOfflineModeAndBlocksRequests() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    isOffline = true,
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            compose.onNodeWithTag("code_search_submit_button").assertIsNotEnabled()
+            assertTrue(server.requestedPaths.none { it.contains("/git/trees/") || it.contains("/search/code") })
+        }
+    }
+
+    @Test
+    fun codeSearchRateLimitShowsRetryBannerAndRecovers() {
+        CodeMock(failCodeSearchRateLimit = true).use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_error_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("403", substring = true).assertIsDisplayed()
+
+            server.setFailCodeSearchRateLimit(false)
+            compose.onNodeWithTag("code_search_retry_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun codeSearchShowsDefaultBranchNoteOnNonDefaultRef() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_ref_release").performClick()
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_default_branch_note").assertIsDisplayed()
+        }
+    }
 }
 
 private class CodeMock(
     failBranches: Boolean = false,
+    failCodeSearchRateLimit: Boolean = false,
+    private val truncatedTree: Boolean = false,
 ) : AutoCloseable {
     private val failBranchesFlag = AtomicBoolean(failBranches)
+    private val failCodeSearchRateLimitFlag = AtomicBoolean(failCodeSearchRateLimit)
+    val requestedPaths = ConcurrentLinkedQueue<String>()
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val encodedKotlin = encode("fun main()")
     private val encodedLinks =
@@ -369,13 +507,37 @@ private class CodeMock(
                     server.accept().use { socket ->
                         val input = socket.getInputStream()
                         val first = readLine(input)
+                        requestedPaths.add(first)
                         while (readLine(input).isNotEmpty()) Unit
                         val failBranchesNow = first.contains("/branches") && failBranchesFlag.get()
-                        val statusLine = if (failBranchesNow) "HTTP/1.1 500 Internal Server Error" else "HTTP/1.1 200 OK"
+                        val failCodeSearchNow = first.contains("/search/code") && failCodeSearchRateLimitFlag.get()
+                        val statusLine =
+                            when {
+                                failBranchesNow -> "HTTP/1.1 500 Internal Server Error"
+                                failCodeSearchNow -> "HTTP/1.1 403 Forbidden"
+                                else -> "HTTP/1.1 200 OK"
+                            }
                         val body =
                             when {
                                 failBranchesNow -> {
                                     """{"message":"boom"}"""
+                                }
+
+                                failCodeSearchNow -> {
+                                    """{"message":"API rate limit exceeded"}"""
+                                }
+
+                                first.contains("/git/trees/") -> {
+                                    """{"truncated":$truncatedTree,"tree":[""" +
+                                        """{"path":"docs","type":"tree"},""" +
+                                        """{"path":"App.kt","type":"blob"},""" +
+                                        """{"path":"docs/guide.md","type":"blob"},""" +
+                                        """{"path":"README.md","type":"blob"}]}"""
+                                }
+
+                                first.contains("/search/code") -> {
+                                    """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt",""" +
+                                        """"text_matches":[{"fragment":"fun main()"}]}]}"""
                                 }
 
                                 first.contains("/branches") -> {
@@ -436,6 +598,10 @@ private class CodeMock(
 
     fun setFailBranches(value: Boolean) {
         failBranchesFlag.set(value)
+    }
+
+    fun setFailCodeSearchRateLimit(value: Boolean) {
+        failCodeSearchRateLimitFlag.set(value)
     }
 
     fun client() = GitHubHttpClient(URI.create("http://127.0.0.1:${server.localPort}/"), 5_000, 5_000)
