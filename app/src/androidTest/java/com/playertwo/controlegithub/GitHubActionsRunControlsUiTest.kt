@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -531,8 +532,14 @@ class GitHubActionsRunControlsUiTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("actions_dispatch_status_banner").fetchSemanticsNodes().isNotEmpty()
             }
-            assertTrue(server.requestBodies.any { it.contains("\"ref\":\"feature/custom-101\"") })
-            assertTrue(server.requestBodies.any { it.contains("\"tag_name\":\"v2.0.0\"") && it.contains("\"dry_run\":\"true\"") })
+            val dispatchPayload =
+                server.requestBodies
+                    .mapNotNull { body -> runCatching { JSONObject(body) }.getOrNull() }
+                    .firstOrNull { it.has("ref") }
+            assertEquals("feature/custom-101", dispatchPayload?.optString("ref"))
+            val inputsJson = dispatchPayload?.optJSONObject("inputs")
+            assertEquals("v2.0.0", inputsJson?.optString("tag_name"))
+            assertEquals("true", inputsJson?.optString("dry_run"))
         }
     }
 
