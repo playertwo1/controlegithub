@@ -523,7 +523,7 @@ internal fun GitHubRepositoriesScreen(
                 }
             }
             Spacer(Modifier.height(22.dp))
-            Text("Seus repositórios", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Seus repositórios", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         }
     } else {
         val gridColumns = loadedGridColumns!!

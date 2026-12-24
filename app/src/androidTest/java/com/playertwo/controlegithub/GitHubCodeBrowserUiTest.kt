@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -309,6 +311,92 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithText("Branch ou tag").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun fileFinderFiltersTreeAndOpensSelectedFile() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_file_docs/guide.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_input").performTextInput("guide")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_file_docs/guide.md").assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Guia de Arquitetura").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Guia de Arquitetura").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun codeSearchSubmitsExplicitlyAndOpensMatchedFile() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("code_search_result_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_line_1").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun searchPanelRespectsOfflineGuard() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    isOffline = true,
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
+        }
+    }
 }
 
 private class CodeMock(
@@ -376,6 +464,18 @@ private class CodeMock(
                             when {
                                 failBranchesNow -> {
                                     """{"message":"boom"}"""
+                                }
+
+                                first.contains("/git/trees/") -> {
+                                    """{"truncated":false,"tree":[""" +
+                                        """{"path":"docs","type":"tree"},""" +
+                                        """{"path":"docs/guide.md","type":"blob"},""" +
+                                        """{"path":"App.kt","type":"blob"},""" +
+                                        """{"path":"README.md","type":"blob"}]}"""
+                                }
+
+                                first.contains("/search/code") -> {
+                                    """{"total_count":1,"items":[{"name":"App.kt","path":"App.kt","text_matches":[{"fragment":"fun main()"}]}]}"""
                                 }
 
                                 first.contains("/branches") -> {
