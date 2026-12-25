@@ -184,12 +184,14 @@ internal fun GitHubCodeBrowserScreen(
         label: String,
         feedback: String,
     ) {
-        if (onCopyText != null) {
-            onCopyText(value)
-        } else {
-            copyTextToClipboard(context, label, value)
-        }
-        fileActionFeedback = feedback
+        val copied =
+            if (onCopyText != null) {
+                onCopyText(value)
+                true
+            } else {
+                copyTextToClipboard(context, label, value)
+            }
+        fileActionFeedback = if (copied) feedback else "Não foi possível copiar."
     }
 
     fun shareFileUrl(url: String) {
@@ -744,9 +746,15 @@ private fun copyTextToClipboard(
     context: Context,
     label: String,
     text: String,
-) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    return try {
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        true
+    } catch (_: RuntimeException) {
+        // Arquivos grandes podem exceder o limite do Binder (TransactionTooLargeException).
+        false
+    }
 }
 
 private fun shareExternalUrl(
