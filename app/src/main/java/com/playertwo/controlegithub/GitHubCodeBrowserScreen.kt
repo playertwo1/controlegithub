@@ -1,18 +1,26 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,10 +28,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,11 +72,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+private const val FILE_ACTION_FEEDBACK_DURATION_MS = 2_500L
 
 private enum class CodeSearchMode { FILES, CODE }
 
-@Suppress("LongMethod", "CyclomaticComplexMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubCodeBrowserScreen(
     modifier: Modifier = Modifier,
@@ -77,6 +92,9 @@ internal fun GitHubCodeBrowserScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
     isActive: Boolean = true,
+    onCopyText: ((String) -> Unit)? = null,
+    onShareUrl: ((String) -> Unit)? = null,
+    onOpenInBrowser: ((String) -> Unit)? = null,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
@@ -109,8 +127,16 @@ internal fun GitHubCodeBrowserScreen(
     var codeSearchResults by remember(owner, name) { mutableStateOf<CodeSearchPage?>(null) }
     var codeSearchSubmittedQuery by rememberSaveable(owner, name) { mutableStateOf("") }
     var codeSearchLoading by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchLoadingMore by remember(owner, name) { mutableStateOf(false) }
     var codeSearchError by remember(owner, name) { mutableStateOf<String?>(null) }
-    var codeSearchVersion by remember(owner, name) { mutableIntStateOf(0) }
+    var codeSearchLoadMoreError by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchPage by remember(owner, name) { mutableIntStateOf(1) }
+    var codeSearchExhausted by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchRetry by remember(owner, name) { mutableIntStateOf(0) }
+    var loadedCodeSearchKey by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchVersion by rememberSaveable(owner, name) { mutableIntStateOf(0) }
+    var branchSwitchNotice by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
+    var fileActionFeedback by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -128,7 +154,60 @@ internal fun GitHubCodeBrowserScreen(
         if (isOffline || trimmed.isEmpty()) return
         keyboardController?.hide()
         codeSearchSubmittedQuery = trimmed
+        codeSearchResults = null
+        codeSearchError = null
+        codeSearchLoadMoreError = null
+        codeSearchPage = 1
+        codeSearchExhausted = false
+        codeSearchLoadingMore = false
+        loadedCodeSearchKey = null
         codeSearchVersion++
+    }
+
+    fun loadMoreCodeSearch() {
+        val current = codeSearchResults
+        val canLoadMore =
+            !isOffline &&
+                !codeSearchLoading &&
+                !codeSearchLoadingMore &&
+                current != null &&
+                current.items.size < minOf(current.totalCount, MAX_CODE_SEARCH_RESULTS) &&
+                !codeSearchExhausted
+        if (canLoadMore) {
+            codeSearchLoadMoreError = null
+            codeSearchPage++
+        }
+    }
+
+    fun copyFileText(
+        value: String,
+        label: String,
+        feedback: String,
+    ) {
+        if (onCopyText != null) {
+            onCopyText(value)
+        } else {
+            copyTextToClipboard(context, label, value)
+        }
+        fileActionFeedback = feedback
+    }
+
+    fun shareFileUrl(url: String) {
+        if (!isSafeExternalHttpsUrl(url)) return
+        if (onShareUrl != null) {
+            onShareUrl(url)
+        } else {
+            shareExternalUrl(context, url)
+        }
+    }
+
+    fun openFileInGitHub(url: String) {
+        if (!isSafeExternalHttpsUrl(url)) return
+        if (onOpenInBrowser != null) {
+            onOpenInBrowser(url)
+        } else {
+            openExternalUriSafely(context, url)
+        }
     }
 
     fun handleBack() {
@@ -160,22 +239,76 @@ internal fun GitHubCodeBrowserScreen(
         }
         treeLoading = false
     }
-    LaunchedEffect(codeSearchVersion, isOffline) {
-        if (codeSearchVersion == 0 || isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
-        codeSearchLoading = true
-        codeSearchError = null
+    LaunchedEffect(fileActionFeedback) {
+        if (fileActionFeedback != null) {
+            delay(FILE_ACTION_FEEDBACK_DURATION_MS)
+            fileActionFeedback = null
+        }
+    }
+    LaunchedEffect(codeSearchSubmittedQuery, codeSearchVersion, codeSearchPage, codeSearchRetry, isOffline) {
+        if (isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
+        val requestKey = "$codeSearchVersion:$codeSearchPage:$codeSearchRetry:$codeSearchSubmittedQuery"
+        if (loadedCodeSearchKey == requestKey) return@LaunchedEffect
+        val isPagination = codeSearchPage > 1 && codeSearchResults != null
+        if (isPagination) {
+            codeSearchLoadingMore = true
+            codeSearchLoadMoreError = null
+        } else {
+            codeSearchLoading = true
+            codeSearchError = null
+            codeSearchLoadMoreError = null
+        }
         when (
             val result =
                 withContext(Dispatchers.IO) {
-                    loadRepoCodeSearch(client, accessToken, owner, name, codeSearchSubmittedQuery)
+                    loadRepoCodeSearch(
+                        client = client,
+                        accessToken = accessToken,
+                        owner = owner,
+                        name = name,
+                        query = codeSearchSubmittedQuery,
+                        page = codeSearchPage,
+                    )
                 }
         ) {
-            is CodeSearchLoad.Found -> codeSearchResults = result.page
-            CodeSearchLoad.Unauthorized -> onSessionExpired()
-            is CodeSearchLoad.RateLimited -> codeSearchError = result.message
-            is CodeSearchLoad.Failed -> codeSearchError = result.message
+            is CodeSearchLoad.Found -> {
+                val previous = codeSearchResults
+                if (isPagination && previous != null) {
+                    val merged = mergeCodeSearchPages(previous, result.page)
+                    codeSearchResults = merged
+                    codeSearchExhausted = result.page.items.isEmpty() || merged.items.size == previous.items.size
+                } else {
+                    codeSearchResults = result.page
+                    codeSearchExhausted = result.page.items.isEmpty()
+                }
+                loadedCodeSearchKey = requestKey
+            }
+
+            CodeSearchLoad.Unauthorized -> {
+                onSessionExpired()
+            }
+
+            is CodeSearchLoad.RateLimited -> {
+                if (isPagination) {
+                    codeSearchLoadMoreError = result.message
+                } else {
+                    codeSearchError = result.message
+                }
+            }
+
+            is CodeSearchLoad.Failed -> {
+                if (isPagination) {
+                    codeSearchLoadMoreError = result.message
+                } else {
+                    codeSearchError = result.message
+                }
+            }
         }
-        codeSearchLoading = false
+        if (isPagination) {
+            codeSearchLoadingMore = false
+        } else {
+            codeSearchLoading = false
+        }
     }
     LaunchedEffect(owner, name, accessToken, isOffline, refRetry) {
         if (isOffline || defaultBranch.isNullOrBlank()) {
@@ -258,10 +391,20 @@ internal fun GitHubCodeBrowserScreen(
                 codeSearchResults = codeSearchResults,
                 codeSearchSubmittedQuery = codeSearchSubmittedQuery,
                 codeSearchLoading = codeSearchLoading,
+                codeSearchLoadingMore = codeSearchLoadingMore,
                 codeSearchError = codeSearchError,
+                codeSearchLoadMoreError = codeSearchLoadMoreError,
+                codeSearchExhausted = codeSearchExhausted,
                 onModeChange = { searchMode = it },
                 onQueryChange = { searchQuery = it },
                 onSubmitCodeSearch = ::submitCodeSearch,
+                onLoadMoreCodeSearch = ::loadMoreCodeSearch,
+                onRetryLoadMoreCodeSearch = {
+                    if (!isOffline && !codeSearchLoadingMore) {
+                        codeSearchLoadMoreError = null
+                        codeSearchRetry++
+                    }
+                },
                 onRetryTree = {
                     treeFiles = null
                     treeRetry++
@@ -269,6 +412,22 @@ internal fun GitHubCodeBrowserScreen(
                 onRetryCodeSearch = ::submitCodeSearch,
                 onOpenPath = { targetPath ->
                     searchOpen = false
+                    navigateToPath(targetPath)
+                },
+                onOpenCodeMatch = { targetPath ->
+                    searchOpen = false
+                    val switchedToDefaultBranch = !defaultBranch.isNullOrBlank() && activeRef != defaultBranch
+                    if (switchedToDefaultBranch) {
+                        ref = defaultBranch
+                        listing = null
+                        error = null
+                        if (!isOffline) {
+                            loading = true
+                        }
+                        branchSwitchNotice = "Branch alterada para $defaultBranch para abrir o resultado da busca."
+                    } else {
+                        branchSwitchNotice = null
+                    }
                     navigateToPath(targetPath)
                 },
             )
@@ -285,6 +444,23 @@ internal fun GitHubCodeBrowserScreen(
                     }
                 },
         )
+        branchSwitchNotice?.let { notice ->
+            AccessibleStatusBanner(
+                text = notice,
+                isError = false,
+                actionLabel = "Fechar",
+                actionTestTag = "code_branch_switch_notice_dismiss",
+                onAction = { branchSwitchNotice = null },
+                modifier = Modifier.testTag("code_branch_switch_notice"),
+            )
+        }
+        fileActionFeedback?.let { feedback ->
+            AccessibleStatusBanner(
+                text = feedback,
+                isError = false,
+                modifier = Modifier.testTag("code_file_action_feedback"),
+            )
+        }
         if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
             AccessibleStatusBanner(
                 text = "Não foi possível carregar branches e tags.",
@@ -335,14 +511,45 @@ internal fun GitHubCodeBrowserScreen(
             }
 
             listing is CodeListing.File -> {
-                FileBody(
-                    body = (listing as CodeListing.File).body,
-                    scrollResetKey = "$activeRef:$path",
-                    repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
-                    onOpenLink = { url ->
-                        pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
-                    },
-                )
+                val fileBody = (listing as CodeListing.File).body
+                if (fileBody is CodeFileBody.Text) {
+                    val safeHtmlUrl = fileBody.htmlUrl?.takeIf(::isSafeExternalHttpsUrl)
+                    CodeFileActionBar(
+                        hasExternalUrl = safeHtmlUrl != null,
+                        onCopyFile = {
+                            copyFileText(
+                                value = fileBody.text,
+                                label = path.ifBlank { name },
+                                feedback = "Conteúdo copiado.",
+                            )
+                        },
+                        onCopyLink = {
+                            safeHtmlUrl?.let { url ->
+                                copyFileText(
+                                    value = url,
+                                    label = "Link do arquivo",
+                                    feedback = "Link copiado.",
+                                )
+                            }
+                        },
+                        onShareLink = {
+                            safeHtmlUrl?.let(::shareFileUrl)
+                        },
+                        onOpenInGitHub = {
+                            safeHtmlUrl?.let(::openFileInGitHub)
+                        },
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    FileBody(
+                        body = fileBody,
+                        scrollResetKey = "$activeRef:$path",
+                        repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
+                        onOpenLink = { url ->
+                            pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+                        },
+                    )
+                }
             }
         }
     }
@@ -356,6 +563,7 @@ internal fun GitHubCodeBrowserScreen(
                         TextButton(onClick = {
                             choosingRef = false
                             if (item != ref) {
+                                branchSwitchNotice = null
                                 path = ""
                                 listing = null
                                 ref = item
@@ -461,6 +669,106 @@ private fun NonInteractiveCodeEntryRow(entry: CodeEntry) {
 }
 
 @Composable
+private fun CodeFileActionBar(
+    hasExternalUrl: Boolean,
+    onCopyFile: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShareLink: () -> Unit,
+    onOpenInGitHub: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("code_file_action_bar"),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CodeFileActionButton(
+            label = "Copiar",
+            description = "Copiar conteúdo do arquivo",
+            tag = "code_file_copy_button",
+            onClick = onCopyFile,
+        )
+        if (hasExternalUrl) {
+            CodeFileActionButton(
+                label = "Copiar link",
+                description = "Copiar link do GitHub",
+                tag = "code_file_copy_link_button",
+                onClick = onCopyLink,
+            )
+            CodeFileActionButton(
+                label = "Compartilhar",
+                description = "Compartilhar link no GitHub",
+                tag = "code_file_share_button",
+                onClick = onShareLink,
+                leadingIcon = Icons.Outlined.Share,
+            )
+            CodeFileActionButton(
+                label = "Abrir no GitHub",
+                description = "Abrir arquivo no GitHub",
+                tag = "code_file_open_github_button",
+                onClick = onOpenInGitHub,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodeFileActionButton(
+    label: String,
+    description: String,
+    tag: String,
+    onClick: () -> Unit,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        modifier =
+            Modifier
+                .minTouchTargetHeight()
+                .semantics { contentDescription = description }
+                .testTag(tag),
+    ) {
+        if (leadingIcon != null) {
+            Icon(imageVector = leadingIcon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label)
+    }
+}
+
+private fun copyTextToClipboard(
+    context: Context,
+    label: String,
+    text: String,
+) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+private fun shareExternalUrl(
+    context: Context,
+    url: String,
+) {
+    val sendIntent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+    try {
+        context.startActivity(Intent.createChooser(sendIntent, "Compartilhar link"))
+    } catch (_: ActivityNotFoundException) {
+        // Ignora quando nenhum aplicativo de compartilhamento está disponível.
+    } catch (_: SecurityException) {
+        // Ignora erro de permissão ao abrir o seletor do sistema.
+    }
+}
+
+@Suppress("LongMethod")
+@Composable
 private fun FileBody(
     body: CodeFileBody,
     scrollResetKey: String,
@@ -502,17 +810,35 @@ private fun FileBody(
                 val keyword = MaterialTheme.colorScheme.primary
                 val string = MaterialTheme.colorScheme.tertiary
                 val comment = MaterialTheme.colorScheme.onSurfaceVariant
-                LazyColumn(
+                SelectionContainer(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .horizontalScroll(horizontalScrollState),
+                            .testTag("code_file_selection_container"),
                 ) {
-                    items(lines.size) { index ->
-                        val line = lines[index]
-                        Row {
-                            Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                            Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
+                    LazyColumn(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .horizontalScroll(horizontalScrollState),
+                    ) {
+                        items(lines.size) { index ->
+                            val line = lines[index]
+                            Row {
+                                DisableSelection {
+                                    Text(
+                                        "${index + 1}",
+                                        modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"),
+                                        fontFamily = FontFamily.Monospace,
+                                        color = comment,
+                                    )
+                                }
+                                Text(
+                                    highlighted(line, body.language, keyword, string, comment),
+                                    fontFamily = FontFamily.Monospace,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
@@ -559,13 +885,19 @@ private fun CodeSearchPanel(
     codeSearchResults: CodeSearchPage?,
     codeSearchSubmittedQuery: String,
     codeSearchLoading: Boolean,
+    codeSearchLoadingMore: Boolean,
     codeSearchError: String?,
+    codeSearchLoadMoreError: String?,
+    codeSearchExhausted: Boolean,
     onModeChange: (CodeSearchMode) -> Unit,
     onQueryChange: (String) -> Unit,
     onSubmitCodeSearch: () -> Unit,
+    onLoadMoreCodeSearch: () -> Unit,
+    onRetryLoadMoreCodeSearch: () -> Unit,
     onRetryTree: () -> Unit,
     onRetryCodeSearch: () -> Unit,
     onOpenPath: (String) -> Unit,
+    onOpenCodeMatch: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -632,7 +964,7 @@ private fun CodeSearchPanel(
         if (mode == CodeSearchMode.CODE) {
             Button(
                 onClick = onSubmitCodeSearch,
-                enabled = !isOffline && !codeSearchLoading && query.isNotBlank(),
+                enabled = !isOffline && !codeSearchLoading && !codeSearchLoadingMore && query.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("code_search_submit_button"),
             ) {
                 Text("Pesquisar código")
@@ -663,9 +995,14 @@ private fun CodeSearchPanel(
                 results = codeSearchResults,
                 submittedQuery = codeSearchSubmittedQuery,
                 loading = codeSearchLoading,
+                loadingMore = codeSearchLoadingMore,
                 error = codeSearchError,
+                loadMoreError = codeSearchLoadMoreError,
+                exhausted = codeSearchExhausted,
                 onRetry = onRetryCodeSearch,
-                onOpenPath = onOpenPath,
+                onLoadMore = onLoadMoreCodeSearch,
+                onRetryLoadMore = onRetryLoadMoreCodeSearch,
+                onOpenCodeMatch = onOpenCodeMatch,
             )
         }
     }
@@ -705,7 +1042,10 @@ private fun FileFinderResults(
         }
 
         treeFiles != null -> {
-            val filtered = remember(treeFiles.paths, query) { filterRepoTreePaths(treeFiles.paths, query) }
+            val filtered =
+                remember(treeFiles.searchIndex, query) {
+                    filterRepoTreePaths(treeFiles.searchIndex, query)
+                }
             if (treeFiles.truncated) {
                 Text(
                     "Repositório muito grande: exibindo lista parcial de arquivos.",
@@ -750,9 +1090,14 @@ private fun CodeSearchResultsList(
     results: CodeSearchPage?,
     submittedQuery: String,
     loading: Boolean,
+    loadingMore: Boolean,
     error: String?,
+    loadMoreError: String?,
+    exhausted: Boolean,
     onRetry: () -> Unit,
-    onOpenPath: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetryLoadMore: () -> Unit,
+    onOpenCodeMatch: (String) -> Unit,
 ) {
     when {
         loading -> {
@@ -793,10 +1138,21 @@ private fun CodeSearchResultsList(
         }
 
         else -> {
+            val cappedTotal = minOf(results.totalCount, MAX_CODE_SEARCH_RESULTS)
+            val canLoadMore = results.items.size < cappedTotal && !exhausted
+            Text(
+                text = codeSearchResultsSummary(results),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier =
+                    Modifier
+                        .politeLiveRegion()
+                        .testTag("code_search_results_summary"),
+            )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(results.items, key = { it.path }) { match ->
                     AccessibleClickableCard(
-                        onClick = { onOpenPath(match.path) },
+                        onClick = { onOpenCodeMatch(match.path) },
                         shape = RoundedCornerShape(14.dp),
                         tonalElevation = 1.dp,
                         contentPadding = PaddingValues(12.dp),
@@ -816,6 +1172,33 @@ private fun CodeSearchResultsList(
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+                }
+                loadMoreError?.let { message ->
+                    item(key = "code_search_load_more_error") {
+                        AccessibleStatusBanner(
+                            text = message,
+                            isError = true,
+                            actionLabel = "Tentar novamente",
+                            actionTestTag = "code_search_load_more_retry_button",
+                            onAction = onRetryLoadMore,
+                            modifier = Modifier.testTag("code_search_load_more_error_banner"),
+                        )
+                    }
+                }
+                if (canLoadMore && loadMoreError == null) {
+                    item(key = "code_search_load_more") {
+                        TextButton(
+                            onClick = onLoadMore,
+                            enabled = !loadingMore,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minTouchTargetHeight()
+                                    .testTag("code_search_load_more_button"),
+                        ) {
+                            Text(if (loadingMore) "Carregando…" else "Carregar mais")
                         }
                     }
                 }

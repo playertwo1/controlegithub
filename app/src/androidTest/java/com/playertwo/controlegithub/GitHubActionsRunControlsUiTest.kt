@@ -2,9 +2,19 @@ package com.playertwo.controlegithub
 
 import android.util.Base64
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -540,6 +550,101 @@ class GitHubActionsRunControlsUiTest {
             val inputsJson = dispatchPayload?.optJSONObject("inputs")
             assertEquals("v2.0.0", inputsJson?.optString("tag_name"))
             assertEquals("true", inputsJson?.optString("dry_run"))
+        }
+    }
+
+    @Test
+    fun workflowDispatchPreservesTypedInputsAcrossStateRestorationAndExposesSemantics() {
+        val yamlWithInputs =
+            """
+            on:
+              workflow_dispatch:
+                inputs:
+                  tag_name:
+                    description: Release tag
+                    required: true
+                    type: string
+                  dry_run:
+                    description: Dry run mode
+                    default: false
+                    type: boolean
+            """.trimIndent()
+        ActionsControlMockServer(
+            initialStatus = "completed",
+            initialConclusion = "success",
+            workflowYaml = yamlWithInputs,
+        ).use { server ->
+            val client = server.client()
+            val restorationTester = StateRestorationTester(compose)
+            restorationTester.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubActionsScreen(
+                        modifier = Modifier,
+                        client = client,
+                        accessToken = "fixture-token",
+                        repository = sampleRepository,
+                        onBack = {},
+                        onSessionExpired = {},
+                        defaultBranch = "main",
+                    )
+                }
+            }
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("CI Android").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("CI Android").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_workflow_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("actions_dispatch_workflow_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_input_tag_name").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("actions_dispatch_ref_release").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose
+                .onNodeWithTag("actions_dispatch_ref_main")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsSelected()
+            compose
+                .onNodeWithTag("actions_dispatch_ref_release")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsNotSelected()
+
+            compose
+                .onNodeWithText("Parâmetros de entrada")
+                .performScrollTo()
+                .assert(isHeading())
+
+            compose
+                .onNodeWithTag("actions_dispatch_input_dry_run")
+                .performScrollTo()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+                .assert(hasText("dry_run", substring = true))
+                .assertIsOff()
+
+            compose.onNodeWithTag("actions_dispatch_input_tag_name").performScrollTo().performTextInput("v2.1.0")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("actions_dispatch_input_dry_run").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("actions_dispatch_input_dry_run").assertIsOn()
+
+            restorationTester.emulateSavedInstanceStateRestore()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("actions_dispatch_input_tag_name").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose
+                .onNodeWithTag("actions_dispatch_input_tag_name")
+                .performScrollTo()
+                .assert(hasText("v2.1.0", substring = true))
+            compose
+                .onNodeWithTag("actions_dispatch_input_dry_run")
+                .performScrollTo()
+                .assertIsOn()
+            compose.onNodeWithTag("actions_dispatch_confirm_button").assertIsEnabled()
         }
     }
 

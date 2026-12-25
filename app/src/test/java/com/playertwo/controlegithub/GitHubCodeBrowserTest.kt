@@ -10,6 +10,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -45,7 +46,29 @@ class GitHubCodeBrowserTest {
         val text = file.body as CodeFileBody.Text
         assertEquals("fun main()", text.text)
         assertEquals(CodeLanguage.KOTLIN, text.language)
+        assertEquals("https://github.com/acme/app/blob/main/App.kt", text.htmlUrl)
         assertEquals(listOf("main", "v1"), parseRefNames("""[{"name":"main"},{"name":"v1"},{"name":" "}]"""))
+    }
+
+    @Test fun textFileDropsMissingOrInvalidHtmlUrl() {
+        val encoded = Base64.getEncoder().encodeToString("val x = 1".toByteArray())
+        val withoutUrl =
+            parseCodeListing(
+                """{"name":"A.kt","path":"A.kt","type":"file","size":9,"encoding":"base64","content":"$encoded"}""",
+            ) as CodeListing.File
+        assertNull((withoutUrl.body as CodeFileBody.Text).htmlUrl)
+
+        val httpJson =
+            """{"name":"B.kt","path":"B.kt","type":"file","size":9,"encoding":"base64",""" +
+                """"content":"$encoded","html_url":"http://github.com/acme/app/blob/main/B.kt"}"""
+        val httpUrl = parseCodeListing(httpJson) as CodeListing.File
+        assertNull((httpUrl.body as CodeFileBody.Text).htmlUrl)
+
+        val whitespaceJson =
+            """{"name":"C.kt","path":"C.kt","type":"file","size":9,"encoding":"base64",""" +
+                """"content":"$encoded","html_url":"https://github.com/acme/app/blob/main/C .kt"}"""
+        val urlWithWhitespace = parseCodeListing(whitespaceJson) as CodeListing.File
+        assertNull((urlWithWhitespace.body as CodeFileBody.Text).htmlUrl)
     }
 
     @Test fun oversizedOrBinaryFileDoesNotBecomeBrokenText() {
@@ -255,6 +278,141 @@ class GitHubCodeBrowserTest {
         parseRepoTreeFiles("""{"truncated": false}""")
     }
 
+    @Test fun filterRepoTreePathsRanksMatchesAndMatchesReferenceOrder() {
+        val paths =
+            listOf(
+                "z/foo/bar.kt",
+                "foo/a.kt",
+                "src/Foo.kt",
+                "src/foo.kt",
+                "a/FOO.kt",
+                "foo.kt",
+                "deep/nested/dir/foo_helper.kt",
+                "foo/sub/foo.kt",
+                "unrelated/file.kt",
+                "foo/",
+            )
+        val treeFiles = RepoTreeFiles(paths = paths, truncated = false)
+        val query = "  FoO  "
+
+        val expected = referenceFilterRepoTreePaths(paths, query, limit = 100)
+        assertEquals(expected, filterRepoTreePaths(paths, query, limit = 100))
+        assertEquals(expected, filterRepoTreePaths(treeFiles.searchIndex, query, limit = 100))
+        assertEquals(
+            listOf(
+                "foo.kt",
+                "a/FOO.kt",
+                "src/Foo.kt",
+                "src/foo.kt",
+                "foo/sub/foo.kt",
+                "deep/nested/dir/foo_helper.kt",
+                "foo/",
+                "foo/a.kt",
+                "z/foo/bar.kt",
+            ),
+            expected,
+        )
+
+        for (limit in listOf(1, 2, 4, 6, 9, 20)) {
+            val expectedTop = referenceFilterRepoTreePaths(paths, query, limit)
+            assertEquals("paths overload limit=$limit", expectedTop, filterRepoTreePaths(paths, query, limit))
+            assertEquals(
+                "index overload limit=$limit",
+                expectedTop,
+                filterRepoTreePaths(treeFiles.searchIndex, query, limit),
+            )
+        }
+    }
+
+    @Test fun filterRepoTreePathsHandlesBlankQueriesAndNonPositiveLimits() {
+        val paths = listOf("b.kt", "a.kt", "src/c.kt")
+        val index = buildRepoTreeIndex(paths)
+
+        assertEquals(listOf("b.kt", "a.kt"), filterRepoTreePaths(paths, "", limit = 2))
+        assertEquals(listOf("b.kt", "a.kt"), filterRepoTreePaths(index, "   ", limit = 2))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(paths, "", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(index, "", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(paths, "a", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(index, "a", limit = -5))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(emptyList(), "a", limit = 10))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(buildRepoTreeIndex(emptyList()), "a", limit = 10))
+    }
+
+    @Test fun filterRepoTreePathsHandlesUnicodeLengthChangingLowercase() {
+        // '\u0130' (İ) lowercases under Locale.ROOT to "i\u0307" (length 1 -> 2)
+        val paths =
+            listOf(
+                "\u0130/app.kt",
+                "\u0130/\u0130.kt",
+                "ab/app.kt",
+                "dir/\u0130tem.kt",
+                "\u0130tem.kt",
+            )
+        val index = buildRepoTreeIndex(paths)
+
+        for (query in listOf("app", "\u0130", "\u0130tem")) {
+            val expected = referenceFilterRepoTreePaths(paths, query, limit = 10)
+            assertEquals("paths query=$query", expected, filterRepoTreePaths(paths, query, limit = 10))
+            assertEquals("index query=$query", expected, filterRepoTreePaths(index, query, limit = 10))
+        }
+    }
+
+    @Test fun filterRepoTreePathsMatchesReferenceOnLargerTree() {
+        val paths =
+            buildList {
+                for (i in 0 until 600) {
+                    val dir = if (i % 3 == 0) "feature$i/matchDir" else "module${i % 17}/sub${i % 11}"
+                    val file =
+                        when {
+                            i % 5 == 0 -> "MatchFile$i.kt"
+                            i % 7 == 0 -> "helper_match_$i.kt"
+                            else -> "Other$i.kt"
+                        }
+                    add("$dir/$file")
+                }
+                add("Match.kt")
+                add("match.kt")
+            }
+        val index = buildRepoTreeIndex(paths)
+
+        for (limit in listOf(1, 5, 25, 100)) {
+            val expected = referenceFilterRepoTreePaths(paths, "MATCH", limit)
+            assertEquals("limit=$limit", expected, filterRepoTreePaths(index, "MATCH", limit))
+            assertEquals("paths limit=$limit", expected, filterRepoTreePaths(paths, "MATCH", limit))
+        }
+    }
+
+    private fun referenceFilterRepoTreePaths(
+        paths: List<String>,
+        query: String,
+        limit: Int,
+    ): List<String> {
+        val trimmed = query.trim()
+        return when {
+            limit <= 0 -> {
+                emptyList()
+            }
+
+            trimmed.isEmpty() -> {
+                paths.take(limit)
+            }
+
+            else -> {
+                val needle = trimmed.lowercase(Locale.ROOT)
+                paths
+                    .asSequence()
+                    .filter { it.lowercase(Locale.ROOT).contains(needle) }
+                    .sortedWith(
+                        compareByDescending<String> {
+                            it.substringAfterLast('/').lowercase(Locale.ROOT).contains(needle)
+                        }.thenBy { it.length }
+                            .thenBy { it.lowercase(Locale.ROOT) },
+                    ).take(limit)
+                    .toList()
+            }
+        }
+    }
+
     @Test fun loadRepoCodeSearchSendsTextMatchAcceptHeaderAndHandlesRateLimit403() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var capturedAccept: String? = null
@@ -290,6 +448,65 @@ class GitHubCodeBrowserTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test fun loadRepoCodeSearchRequestsPage2Url() {
+        codeServer(
+            200,
+            """{"total_count":45,"items":[{"name":"PageTwo.kt","path":"src/PageTwo.kt"}]}""",
+        ).use { server ->
+            val found =
+                loadRepoCodeSearch(server.client(), "token", "acme", "app", "fun main", page = 2)
+                    as CodeSearchLoad.Found
+            assertEquals("/search/code?q=fun+main+repo%3Aacme%2Fapp&page=2&per_page=30", server.path)
+            assertEquals(45, found.page.totalCount)
+            assertEquals(listOf("src/PageTwo.kt"), found.page.items.map { it.path })
+        }
+    }
+
+    @Test fun mergeCodeSearchPagesDeduplicatesByPathAndPreservesOrder() {
+        val page1 =
+            CodeSearchPage(
+                items =
+                    listOf(
+                        CodeSearchMatch(name = "App.kt", path = "src/App.kt", snippets = listOf("fun main()")),
+                        CodeSearchMatch(name = "Util.kt", path = "src/Util.kt"),
+                    ),
+                totalCount = 4,
+            )
+        val page2 =
+            CodeSearchPage(
+                items =
+                    listOf(
+                        CodeSearchMatch(name = "Util.kt", path = "src/Util.kt", snippets = listOf("duplicate")),
+                        CodeSearchMatch(name = "Extra.kt", path = "src/Extra.kt"),
+                    ),
+                totalCount = 4,
+            )
+        val merged = mergeCodeSearchPages(page1, page2)
+        assertEquals(listOf("src/App.kt", "src/Util.kt", "src/Extra.kt"), merged.items.map { it.path })
+        assertEquals(4, merged.totalCount)
+        assertEquals(emptyList<String>(), merged.items[1].snippets)
+    }
+
+    @Test fun codeSearchResultsSummaryCapsAtGitHubLimit() {
+        assertEquals(
+            "Exibindo 1 de 1 resultado",
+            codeSearchResultsSummary(CodeSearchPage(listOf(CodeSearchMatch("App.kt", "App.kt")), totalCount = 1)),
+        )
+        assertEquals(
+            "Exibindo 2 de 45 resultados",
+            codeSearchResultsSummary(
+                CodeSearchPage(
+                    listOf(CodeSearchMatch("A.kt", "A.kt"), CodeSearchMatch("B.kt", "B.kt")),
+                    totalCount = 45,
+                ),
+            ),
+        )
+        assertEquals(
+            "Exibindo 1 de 1000 resultados (limite da busca)",
+            codeSearchResultsSummary(CodeSearchPage(listOf(CodeSearchMatch("App.kt", "App.kt")), totalCount = 1_450)),
+        )
     }
 
     private fun codeServer(

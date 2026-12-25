@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -56,11 +59,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -651,6 +657,14 @@ private fun WorkflowRunsHeader(
     }
 }
 
+private val WorkflowDispatchInputsSaver: Saver<Map<String, String>, Any> =
+    mapSaver(
+        save = { values -> values },
+        restore = { saved ->
+            saved.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+        },
+    )
+
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun WorkflowDispatchDialog(
@@ -670,8 +684,11 @@ private fun WorkflowDispatchDialog(
 ) {
     var refFilter by rememberSaveable(workflow.id) { mutableStateOf("") }
     var customRef by rememberSaveable(workflow.id) { mutableStateOf("") }
-    var inputValues by remember(workflow.id, dispatchInputs) {
-        mutableStateOf(
+    var savedInputValues by rememberSaveable(workflow.id, stateSaver = WorkflowDispatchInputsSaver) {
+        mutableStateOf(emptyMap())
+    }
+    val inputValues =
+        remember(dispatchInputs, savedInputValues) {
             dispatchInputs.associate { input ->
                 val initial =
                     when (input.type) {
@@ -687,10 +704,9 @@ private fun WorkflowDispatchDialog(
                             input.defaultValue.orEmpty()
                         }
                     }
-                input.name to initial
-            },
-        )
-    }
+                input.name to (savedInputValues[input.name] ?: initial)
+            }
+        }
     val filteredRefs =
         remember(refs, refFilter) {
             val needle = refFilter.trim()
@@ -745,6 +761,7 @@ private fun WorkflowDispatchDialog(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.politeLiveRegion(),
                         ) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Text("Carregando branches e tags…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -761,12 +778,17 @@ private fun WorkflowDispatchDialog(
                         Text(
                             emptyText,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.politeLiveRegion(),
                         )
                     }
 
                     else -> {
                         Column(
-                            modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                            modifier =
+                                Modifier
+                                    .heightIn(max = 200.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             filteredRefs.forEach { refItem ->
@@ -777,10 +799,14 @@ private fun WorkflowDispatchDialog(
                                         Modifier
                                             .fillMaxWidth()
                                             .minTouchTargetHeight()
-                                            .clickable {
-                                                customRef = ""
-                                                onSelectRef(refItem)
-                                            }.padding(horizontal = 4.dp)
+                                            .selectable(
+                                                selected = isSelected,
+                                                role = Role.RadioButton,
+                                                onClick = {
+                                                    customRef = ""
+                                                    onSelectRef(refItem)
+                                                },
+                                            ).padding(horizontal = 4.dp)
                                             .testTag("actions_dispatch_ref_$refItem"),
                                 ) {
                                     RadioButton(
@@ -810,13 +836,14 @@ private fun WorkflowDispatchDialog(
                         "Parâmetros de entrada",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
+                        modifier = Modifier.accessibleHeading(),
                     )
                     dispatchInputs.forEach { input ->
                         WorkflowDispatchInputField(
                             input = input,
                             value = inputValues[input.name].orEmpty(),
                             onValueChange = { updated ->
-                                inputValues = inputValues + (input.name to updated)
+                                savedInputValues = savedInputValues + (input.name to updated)
                             },
                         )
                     }
@@ -865,8 +892,17 @@ private fun WorkflowDispatchInputField(
     val labelText = if (input.required) "${input.name} *" else input.name
     when (input.type) {
         WorkflowDispatchInputType.BOOLEAN -> {
+            val checked = value.equals("true", ignoreCase = true)
             Row(
-                modifier = Modifier.fillMaxWidth().minTouchTargetHeight(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minTouchTargetHeight()
+                        .toggleable(
+                            value = checked,
+                            role = Role.Switch,
+                            onValueChange = { updated -> onValueChange(if (updated) "true" else "false") },
+                        ).testTag("actions_dispatch_input_${input.name}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -877,9 +913,8 @@ private fun WorkflowDispatchInputField(
                     }
                 }
                 Switch(
-                    checked = value.equals("true", ignoreCase = true),
-                    onCheckedChange = { checked -> onValueChange(if (checked) "true" else "false") },
-                    modifier = Modifier.testTag("actions_dispatch_input_${input.name}"),
+                    checked = checked,
+                    onCheckedChange = null,
                 )
             }
         }
