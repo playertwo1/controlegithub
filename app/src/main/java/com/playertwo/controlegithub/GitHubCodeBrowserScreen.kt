@@ -705,7 +705,10 @@ private fun FileFinderResults(
         }
 
         treeFiles != null -> {
-            val filtered = remember(treeFiles.paths, query) { filterRepoTreePaths(treeFiles.paths, query) }
+            val filtered =
+                remember(treeFiles.searchIndex, query) {
+                    filterRepoTreePaths(treeFiles.searchIndex, query)
+                }
             if (treeFiles.truncated) {
                 Text(
                     "Repositório muito grande: exibindo lista parcial de arquivos.",

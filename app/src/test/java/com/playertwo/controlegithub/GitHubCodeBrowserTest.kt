@@ -10,6 +10,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -253,6 +254,141 @@ class GitHubCodeBrowserTest {
     @Test(expected = Exception::class)
     fun parseRepoTreeFilesRejectsMalformedJson() {
         parseRepoTreeFiles("""{"truncated": false}""")
+    }
+
+    @Test fun filterRepoTreePathsRanksMatchesAndMatchesReferenceOrder() {
+        val paths =
+            listOf(
+                "z/foo/bar.kt",
+                "foo/a.kt",
+                "src/Foo.kt",
+                "src/foo.kt",
+                "a/FOO.kt",
+                "foo.kt",
+                "deep/nested/dir/foo_helper.kt",
+                "foo/sub/foo.kt",
+                "unrelated/file.kt",
+                "foo/",
+            )
+        val treeFiles = RepoTreeFiles(paths = paths, truncated = false)
+        val query = "  FoO  "
+
+        val expected = referenceFilterRepoTreePaths(paths, query, limit = 100)
+        assertEquals(expected, filterRepoTreePaths(paths, query, limit = 100))
+        assertEquals(expected, filterRepoTreePaths(treeFiles.searchIndex, query, limit = 100))
+        assertEquals(
+            listOf(
+                "foo.kt",
+                "a/FOO.kt",
+                "src/Foo.kt",
+                "src/foo.kt",
+                "foo/sub/foo.kt",
+                "deep/nested/dir/foo_helper.kt",
+                "foo/",
+                "foo/a.kt",
+                "z/foo/bar.kt",
+            ),
+            expected,
+        )
+
+        for (limit in listOf(1, 2, 4, 6, 9, 20)) {
+            val expectedTop = referenceFilterRepoTreePaths(paths, query, limit)
+            assertEquals("paths overload limit=$limit", expectedTop, filterRepoTreePaths(paths, query, limit))
+            assertEquals(
+                "index overload limit=$limit",
+                expectedTop,
+                filterRepoTreePaths(treeFiles.searchIndex, query, limit),
+            )
+        }
+    }
+
+    @Test fun filterRepoTreePathsHandlesBlankQueriesAndNonPositiveLimits() {
+        val paths = listOf("b.kt", "a.kt", "src/c.kt")
+        val index = buildRepoTreeIndex(paths)
+
+        assertEquals(listOf("b.kt", "a.kt"), filterRepoTreePaths(paths, "", limit = 2))
+        assertEquals(listOf("b.kt", "a.kt"), filterRepoTreePaths(index, "   ", limit = 2))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(paths, "", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(index, "", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(paths, "a", limit = 0))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(index, "a", limit = -5))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(emptyList(), "a", limit = 10))
+        assertEquals(emptyList<String>(), filterRepoTreePaths(buildRepoTreeIndex(emptyList()), "a", limit = 10))
+    }
+
+    @Test fun filterRepoTreePathsHandlesUnicodeLengthChangingLowercase() {
+        // '\u0130' (İ) lowercases under Locale.ROOT to "i\u0307" (length 1 -> 2)
+        val paths =
+            listOf(
+                "\u0130/app.kt",
+                "\u0130/\u0130.kt",
+                "ab/app.kt",
+                "dir/\u0130tem.kt",
+                "\u0130tem.kt",
+            )
+        val index = buildRepoTreeIndex(paths)
+
+        for (query in listOf("app", "\u0130", "\u0130tem")) {
+            val expected = referenceFilterRepoTreePaths(paths, query, limit = 10)
+            assertEquals("paths query=$query", expected, filterRepoTreePaths(paths, query, limit = 10))
+            assertEquals("index query=$query", expected, filterRepoTreePaths(index, query, limit = 10))
+        }
+    }
+
+    @Test fun filterRepoTreePathsMatchesReferenceOnLargerTree() {
+        val paths =
+            buildList {
+                for (i in 0 until 600) {
+                    val dir = if (i % 3 == 0) "feature$i/matchDir" else "module${i % 17}/sub${i % 11}"
+                    val file =
+                        when {
+                            i % 5 == 0 -> "MatchFile$i.kt"
+                            i % 7 == 0 -> "helper_match_$i.kt"
+                            else -> "Other$i.kt"
+                        }
+                    add("$dir/$file")
+                }
+                add("Match.kt")
+                add("match.kt")
+            }
+        val index = buildRepoTreeIndex(paths)
+
+        for (limit in listOf(1, 5, 25, 100)) {
+            val expected = referenceFilterRepoTreePaths(paths, "MATCH", limit)
+            assertEquals("limit=$limit", expected, filterRepoTreePaths(index, "MATCH", limit))
+            assertEquals("paths limit=$limit", expected, filterRepoTreePaths(paths, "MATCH", limit))
+        }
+    }
+
+    private fun referenceFilterRepoTreePaths(
+        paths: List<String>,
+        query: String,
+        limit: Int,
+    ): List<String> {
+        val trimmed = query.trim()
+        return when {
+            limit <= 0 -> {
+                emptyList()
+            }
+
+            trimmed.isEmpty() -> {
+                paths.take(limit)
+            }
+
+            else -> {
+                val needle = trimmed.lowercase(Locale.ROOT)
+                paths
+                    .asSequence()
+                    .filter { it.lowercase(Locale.ROOT).contains(needle) }
+                    .sortedWith(
+                        compareByDescending<String> {
+                            it.substringAfterLast('/').lowercase(Locale.ROOT).contains(needle)
+                        }.thenBy { it.length }
+                            .thenBy { it.lowercase(Locale.ROOT) },
+                    ).take(limit)
+                    .toList()
+            }
+        }
     }
 
     @Test fun loadRepoCodeSearchSendsTextMatchAcceptHeaderAndHandlesRateLimit403() {
