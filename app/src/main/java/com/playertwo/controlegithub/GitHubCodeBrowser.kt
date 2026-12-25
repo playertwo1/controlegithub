@@ -13,8 +13,10 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
+import java.util.PriorityQueue
 
 internal const val MAX_CODE_FILE_BYTES = 1_048_576
+internal const val MAX_CODE_SEARCH_RESULTS = 1_000
 internal const val GITHUB_TEXT_MATCH_ACCEPT = "application/vnd.github.text-match+json"
 private const val DEFAULT_CODE_SEARCH_PER_PAGE = 30
 private const val MAX_CODE_SEARCH_PER_PAGE = 100
@@ -133,10 +135,22 @@ internal sealed interface CodeSearchLoad {
     ) : CodeSearchLoad
 }
 
+internal class IndexedRepoTreePath(
+    val path: String,
+    val lowerPath: String,
+    val fileNameStart: Int,
+)
+
+internal class RepoTreeIndex(
+    val entries: List<IndexedRepoTreePath>,
+)
+
 internal data class RepoTreeFiles(
     val paths: List<String>,
     val truncated: Boolean,
-)
+) {
+    val searchIndex: RepoTreeIndex = buildRepoTreeIndex(paths)
+}
 
 internal sealed interface RepoTreeLoad {
     data class Found(
@@ -236,6 +250,36 @@ internal fun parseRepoCodeSearch(json: String): CodeSearchPage {
     return CodeSearchPage(items = items, totalCount = totalCount)
 }
 
+internal fun mergeCodeSearchPages(
+    existing: CodeSearchPage,
+    next: CodeSearchPage,
+): CodeSearchPage {
+    val seenPaths = existing.items.mapTo(HashSet()) { it.path }
+    val mergedItems = existing.items + next.items.filter { seenPaths.add(it.path) }
+    return CodeSearchPage(
+        items = mergedItems,
+        totalCount = maxOf(next.totalCount, mergedItems.size),
+    )
+}
+
+internal fun codeSearchResultsSummary(page: CodeSearchPage): String {
+    val cappedTotal = minOf(page.totalCount, MAX_CODE_SEARCH_RESULTS)
+    val shown = page.items.size
+    return when {
+        page.totalCount > MAX_CODE_SEARCH_RESULTS -> {
+            "Exibindo $shown de $cappedTotal resultados (limite da busca)"
+        }
+
+        cappedTotal == 1 -> {
+            "Exibindo $shown de 1 resultado"
+        }
+
+        else -> {
+            "Exibindo $shown de $cappedTotal resultados"
+        }
+    }
+}
+
 internal fun githubRepoTreePath(
     owner: String,
     name: String,
@@ -258,23 +302,99 @@ internal fun parseRepoTreeFiles(json: String): RepoTreeFiles {
     return RepoTreeFiles(paths = paths, truncated = truncated)
 }
 
+internal fun buildRepoTreeIndex(paths: List<String>): RepoTreeIndex =
+    RepoTreeIndex(
+        entries =
+            paths.map { path ->
+                val lowerPath = path.lowercase(Locale.ROOT)
+                IndexedRepoTreePath(
+                    path = path,
+                    lowerPath = lowerPath,
+                    fileNameStart = lowerPath.lastIndexOf('/') + 1,
+                )
+            },
+    )
+
 internal fun filterRepoTreePaths(
     paths: List<String>,
     query: String,
     limit: Int = MAX_TREE_FILTER_RESULTS,
+): List<String> =
+    when {
+        limit <= 0 -> emptyList()
+        query.trim().isEmpty() -> paths.take(limit)
+        else -> filterRepoTreePaths(buildRepoTreeIndex(paths), query, limit)
+    }
+
+internal fun filterRepoTreePaths(
+    index: RepoTreeIndex,
+    query: String,
+    limit: Int = MAX_TREE_FILTER_RESULTS,
 ): List<String> {
     val trimmed = query.trim()
-    if (trimmed.isEmpty()) return paths.take(limit)
-    val needle = trimmed.lowercase(Locale.ROOT)
-    return paths
-        .asSequence()
-        .filter { it.lowercase(Locale.ROOT).contains(needle) }
-        .sortedWith(
-            compareByDescending<String> { it.substringAfterLast('/').lowercase(Locale.ROOT).contains(needle) }
-                .thenBy { it.length }
-                .thenBy { it.lowercase(Locale.ROOT) },
-        ).take(limit)
-        .toList()
+    return when {
+        limit <= 0 -> emptyList()
+        trimmed.isEmpty() -> List(minOf(limit, index.entries.size)) { index.entries[it].path }
+        else -> selectTopRepoTreePaths(index.entries, trimmed.lowercase(Locale.ROOT), limit)
+    }
+}
+
+private class RankedTreeMatch(
+    val entry: IndexedRepoTreePath,
+    val fileNameMatches: Boolean,
+    val originalIndex: Int,
+)
+
+private val WORST_FIRST_TREE_MATCH_COMPARATOR =
+    Comparator<RankedTreeMatch> { first, second ->
+        compareCandidateToMatch(second.entry, second.fileNameMatches, second.originalIndex, first)
+    }
+
+private fun compareCandidateToMatch(
+    entry: IndexedRepoTreePath,
+    fileNameMatches: Boolean,
+    originalIndex: Int,
+    other: RankedTreeMatch,
+): Int =
+    if (fileNameMatches != other.fileNameMatches) {
+        if (fileNameMatches) -1 else 1
+    } else if (entry.path.length != other.entry.path.length) {
+        entry.path.length.compareTo(other.entry.path.length)
+    } else {
+        entry.lowerPath.compareTo(other.entry.lowerPath).takeIf { it != 0 }
+            ?: originalIndex.compareTo(other.originalIndex)
+    }
+
+private fun selectTopRepoTreePaths(
+    entries: List<IndexedRepoTreePath>,
+    needle: String,
+    limit: Int,
+): List<String> {
+    val initialCapacity = minOf(limit, entries.size).coerceAtLeast(1)
+    val heap = PriorityQueue<RankedTreeMatch>(initialCapacity, WORST_FIRST_TREE_MATCH_COMPARATOR)
+    for (originalIndex in entries.indices) {
+        val entry = entries[originalIndex]
+        val matchIndex = entry.lowerPath.indexOf(needle)
+        if (matchIndex < 0) continue
+        val fileNameMatches =
+            matchIndex >= entry.fileNameStart || entry.lowerPath.indexOf(needle, entry.fileNameStart) >= 0
+        if (heap.size < limit) {
+            heap.add(RankedTreeMatch(entry, fileNameMatches, originalIndex))
+        } else {
+            val worst = heap.peek()
+            if (worst != null && compareCandidateToMatch(entry, fileNameMatches, originalIndex, worst) < 0) {
+                heap.poll()
+                heap.add(RankedTreeMatch(entry, fileNameMatches, originalIndex))
+            }
+        }
+    }
+    val result = ArrayList<String>(heap.size)
+    while (true) {
+        val next = heap.poll() ?: break
+        result.add(next.entry.path)
+    }
+    result.reverse()
+    return result
 }
 
 @Suppress("LongParameterList")

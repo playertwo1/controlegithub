@@ -117,8 +117,15 @@ internal fun GitHubCodeBrowserScreen(
     var codeSearchResults by remember(owner, name) { mutableStateOf<CodeSearchPage?>(null) }
     var codeSearchSubmittedQuery by rememberSaveable(owner, name) { mutableStateOf("") }
     var codeSearchLoading by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchLoadingMore by remember(owner, name) { mutableStateOf(false) }
     var codeSearchError by remember(owner, name) { mutableStateOf<String?>(null) }
-    var codeSearchVersion by remember(owner, name) { mutableIntStateOf(0) }
+    var codeSearchLoadMoreError by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchPage by remember(owner, name) { mutableIntStateOf(1) }
+    var codeSearchExhausted by remember(owner, name) { mutableStateOf(false) }
+    var codeSearchRetry by remember(owner, name) { mutableIntStateOf(0) }
+    var loadedCodeSearchKey by remember(owner, name) { mutableStateOf<String?>(null) }
+    var codeSearchVersion by rememberSaveable(owner, name) { mutableIntStateOf(0) }
+    var branchSwitchNotice by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
     var feedbackMessage by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
     var feedbackVersion by remember(owner, name, activeRef, path) { mutableIntStateOf(0) }
 
@@ -181,7 +188,29 @@ internal fun GitHubCodeBrowserScreen(
         if (isOffline || trimmed.isEmpty()) return
         keyboardController?.hide()
         codeSearchSubmittedQuery = trimmed
+        codeSearchResults = null
+        codeSearchError = null
+        codeSearchLoadMoreError = null
+        codeSearchPage = 1
+        codeSearchExhausted = false
+        codeSearchLoadingMore = false
+        loadedCodeSearchKey = null
         codeSearchVersion++
+    }
+
+    fun loadMoreCodeSearch() {
+        val current = codeSearchResults
+        val canLoadMore =
+            !isOffline &&
+                !codeSearchLoading &&
+                !codeSearchLoadingMore &&
+                current != null &&
+                current.items.size < minOf(current.totalCount, MAX_CODE_SEARCH_RESULTS) &&
+                !codeSearchExhausted
+        if (canLoadMore) {
+            codeSearchLoadMoreError = null
+            codeSearchPage++
+        }
     }
 
     fun handleBack() {
@@ -213,22 +242,70 @@ internal fun GitHubCodeBrowserScreen(
         }
         treeLoading = false
     }
-    LaunchedEffect(codeSearchVersion, isOffline) {
-        if (codeSearchVersion == 0 || isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
-        codeSearchLoading = true
-        codeSearchError = null
+    LaunchedEffect(codeSearchSubmittedQuery, codeSearchVersion, codeSearchPage, codeSearchRetry, isOffline) {
+        if (isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
+        val requestKey = "$codeSearchVersion:$codeSearchPage:$codeSearchRetry:$codeSearchSubmittedQuery"
+        if (loadedCodeSearchKey == requestKey) return@LaunchedEffect
+        val isPagination = codeSearchPage > 1 && codeSearchResults != null
+        if (isPagination) {
+            codeSearchLoadingMore = true
+            codeSearchLoadMoreError = null
+        } else {
+            codeSearchLoading = true
+            codeSearchError = null
+            codeSearchLoadMoreError = null
+        }
         when (
             val result =
                 withContext(Dispatchers.IO) {
-                    loadRepoCodeSearch(client, accessToken, owner, name, codeSearchSubmittedQuery)
+                    loadRepoCodeSearch(
+                        client = client,
+                        accessToken = accessToken,
+                        owner = owner,
+                        name = name,
+                        query = codeSearchSubmittedQuery,
+                        page = codeSearchPage,
+                    )
                 }
         ) {
-            is CodeSearchLoad.Found -> codeSearchResults = result.page
-            CodeSearchLoad.Unauthorized -> onSessionExpired()
-            is CodeSearchLoad.RateLimited -> codeSearchError = result.message
-            is CodeSearchLoad.Failed -> codeSearchError = result.message
+            is CodeSearchLoad.Found -> {
+                val previous = codeSearchResults
+                if (isPagination && previous != null) {
+                    val merged = mergeCodeSearchPages(previous, result.page)
+                    codeSearchResults = merged
+                    codeSearchExhausted = result.page.items.isEmpty() || merged.items.size == previous.items.size
+                } else {
+                    codeSearchResults = result.page
+                    codeSearchExhausted = result.page.items.isEmpty()
+                }
+                loadedCodeSearchKey = requestKey
+            }
+
+            CodeSearchLoad.Unauthorized -> {
+                onSessionExpired()
+            }
+
+            is CodeSearchLoad.RateLimited -> {
+                if (isPagination) {
+                    codeSearchLoadMoreError = result.message
+                } else {
+                    codeSearchError = result.message
+                }
+            }
+
+            is CodeSearchLoad.Failed -> {
+                if (isPagination) {
+                    codeSearchLoadMoreError = result.message
+                } else {
+                    codeSearchError = result.message
+                }
+            }
         }
-        codeSearchLoading = false
+        if (isPagination) {
+            codeSearchLoadingMore = false
+        } else {
+            codeSearchLoading = false
+        }
     }
     LaunchedEffect(owner, name, accessToken, isOffline, refRetry) {
         if (isOffline || defaultBranch.isNullOrBlank()) {
@@ -311,10 +388,20 @@ internal fun GitHubCodeBrowserScreen(
                 codeSearchResults = codeSearchResults,
                 codeSearchSubmittedQuery = codeSearchSubmittedQuery,
                 codeSearchLoading = codeSearchLoading,
+                codeSearchLoadingMore = codeSearchLoadingMore,
                 codeSearchError = codeSearchError,
+                codeSearchLoadMoreError = codeSearchLoadMoreError,
+                codeSearchExhausted = codeSearchExhausted,
                 onModeChange = { searchMode = it },
                 onQueryChange = { searchQuery = it },
                 onSubmitCodeSearch = ::submitCodeSearch,
+                onLoadMoreCodeSearch = ::loadMoreCodeSearch,
+                onRetryLoadMoreCodeSearch = {
+                    if (!isOffline && !codeSearchLoadingMore) {
+                        codeSearchLoadMoreError = null
+                        codeSearchRetry++
+                    }
+                },
                 onRetryTree = {
                     treeFiles = null
                     treeRetry++
@@ -322,6 +409,22 @@ internal fun GitHubCodeBrowserScreen(
                 onRetryCodeSearch = ::submitCodeSearch,
                 onOpenPath = { targetPath ->
                     searchOpen = false
+                    navigateToPath(targetPath)
+                },
+                onOpenCodeMatch = { targetPath ->
+                    searchOpen = false
+                    val switchedToDefaultBranch = !defaultBranch.isNullOrBlank() && activeRef != defaultBranch
+                    if (switchedToDefaultBranch) {
+                        ref = defaultBranch
+                        listing = null
+                        error = null
+                        if (!isOffline) {
+                            loading = true
+                        }
+                        branchSwitchNotice = "Branch alterada para $defaultBranch para abrir o resultado da busca."
+                    } else {
+                        branchSwitchNotice = null
+                    }
                     navigateToPath(targetPath)
                 },
             )
@@ -338,6 +441,16 @@ internal fun GitHubCodeBrowserScreen(
                     }
                 },
         )
+        branchSwitchNotice?.let { notice ->
+            AccessibleStatusBanner(
+                text = notice,
+                isError = false,
+                actionLabel = "Fechar",
+                actionTestTag = "code_branch_switch_notice_dismiss",
+                onAction = { branchSwitchNotice = null },
+                modifier = Modifier.testTag("code_branch_switch_notice"),
+            )
+        }
         if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
             AccessibleStatusBanner(
                 text = "Não foi possível carregar branches e tags.",
@@ -431,6 +544,7 @@ internal fun GitHubCodeBrowserScreen(
                         TextButton(onClick = {
                             choosingRef = false
                             if (item != ref) {
+                                branchSwitchNotice = null
                                 path = ""
                                 listing = null
                                 ref = item
@@ -662,13 +776,19 @@ private fun CodeSearchPanel(
     codeSearchResults: CodeSearchPage?,
     codeSearchSubmittedQuery: String,
     codeSearchLoading: Boolean,
+    codeSearchLoadingMore: Boolean,
     codeSearchError: String?,
+    codeSearchLoadMoreError: String?,
+    codeSearchExhausted: Boolean,
     onModeChange: (CodeSearchMode) -> Unit,
     onQueryChange: (String) -> Unit,
     onSubmitCodeSearch: () -> Unit,
+    onLoadMoreCodeSearch: () -> Unit,
+    onRetryLoadMoreCodeSearch: () -> Unit,
     onRetryTree: () -> Unit,
     onRetryCodeSearch: () -> Unit,
     onOpenPath: (String) -> Unit,
+    onOpenCodeMatch: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -735,7 +855,7 @@ private fun CodeSearchPanel(
         if (mode == CodeSearchMode.CODE) {
             Button(
                 onClick = onSubmitCodeSearch,
-                enabled = !isOffline && !codeSearchLoading && query.isNotBlank(),
+                enabled = !isOffline && !codeSearchLoading && !codeSearchLoadingMore && query.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("code_search_submit_button"),
             ) {
                 Text("Pesquisar código")
@@ -766,9 +886,14 @@ private fun CodeSearchPanel(
                 results = codeSearchResults,
                 submittedQuery = codeSearchSubmittedQuery,
                 loading = codeSearchLoading,
+                loadingMore = codeSearchLoadingMore,
                 error = codeSearchError,
+                loadMoreError = codeSearchLoadMoreError,
+                exhausted = codeSearchExhausted,
                 onRetry = onRetryCodeSearch,
-                onOpenPath = onOpenPath,
+                onLoadMore = onLoadMoreCodeSearch,
+                onRetryLoadMore = onRetryLoadMoreCodeSearch,
+                onOpenCodeMatch = onOpenCodeMatch,
             )
         }
     }
@@ -808,7 +933,10 @@ private fun FileFinderResults(
         }
 
         treeFiles != null -> {
-            val filtered = remember(treeFiles.paths, query) { filterRepoTreePaths(treeFiles.paths, query) }
+            val filtered =
+                remember(treeFiles.searchIndex, query) {
+                    filterRepoTreePaths(treeFiles.searchIndex, query)
+                }
             if (treeFiles.truncated) {
                 Text(
                     "Repositório muito grande: exibindo lista parcial de arquivos.",
@@ -853,9 +981,14 @@ private fun CodeSearchResultsList(
     results: CodeSearchPage?,
     submittedQuery: String,
     loading: Boolean,
+    loadingMore: Boolean,
     error: String?,
+    loadMoreError: String?,
+    exhausted: Boolean,
     onRetry: () -> Unit,
-    onOpenPath: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetryLoadMore: () -> Unit,
+    onOpenCodeMatch: (String) -> Unit,
 ) {
     when {
         loading -> {
@@ -896,10 +1029,21 @@ private fun CodeSearchResultsList(
         }
 
         else -> {
+            val cappedTotal = minOf(results.totalCount, MAX_CODE_SEARCH_RESULTS)
+            val canLoadMore = results.items.size < cappedTotal && !exhausted
+            Text(
+                text = codeSearchResultsSummary(results),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier =
+                    Modifier
+                        .politeLiveRegion()
+                        .testTag("code_search_results_summary"),
+            )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(results.items, key = { it.path }) { match ->
                     AccessibleClickableCard(
-                        onClick = { onOpenPath(match.path) },
+                        onClick = { onOpenCodeMatch(match.path) },
                         shape = RoundedCornerShape(14.dp),
                         tonalElevation = 1.dp,
                         contentPadding = PaddingValues(12.dp),
@@ -919,6 +1063,33 @@ private fun CodeSearchResultsList(
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+                }
+                loadMoreError?.let { message ->
+                    item(key = "code_search_load_more_error") {
+                        AccessibleStatusBanner(
+                            text = message,
+                            isError = true,
+                            actionLabel = "Tentar novamente",
+                            actionTestTag = "code_search_load_more_retry_button",
+                            onAction = onRetryLoadMore,
+                            modifier = Modifier.testTag("code_search_load_more_error_banner"),
+                        )
+                    }
+                }
+                if (canLoadMore && loadMoreError == null) {
+                    item(key = "code_search_load_more") {
+                        TextButton(
+                            onClick = onLoadMore,
+                            enabled = !loadingMore,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .minTouchTargetHeight()
+                                    .testTag("code_search_load_more_button"),
+                        ) {
+                            Text(if (loadingMore) "Carregando…" else "Carregar mais")
                         }
                     }
                 }
