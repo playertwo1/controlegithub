@@ -13,13 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -60,11 +62,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+private const val COPY_FEEDBACK_DURATION_MS = 2_500L
 
 private enum class CodeSearchMode { FILES, CODE }
 
-@Suppress("LongMethod", "CyclomaticComplexMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun GitHubCodeBrowserScreen(
     modifier: Modifier = Modifier,
@@ -77,6 +82,9 @@ internal fun GitHubCodeBrowserScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
     isActive: Boolean = true,
+    onCopyText: ((String) -> Unit)? = null,
+    onShareUrl: ((String) -> Unit)? = null,
+    onOpenInGitHub: ((String) -> Unit)? = null,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
@@ -111,6 +119,51 @@ internal fun GitHubCodeBrowserScreen(
     var codeSearchLoading by remember(owner, name) { mutableStateOf(false) }
     var codeSearchError by remember(owner, name) { mutableStateOf<String?>(null) }
     var codeSearchVersion by remember(owner, name) { mutableIntStateOf(0) }
+    var feedbackMessage by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
+    var feedbackVersion by remember(owner, name, activeRef, path) { mutableIntStateOf(0) }
+
+    LaunchedEffect(feedbackVersion) {
+        if (feedbackVersion > 0 && feedbackMessage != null) {
+            delay(COPY_FEEDBACK_DURATION_MS)
+            feedbackMessage = null
+        }
+    }
+
+    fun showFeedback(message: String) {
+        feedbackMessage = message
+        feedbackVersion++
+    }
+
+    fun copyWithFeedback(
+        label: String,
+        value: String,
+        confirmation: String,
+    ) {
+        if (onCopyText != null) {
+            onCopyText(value)
+        } else {
+            copyTextToClipboard(context, label, value)
+        }
+        showFeedback(confirmation)
+    }
+
+    fun shareFileUrl(rawUrl: String) {
+        val validUrl = validateCodeHtmlUrl(rawUrl) ?: return
+        if (onShareUrl != null) {
+            onShareUrl(validUrl)
+        } else {
+            shareCodeFileUrlSafely(context, validUrl)
+        }
+    }
+
+    fun openFileInGitHub(rawUrl: String) {
+        val validUrl = validateCodeHtmlUrl(rawUrl) ?: return
+        if (onOpenInGitHub != null) {
+            onOpenInGitHub(validUrl)
+        } else {
+            openExternalUriSafely(context, validUrl)
+        }
+    }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -335,8 +388,30 @@ internal fun GitHubCodeBrowserScreen(
             }
 
             listing is CodeListing.File -> {
+                val fileBody = (listing as CodeListing.File).body
+                if (fileBody is CodeFileBody.Text) {
+                    val validHtmlUrl = validateCodeHtmlUrl(fileBody.htmlUrl)
+                    CodeFileActionBar(
+                        htmlUrl = validHtmlUrl,
+                        onCopyContent = { copyWithFeedback("Código", fileBody.text, "Conteúdo copiado") },
+                        onCopyLink =
+                            validHtmlUrl?.let { url ->
+                                { copyWithFeedback("Link do GitHub", url, "Link copiado") }
+                            },
+                        onShareLink = validHtmlUrl?.let { url -> { shareFileUrl(url) } },
+                        onOpenInGitHub = validHtmlUrl?.let { url -> { openFileInGitHub(url) } },
+                    )
+                    feedbackMessage?.let { message ->
+                        AccessibleStatusBanner(
+                            text = message,
+                            isError = false,
+                            leadingIcon = AppIcons.CheckCircle,
+                            modifier = Modifier.testTag("code_file_feedback_banner"),
+                        )
+                    }
+                }
                 FileBody(
-                    body = (listing as CodeListing.File).body,
+                    body = fileBody,
                     scrollResetKey = "$activeRef:$path",
                     repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
                     onOpenLink = { url ->
@@ -497,23 +572,51 @@ private fun FileBody(
                     }
                 }
             } else {
-                val lines = remember(body.text) { body.text.lines() }
-                val horizontalScrollState = rememberScrollState()
-                val keyword = MaterialTheme.colorScheme.primary
-                val string = MaterialTheme.colorScheme.tertiary
-                val comment = MaterialTheme.colorScheme.onSurfaceVariant
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .horizontalScroll(horizontalScrollState),
-                ) {
-                    items(lines.size) { index ->
-                        val line = lines[index]
-                        Row {
-                            Text("${index + 1}", modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"), fontFamily = FontFamily.Monospace, color = comment)
-                            Text(highlighted(line, body.language, keyword, string, comment), fontFamily = FontFamily.Monospace, softWrap = false)
+                SourceCodeViewer(body = body, scrollResetKey = scrollResetKey)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceCodeViewer(
+    body: CodeFileBody.Text,
+    scrollResetKey: String,
+) {
+    key(scrollResetKey) {
+        val lines = remember(body.text) { body.text.lines() }
+        val horizontalScrollState = rememberScrollState()
+        val keyword = MaterialTheme.colorScheme.primary
+        val string = MaterialTheme.colorScheme.tertiary
+        val comment = MaterialTheme.colorScheme.onSurfaceVariant
+        SelectionContainer(modifier = Modifier.fillMaxSize().testTag("code_source_selection")) {
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(horizontalScrollState)
+                        .testTag("code_source_list"),
+            ) {
+                items(lines.size) { index ->
+                    val line = lines[index]
+                    Row {
+                        DisableSelection {
+                            Text(
+                                "${index + 1}",
+                                modifier =
+                                    Modifier
+                                        .widthIn(min = 40.dp)
+                                        .padding(end = 8.dp)
+                                        .testTag("code_line_${index + 1}"),
+                                fontFamily = FontFamily.Monospace,
+                                color = comment,
+                            )
                         }
+                        Text(
+                            highlighted(line, body.language, keyword, string, comment),
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                        )
                     }
                 }
             }

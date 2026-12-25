@@ -45,7 +45,37 @@ class GitHubCodeBrowserTest {
         val text = file.body as CodeFileBody.Text
         assertEquals("fun main()", text.text)
         assertEquals(CodeLanguage.KOTLIN, text.language)
+        assertEquals("https://github.com/acme/app/blob/main/App.kt", text.htmlUrl)
         assertEquals(listOf("main", "v1"), parseRefNames("""[{"name":"main"},{"name":"v1"},{"name":" "}]"""))
+    }
+
+    @Test fun textFileHandlesMissingAndInvalidHtmlUrlsSafely() {
+        val encoded = Base64.getEncoder().encodeToString("val x = 1".toByteArray())
+        val base = """"name":"A.kt","path":"A.kt","type":"file","size":9,"encoding":"base64","content":"$encoded""""
+        val cases =
+            listOf(
+                """{$base}""",
+                """{$base,"html_url":null}""",
+                """{$base,"html_url":"http://github.com/acme/app/blob/main/A.kt"}""",
+                """{$base,"html_url":"javascript:alert(1)"}""",
+                """{$base,"html_url":"https://"}""",
+                """{$base,"html_url":"https://github.com/acme/app/blob/main/A.kt extra"}""",
+            )
+        cases.forEach { json ->
+            val file = parseCodeListing(json) as CodeListing.File
+            val text = file.body as CodeFileBody.Text
+            assertEquals("val x = 1", text.text)
+            assertNull("Expected invalid or missing html_url to become null for $json", text.htmlUrl)
+        }
+
+        val paddedValid =
+            parseCodeListing(
+                """{$base,"html_url":"  https://github.com/acme/app/blob/main/A.kt  "}""",
+            ) as CodeListing.File
+        assertEquals(
+            "https://github.com/acme/app/blob/main/A.kt",
+            (paddedValid.body as CodeFileBody.Text).htmlUrl,
+        )
     }
 
     @Test fun oversizedOrBinaryFileDoesNotBecomeBrokenText() {

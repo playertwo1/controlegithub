@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
@@ -397,6 +398,135 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun textFileActionBarTriggersCopyShareAndOpenInGitHubCallbacks() {
+        CodeMock().use { server ->
+            val copiedTexts = ConcurrentLinkedQueue<String>()
+            val sharedUrls = ConcurrentLinkedQueue<String>()
+            val openedUrls = ConcurrentLinkedQueue<String>()
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                    onCopyText = { copiedTexts.add(it) },
+                    onShareUrl = { sharedUrls.add(it) },
+                    onOpenInGitHub = { openedUrls.add(it) },
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_file_action_bar").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_source_selection").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose
+                .onNodeWithTag("code_file_copy_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf("fun main()"), copiedTexts.toList())
+            compose.onNodeWithTag("code_file_feedback_banner").assertIsDisplayed()
+            compose.onNodeWithText("Conteúdo copiado").assertIsDisplayed()
+
+            compose
+                .onNodeWithTag("code_file_copy_link_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(
+                listOf("fun main()", "https://github.com/acme/app/blob/main/App.kt"),
+                copiedTexts.toList(),
+            )
+            compose.onNodeWithText("Link copiado").assertIsDisplayed()
+
+            compose
+                .onNodeWithTag("code_file_share_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf("https://github.com/acme/app/blob/main/App.kt"), sharedUrls.toList())
+
+            compose
+                .onNodeWithTag("code_file_open_github_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf("https://github.com/acme/app/blob/main/App.kt"), openedUrls.toList())
+        }
+    }
+
+    @Test
+    fun textFileWithoutValidHtmlUrlHidesLinkActionsButKeepsCopy() {
+        CodeMock().use { server ->
+            val copiedTexts = ConcurrentLinkedQueue<String>()
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                    onCopyText = { copiedTexts.add(it) },
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_NoUrl.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_NoUrl.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_file_action_bar").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("code_file_copy_button").assertIsDisplayed().performClick()
+            assertEquals(listOf("val withoutUrl = true"), copiedTexts.toList())
+            compose.onNodeWithTag("code_file_share_button").assertDoesNotExist()
+            compose.onNodeWithTag("code_file_copy_link_button").assertDoesNotExist()
+            compose.onNodeWithTag("code_file_open_github_button").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun longSourceFileIsSelectableAndScrollsToLaterLines() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_LongFile.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_LongFile.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_source_selection").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_line_1").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithTag("code_source_list").performScrollToIndex(249)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_line_250").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_line_250").assertIsDisplayed()
+            compose.onNodeWithText("val line250 = 250", substring = true).assertIsDisplayed()
+        }
+    }
 }
 
 private class CodeMock(
@@ -405,6 +535,11 @@ private class CodeMock(
     private val failBranchesFlag = AtomicBoolean(failBranches)
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val encodedKotlin = encode("fun main()")
+    private val encodedNoUrl = encode("val withoutUrl = true")
+    private val encodedLongKotlin =
+        encode(
+            (1..250).joinToString("\n") { line -> "val line$line = $line" },
+        )
     private val encodedLinks =
         encode(
             """
@@ -487,7 +622,17 @@ private class CodeMock(
                                 }
 
                                 first.contains("App.kt") -> {
-                                    """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin"}"""
+                                    """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64",""" +
+                                        """"content":"$encodedKotlin","html_url":"https://github.com/acme/app/blob/main/App.kt"}"""
+                                }
+
+                                first.contains("NoUrl.kt") -> {
+                                    """{"name":"NoUrl.kt","path":"NoUrl.kt","type":"file","size":21,"encoding":"base64","content":"$encodedNoUrl"}"""
+                                }
+
+                                first.contains("LongFile.kt") -> {
+                                    """{"name":"LongFile.kt","path":"LongFile.kt","type":"file","size":4500,"encoding":"base64",""" +
+                                        """"content":"$encodedLongKotlin","html_url":"https://github.com/acme/app/blob/main/LongFile.kt"}"""
                                 }
 
                                 first.contains("LINKS.md") -> {
@@ -513,6 +658,8 @@ private class CodeMock(
                                 else -> {
                                     """[{"name":"docs","path":"docs","type":"dir","size":0},""" +
                                         """{"name":"App.kt","path":"App.kt","type":"file","size":11},""" +
+                                        """{"name":"NoUrl.kt","path":"NoUrl.kt","type":"file","size":21},""" +
+                                        """{"name":"LongFile.kt","path":"LongFile.kt","type":"file","size":4500},""" +
                                         """{"name":"LINKS.md","path":"LINKS.md","type":"file","size":120},""" +
                                         """{"name":"NOTES.md","path":"NOTES.md","type":"file","size":1000},""" +
                                         """{"name":"README.md","path":"README.md","type":"file","size":3000},""" +

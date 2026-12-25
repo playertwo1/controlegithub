@@ -52,12 +52,18 @@ internal sealed interface CodeFileBody {
     data class Text(
         val text: String,
         val language: CodeLanguage,
+        val htmlUrl: String? = null,
     ) : CodeFileBody
 
     data class Unavailable(
         val htmlUrl: String?,
     ) : CodeFileBody
 }
+
+internal fun validateCodeHtmlUrl(rawUrl: String?): String? =
+    rawUrl
+        ?.trim()
+        ?.takeIf { it.length > "https://".length && it.startsWith("https://") && it.none(Char::isWhitespace) }
 
 internal sealed interface CodeListing {
     data class Directory(
@@ -522,7 +528,7 @@ private fun parseDirectory(json: String): CodeListing.Directory {
 
 private fun parseFile(item: JSONObject): CodeListing.File {
     val name = item.optString("name")
-    val htmlUrl = item.optString("html_url").trim().takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) }
+    val htmlUrl = validateCodeHtmlUrl(item.optString("html_url"))
     val size = item.optLong("size", 0L)
     val type = item.optString("type")
     if (type == "submodule" || size > MAX_CODE_FILE_BYTES) {
@@ -549,7 +555,7 @@ private fun parseFile(item: JSONObject): CodeListing.File {
         } catch (_: Exception) {
             return CodeListing.File(CodeFileBody.Unavailable(htmlUrl))
         }
-    return CodeListing.File(CodeFileBody.Text(text, codeLanguage(name)))
+    return CodeListing.File(CodeFileBody.Text(text, codeLanguage(name), htmlUrl))
 }
 
 private fun keywords(language: CodeLanguage): Set<String> =
