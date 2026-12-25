@@ -641,7 +641,7 @@
       ],
       "status": "PLANNED",
       "acceptance": "Após o avanço do roadmap, validar em aparelho Android real download público/privado, progresso, cancelamento, notificação, checksum válido/divergente, abertura manual do instalador e reavaliação da permissão; registrar modelo, API e evidência sanitizada.",
-      "contract": null,
+      "contract": "plan/contracts/C21.3.md",
       "evidence": null,
       "blocked_reason": null
     },
@@ -769,10 +769,10 @@
         "C07.2",
         "C11.2"
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "acceptance": "Painel mostra todos os PRs abertos nos repositórios da conta com situação única por PR, resumo por repositório, busca, filtros e abertura do detalhe, preservando a última leitura em falha de rede.",
       "contract": "plan/contracts/C32.1.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C32.1.md",
       "blocked_reason": null
     }
   ]

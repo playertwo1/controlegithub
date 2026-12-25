@@ -9,6 +9,25 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [2.14.0] — 2026-12-25
+
+### Adicionado
+
+- Navegador de código: busca de código no repositório (`#82`), localizador rápido de arquivos com índice pré-computado (`RepoTreeIndex`) e fila top-K (`#89`), paginação de resultados até 1.000 itens com carregamento incremental, troca para a branch padrão com aviso ao abrir resultado e preservação de estado na rotação (`#90`, além de casos de teste não redundantes de `#84`).
+- GitHub Actions: suporte a inputs declarados no disparo manual de workflows (`#82`), com preservação dos valores digitados durante mudanças de configuração, chave por repositório e teclado numérico para campos numéricos (melhorias não redundantes de `#85`).
+- Barreira `AccountCacheWriteBarrier` bloqueando gravações tardias no cache SQLite para contas encerradas até novo login ou restauração iniciada após a saída.
+
+### Alterado
+
+- Workflows de CI e release no GitHub Actions atualizados para versões compatíveis com Node 24 (`#88`).
+- Melhorias de acessibilidade no painel de PRs e na lista de repositórios (`#82`), com conclusão da validação do painel de PRs (`C32.1`).
+
+### Corrigido
+
+- Sair da conta: uma leitura ou revalidação de sessão ainda em andamento não regrava mais o cache da conta que saiu (`AccountCacheWriteBarrier`).
+- Sessão (`GitHubSessionManager`): guarda geracional e exclusão mútua nas operações de armazenamento impedem que uma renovação de token ou carregamento de perfil concorrente regrave credenciais após `logout()` ou apague a sessão de um novo `persist()`.
+- Limpeza no logout e expiração (`SessionCleanup`, `AppSessionRuntime` e `MainActivity`): a limpeza de trabalhos em segundo plano, cache SQLite, rascunhos Markdown, Kanban, histórico recente e favoritos executa em escopo de aplicação não interrompido pela destruição imediata da Activity, com execução única e limpeza completa em `onRetrySessionCleanup`.
+
 ## [2.13.0] — 2026-12-24
 
 ### Adicionado
