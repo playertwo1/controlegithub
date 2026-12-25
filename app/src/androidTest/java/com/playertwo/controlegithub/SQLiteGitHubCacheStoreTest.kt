@@ -95,6 +95,32 @@ class SQLiteGitHubCacheStoreTest {
     }
 
     @Test
+    fun closedAccount_rejectsLateWritesUntilReopened() {
+        store.put("alice", "/user/repos", "[1]")
+        try {
+            AccountCacheWriteBarrier.closeAndRun("Alice") {}
+            // Com a linha ainda presente: sem a barreira, a atualização devolveria true.
+            assertFalse(store.updateTimestamp("alice", "/user/repos", clock.get()))
+            store.clear("alice")
+
+            assertFalse(store.put("alice", "/user/repos", "[1]"))
+            val written =
+                store.putBatch(
+                    listOf(
+                        CachePutEntry("alice", "/user/repos", "[1]"),
+                        CachePutEntry("bob", "/user/repos", "[2]"),
+                    ),
+                )
+            assertEquals(1, written)
+            assertNull(store.get("alice", "/user/repos"))
+            assertNotNull(store.get("bob", "/user/repos"))
+        } finally {
+            AccountCacheWriteBarrier.reopen("alice")
+        }
+        assertTrue(store.put("alice", "/user/repos", "[1]"))
+    }
+
+    @Test
     fun clearAll_removesAllEntries() {
         store.put("alice", "/user/repos", "[1]")
         store.put("bob", "/user/repos", "[2]")

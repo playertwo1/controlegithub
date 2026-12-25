@@ -2,8 +2,13 @@ package com.playertwo.controlegithub
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -15,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 class SessionCleanupTest {
     @Test
@@ -47,6 +53,8 @@ class SessionCleanupTest {
             lockHolder.join()
             cleanupJob.await()
 
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+
             assertNull(fixture.cacheStore.get("octocat", "/user"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
@@ -73,6 +81,9 @@ class SessionCleanupTest {
                 draftWriter = fixture.draftWriter,
             )
 
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(fixture.cacheStore.wasClosedAtClear)
+
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
             assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
             assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
@@ -94,6 +105,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.SESSION_NOT_CLOSED, result)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
             assertFalse(backgroundCancelled)
             assertNotNull(fixture.cacheStore.get("octocat", "/user"))
             assertEquals("unsaved draft", fixture.draftStore.load("octocat|issue|1"))
@@ -121,6 +133,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.FAVORITES_NOT_CLEARED, result)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
             assertFalse(logoutCalled)
             assertFalse(backgroundCancelled)
             assertNotNull(fixture.cacheStore.get("octocat", "/user"))
@@ -144,6 +157,8 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.LOGGED_OUT, result)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(fixture.cacheStore.wasClosedAtClear)
             assertEquals(1, fixture.recentStore.clearCount)
             assertNull(fixture.cacheStore.get("octocat", "/user"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
@@ -177,6 +192,7 @@ class SessionCleanupTest {
                 )
 
             assertEquals(FavoriteLogoutResult.LOGGED_OUT, result)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
             assertNull(fixture.draftStore.load("octocat|issue|1"))
             assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
             assertTrue(fixture.recentStore.load("octocat").isEmpty())
@@ -185,28 +201,68 @@ class SessionCleanupTest {
         }
 
     @Test
-    fun sessionExpiredPropagatesCancellationException() =
+    fun sessionExpiredCompletesCleanupAcrossAllStoresWhenCallerScopeIsCancelled() =
         runBlocking {
             val fixture = CleanupFixture.populated()
-            fixture.kanbanStore.clearFailure = CancellationException("activity destroyed")
-            var cancelled = false
-
-            try {
-                fixture.cleanup.clearOnSessionExpired(
-                    login = "octocat",
-                    ioDispatcher = Dispatchers.Unconfined,
-                    draftWriter = fixture.draftWriter,
-                )
-            } catch (_: CancellationException) {
-                cancelled = true
+            val draftPaused = CompletableDeferred<Unit>()
+            val draftGate = CompletableDeferred<Unit>()
+            fixture.draftStore.onClearPause = {
+                draftPaused.complete(Unit)
+                draftGate.await()
             }
 
-            assertTrue(cancelled)
+            val callerScope = CoroutineScope(Job())
+            val callerJob =
+                callerScope.launch {
+                    fixture.cleanup.clearOnSessionExpired(
+                        login = "octocat",
+                        ioDispatcher = Dispatchers.Unconfined,
+                        draftWriter = fixture.draftWriter,
+                    )
+                }
+
+            draftPaused.await()
+            callerScope.cancel()
+            callerJob.join()
+            draftGate.complete(Unit)
+            fixture.awaitPendingCleanup()
+
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNull(fixture.cacheStore.get("octocat", "/user"))
+            assertNull(fixture.draftStore.load("octocat|issue|1"))
+            assertTrue(fixture.recentStore.load("octocat").isEmpty())
+            assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
+            assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
+            assertNotNull(fixture.cacheStore.get("other", "/user"))
         }
 
     @Test
-    fun manualLogoutPropagatesCancellationFromLogoutAndPostCleanup() =
+    fun manualLogoutPropagatesCancellationBeforeLoggedOutAndAbortsPostCleanup() =
         runBlocking {
+            val favoritesCancelFixture = CleanupFixture.populated()
+            favoritesCancelFixture.favoritesStore.clearFailure = CancellationException("favorites cancelled")
+            var logoutCalled = false
+            var favoritesBackgroundCancelled = false
+            var favoritesCancelled = false
+
+            try {
+                favoritesCancelFixture.cleanup.logoutWithDeferredCleanup(
+                    login = "octocat",
+                    logout = { logoutCalled = true },
+                    cancelBackgroundWork = { favoritesBackgroundCancelled = true },
+                    ioDispatcher = Dispatchers.Unconfined,
+                    draftWriter = favoritesCancelFixture.draftWriter,
+                )
+            } catch (_: CancellationException) {
+                favoritesCancelled = true
+            }
+
+            assertTrue(favoritesCancelled)
+            assertFalse(logoutCalled)
+            assertFalse(favoritesBackgroundCancelled)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertEquals("unsaved draft", favoritesCancelFixture.draftStore.load("octocat|issue|1"))
+
             val logoutCancelFixture = CleanupFixture.populated()
             var backgroundCancelled = false
             var logoutCancelled = false
@@ -225,26 +281,401 @@ class SessionCleanupTest {
 
             assertTrue(logoutCancelled)
             assertFalse(backgroundCancelled)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
             assertEquals(setOf(101L), logoutCancelFixture.favoritesStore.load("octocat"))
             assertEquals("unsaved draft", logoutCancelFixture.draftStore.load("octocat|issue|1"))
+        }
 
-            val postCleanupCancelFixture = CleanupFixture.populated()
-            postCleanupCancelFixture.recentStore.clearFailure = CancellationException("post cleanup cancelled")
-            var postCleanupCancelled = false
-
-            try {
-                postCleanupCancelFixture.cleanup.logoutWithDeferredCleanup(
-                    login = "octocat",
-                    logout = {},
-                    cancelBackgroundWork = {},
-                    ioDispatcher = Dispatchers.Unconfined,
-                    draftWriter = postCleanupCancelFixture.draftWriter,
-                )
-            } catch (_: CancellationException) {
-                postCleanupCancelled = true
+    @Test
+    fun manualLogoutCompletesPostCleanupWhenCallerScopeIsCancelledAfterLogout() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val draftPaused = CompletableDeferred<Unit>()
+            val draftGate = CompletableDeferred<Unit>()
+            var backgroundCancelled = false
+            fixture.draftStore.onClearPause = {
+                draftPaused.complete(Unit)
+                draftGate.await()
             }
 
-            assertTrue(postCleanupCancelled)
+            val callerScope = CoroutineScope(Job())
+            val callerJob =
+                callerScope.launch {
+                    fixture.cleanup.logoutWithDeferredCleanup(
+                        login = "octocat",
+                        logout = {},
+                        cancelBackgroundWork = { backgroundCancelled = true },
+                        ioDispatcher = Dispatchers.Unconfined,
+                        draftWriter = fixture.draftWriter,
+                    )
+                }
+
+            draftPaused.await()
+            callerScope.cancel()
+            callerJob.join()
+            draftGate.complete(Unit)
+            fixture.awaitPendingCleanup()
+
+            assertTrue(backgroundCancelled)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNull(fixture.cacheStore.get("octocat", "/user"))
+            assertNull(fixture.draftStore.load("octocat|issue|1"))
+            assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
+            assertTrue(fixture.recentStore.load("octocat").isEmpty())
+            assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
+            assertNotNull(fixture.cacheStore.get("other", "/user"))
+        }
+
+    @Test
+    fun manualLogoutCompletesPostCleanupWhenCallerScopeIsCancelledRightAsLogoutFinishes() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            var backgroundCancelled = false
+            val callerScope = CoroutineScope(Job())
+            val callerJob =
+                callerScope.launch {
+                    fixture.cleanup.logoutWithDeferredCleanup(
+                        login = "octocat",
+                        logout = { callerScope.cancel() },
+                        cancelBackgroundWork = { backgroundCancelled = true },
+                        ioDispatcher = Dispatchers.Unconfined,
+                        draftWriter = fixture.draftWriter,
+                    )
+                }
+
+            callerJob.join()
+            fixture.awaitPendingCleanup()
+
+            assertTrue(backgroundCancelled)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNull(fixture.cacheStore.get("octocat", "/user"))
+            assertNull(fixture.draftStore.load("octocat|issue|1"))
+            assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
+            assertTrue(fixture.recentStore.load("octocat").isEmpty())
+            assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
+        }
+
+    @Test
+    fun coordinatorDeduplicatesConcurrentLogoutAndCompletesAfterCallerCancellation() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutStarted = CompletableDeferred<Unit>()
+            val logoutGate = CompletableDeferred<Unit>()
+            val logoutCalls = AtomicInteger(0)
+            val backgroundCancels = AtomicInteger(0)
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        logoutCalls.incrementAndGet()
+                        logoutStarted.complete(Unit)
+                        logoutGate.await()
+                    },
+                    cancelBackgroundWork = { backgroundCancels.incrementAndGet() },
+                )
+
+            val destroyedCaller = CoroutineScope(Job())
+            val firstCaller =
+                destroyedCaller.launch {
+                    coordinator.logout(login = "octocat", accessToken = "token-1")
+                }
+            logoutStarted.await()
+
+            val secondOutcome =
+                async {
+                    coordinator.logout(login = "octocat", accessToken = "token-1")
+                }
+            destroyedCaller.cancel()
+            firstCaller.join()
+            logoutGate.complete(Unit)
+            val outcome = secondOutcome.await()
+            fixture.awaitPendingCleanup()
+
+            assertEquals(FavoriteLogoutResult.LOGGED_OUT, outcome.result)
+            assertTrue(outcome.sessionCleared)
+            assertEquals(1, logoutCalls.get())
+            assertEquals(1, backgroundCancels.get())
+            assertEquals(1, fixture.recentStore.clearCount)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNull(fixture.cacheStore.get("octocat", "/user"))
+            assertNull(fixture.draftStore.load("octocat|issue|1"))
+            assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
+            assertTrue(fixture.recentStore.load("octocat").isEmpty())
+        }
+
+    @Test
+    fun coordinatorDeduplicatesSimultaneousSessionExpiredAndResetsAfterReauthentication() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutStarted = CompletableDeferred<Unit>()
+            val logoutGate = CompletableDeferred<Unit>()
+            val logoutCalls = AtomicInteger(0)
+            val backgroundCancels = AtomicInteger(0)
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        logoutCalls.incrementAndGet()
+                        logoutStarted.complete(Unit)
+                        logoutGate.await()
+                    },
+                    cancelBackgroundWork = { backgroundCancels.incrementAndGet() },
+                )
+
+            val destroyedCaller = CoroutineScope(Job())
+            val firstCaller =
+                destroyedCaller.launch {
+                    coordinator.expireSession(login = "octocat", accessToken = "token-1")
+                }
+            logoutStarted.await()
+
+            val secondCall =
+                async {
+                    coordinator.expireSession(login = "octocat", accessToken = "token-1")
+                }
+            destroyedCaller.cancel()
+            firstCaller.join()
+            logoutGate.complete(Unit)
+            val secondOutcome = secondCall.await()
+            val lateDuplicateOutcome = coordinator.expireSession(login = "octocat", accessToken = "token-1")
+            fixture.awaitPendingCleanup()
+
+            assertFalse(secondOutcome.sessionStorageError)
+            assertFalse(lateDuplicateOutcome.sessionStorageError)
+            assertEquals(1, logoutCalls.get())
+            assertEquals(1, backgroundCancels.get())
+            assertEquals(1, fixture.recentStore.clearCount)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+
+            coordinator.onSessionAuthenticated()
+            coordinator.expireSession(login = "octocat", accessToken = "token-1")
+            assertEquals(2, logoutCalls.get())
+            assertEquals(2, backgroundCancels.get())
+        }
+
+    @Test
+    fun coordinatorRetryCleanupRunsClearAfterLogoutWhenLoginIsKnown() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            var shouldFailLogout = true
+            val logoutCalls = AtomicInteger(0)
+            val backgroundCancels = AtomicInteger(0)
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        logoutCalls.incrementAndGet()
+                        if (shouldFailLogout) throw IOException("keystore busy")
+                    },
+                    cancelBackgroundWork = { backgroundCancels.incrementAndGet() },
+                )
+
+            val failedLogout = coordinator.logout(login = "octocat", accessToken = "token-1")
+            assertEquals(FavoriteLogoutResult.SESSION_NOT_CLOSED, failedLogout.result)
+            assertTrue(failedLogout.sessionStorageError)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNotNull(fixture.cacheStore.get("octocat", "/user"))
+            assertEquals(setOf(101L), fixture.favoritesStore.load("octocat"))
+
+            shouldFailLogout = false
+            val retryOutcome = coordinator.retryCleanup(login = "octocat")
+            fixture.awaitPendingCleanup()
+
+            assertFalse(retryOutcome.sessionStorageError)
+            assertEquals(2, logoutCalls.get())
+            assertEquals(1, backgroundCancels.get())
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertNull(fixture.cacheStore.get("octocat", "/user"))
+            assertNull(fixture.draftStore.load("octocat|issue|1"))
+            assertTrue(fixture.kanbanStore.load("octocat").isEmpty())
+            assertTrue(fixture.recentStore.load("octocat").isEmpty())
+            assertTrue(fixture.favoritesStore.load("octocat").isEmpty())
+            assertEquals(setOf(202L), fixture.favoritesStore.load("other"))
+
+            val nullLoginRetry = coordinator.retryCleanup(login = null)
+            assertFalse(nullLoginRetry.sessionStorageError)
+            assertEquals(3, logoutCalls.get())
+        }
+
+    @Test
+    fun coordinatorSkipsDuplicateExpirationAfterSuccessfulLogoutOfSameToken() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutCalls = AtomicInteger(0)
+            val backgroundCancels = AtomicInteger(0)
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = { logoutCalls.incrementAndGet() },
+                    cancelBackgroundWork = { backgroundCancels.incrementAndGet() },
+                )
+
+            val logoutOutcome = coordinator.logout(login = "octocat", accessToken = "token-1")
+            val expiredOutcome = coordinator.expireSession(login = "octocat", accessToken = "token-1")
+
+            assertEquals(FavoriteLogoutResult.LOGGED_OUT, logoutOutcome.result)
+            assertFalse(expiredOutcome.sessionStorageError)
+            assertEquals(1, logoutCalls.get())
+            assertEquals(1, backgroundCancels.get())
+            assertEquals(1, fixture.recentStore.clearCount)
+        }
+
+    @Test
+    fun coordinatorAuthenticateWaitsForInFlightExpirationBeforePersistingAndReopeningBarrier() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutStarted = CompletableDeferred<Unit>()
+            val logoutGate = CompletableDeferred<Unit>()
+            val events = mutableListOf<String>()
+            var persistedToken: String? = null
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        events += "expire.logout.start"
+                        logoutStarted.complete(Unit)
+                        logoutGate.await()
+                        persistedToken = null
+                        events += "expire.logout.end"
+                    },
+                    cancelBackgroundWork = { events += "expire.cancelWork" },
+                )
+
+            val expireJob = launch { coordinator.expireSession(login = "octocat", accessToken = "token-1") }
+            logoutStarted.await()
+
+            val authJob =
+                async {
+                    coordinator.authenticate {
+                        events += "auth.persist"
+                        persistedToken = "token-2"
+                        AccountCacheWriteBarrier.reopen("octocat")
+                    }
+                }
+            assertFalse(authJob.isCompleted)
+            assertFalse("auth.persist" in events)
+
+            logoutGate.complete(Unit)
+            expireJob.join()
+            authJob.await()
+
+            assertEquals("token-2", persistedToken)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(events.indexOf("expire.logout.end") < events.indexOf("auth.persist"))
+        }
+
+    @Test
+    fun coordinatorAuthenticateWaitsForInFlightLogoutBeforePersistingAndReopeningBarrier() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val draftPaused = CompletableDeferred<Unit>()
+            val draftGate = CompletableDeferred<Unit>()
+            val events = mutableListOf<String>()
+            var persistedToken: String? = "token-1"
+            fixture.draftStore.onClearPause = {
+                events += "logout.clearDrafts.pause"
+                draftPaused.complete(Unit)
+                draftGate.await()
+                events += "logout.clearDrafts.resume"
+            }
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        persistedToken = null
+                        events += "logout.session"
+                    },
+                    cancelBackgroundWork = { events += "logout.cancelWork" },
+                )
+
+            val logoutJob = launch { coordinator.logout(login = "octocat", accessToken = "token-1") }
+            draftPaused.await()
+
+            val authJob =
+                async {
+                    coordinator.authenticate {
+                        events += "auth.persist"
+                        persistedToken = "token-2"
+                        AccountCacheWriteBarrier.reopen("octocat")
+                    }
+                }
+            assertFalse(authJob.isCompleted)
+            assertFalse("auth.persist" in events)
+
+            draftGate.complete(Unit)
+            logoutJob.join()
+            authJob.await()
+            fixture.awaitPendingCleanup()
+
+            assertEquals("token-2", persistedToken)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+            assertTrue(events.indexOf("logout.clearDrafts.resume") < events.indexOf("auth.persist"))
+        }
+
+    @Test
+    fun coordinatorAuthenticateCancelledWhileWaitingDoesNotExecuteBlock() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutStarted = CompletableDeferred<Unit>()
+            val logoutGate = CompletableDeferred<Unit>()
+            var authBlockExecuted = false
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        logoutStarted.complete(Unit)
+                        logoutGate.await()
+                    },
+                    cancelBackgroundWork = {},
+                )
+
+            val expireJob = launch { coordinator.expireSession(login = "octocat", accessToken = "token-1") }
+            logoutStarted.await()
+
+            val callerScope = CoroutineScope(Job())
+            val authJob =
+                callerScope.launch {
+                    coordinator.authenticate {
+                        authBlockExecuted = true
+                    }
+                }
+            callerScope.cancel()
+            authJob.join()
+
+            logoutGate.complete(Unit)
+            expireJob.join()
+            fixture.awaitPendingCleanup()
+
+            assertTrue(authJob.isCancelled)
+            assertFalse(authBlockExecuted)
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+        }
+
+    @Test
+    fun coordinatorAwaitPendingCleanupWaitsUntilInFlightCleanupFinishes() =
+        runBlocking {
+            val fixture = CleanupFixture.populated()
+            val logoutStarted = CompletableDeferred<Unit>()
+            val logoutGate = CompletableDeferred<Unit>()
+            var logoutCompleted = false
+            val coordinator =
+                fixture.coordinator(
+                    logoutSession = {
+                        logoutStarted.complete(Unit)
+                        logoutGate.await()
+                        logoutCompleted = true
+                    },
+                    cancelBackgroundWork = {},
+                )
+
+            coordinator.awaitPendingCleanup()
+
+            val expireJob = launch { coordinator.expireSession(login = "octocat", accessToken = "token-1") }
+            logoutStarted.await()
+
+            val awaitJob = launch { coordinator.awaitPendingCleanup() }
+            assertFalse(awaitJob.isCompleted)
+            assertFalse(logoutCompleted)
+
+            logoutGate.complete(Unit)
+            expireJob.join()
+            awaitJob.join()
+
+            assertTrue(logoutCompleted)
+            assertTrue(awaitJob.isCompleted)
         }
 
     @Test
@@ -274,19 +705,46 @@ class SessionCleanupTest {
         val favoritesStore = RecordingFavoritesStore(events)
         val favoriteOperations = Mutex()
         val draftWriter = MarkdownDraftWriter()
+        val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val cleanup =
             SessionCleanup(
-                cacheStore = cacheStore,
-                draftStore = draftStore,
-                recentRepositoriesStore = recentStore,
-                kanbanStore = kanbanStore,
-                favoritesStore = favoritesStore,
-                favoriteOperations = favoriteOperations,
+                stores =
+                    SessionCleanupStores(
+                        cacheStore = cacheStore,
+                        draftStore = draftStore,
+                        recentRepositoriesStore = recentStore,
+                        kanbanStore = kanbanStore,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                    ),
+                cleanupScope = cleanupScope,
             )
+
+        fun coordinator(
+            logoutSession: suspend () -> Unit,
+            cancelBackgroundWork: () -> Unit,
+        ): SessionLifecycleCoordinator =
+            SessionLifecycleCoordinator(
+                sessionCleanup = cleanup,
+                logoutSession = logoutSession,
+                cancelBackgroundWork = cancelBackgroundWork,
+                cleanupScope = cleanupScope,
+                ioDispatcher = Dispatchers.Unconfined,
+                draftWriter = draftWriter,
+            )
+
+        suspend fun awaitPendingCleanup() {
+            cleanupScope.coroutineContext[Job]
+                ?.children
+                ?.toList()
+                ?.joinAll()
+        }
 
         companion object {
             suspend fun populated(): CleanupFixture {
                 val fixture = CleanupFixture()
+                AccountCacheWriteBarrier.reopen("octocat")
+                AccountCacheWriteBarrier.reopen("other")
                 fixture.cacheStore.put("octocat", "/user", """{"login":"octocat"}""")
                 fixture.cacheStore.put("other", "/user", """{"login":"other"}""")
                 fixture.draftStore.save("octocat|issue|1", "unsaved draft")
@@ -313,6 +771,7 @@ class SessionCleanupTest {
     ) : GitHubCacheStore {
         private val entries = mutableMapOf<Pair<String, String>, CachedResponse>()
         var clearFailure: Throwable? = null
+        var wasClosedAtClear = false
 
         override fun get(
             accountLogin: String,
@@ -350,6 +809,7 @@ class SessionCleanupTest {
 
         override fun clear(accountLogin: String): Boolean {
             events += "cache.clear"
+            wasClosedAtClear = AccountCacheWriteBarrier.isClosed(accountLogin)
             clearFailure?.let { throw it }
             entries.keys
                 .filter { it.first == accountLogin }
@@ -369,6 +829,7 @@ class SessionCleanupTest {
     ) : MarkdownDraftStore {
         private val values = mutableMapOf<String, String>()
         var clearFailure: Throwable? = null
+        var onClearPause: (suspend () -> Unit)? = null
 
         override suspend fun load(key: String): String? = values[key]
 
@@ -385,6 +846,7 @@ class SessionCleanupTest {
 
         override suspend fun clearAccount(account: String) {
             events += "drafts.clear"
+            onClearPause?.invoke()
             clearFailure?.let { throw it }
             val prefix = "${account.lowercase(java.util.Locale.ROOT)}|"
             values.keys
