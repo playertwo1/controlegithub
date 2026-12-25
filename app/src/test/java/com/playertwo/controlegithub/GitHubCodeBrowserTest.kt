@@ -46,7 +46,29 @@ class GitHubCodeBrowserTest {
         val text = file.body as CodeFileBody.Text
         assertEquals("fun main()", text.text)
         assertEquals(CodeLanguage.KOTLIN, text.language)
+        assertEquals("https://github.com/acme/app/blob/main/App.kt", text.htmlUrl)
         assertEquals(listOf("main", "v1"), parseRefNames("""[{"name":"main"},{"name":"v1"},{"name":" "}]"""))
+    }
+
+    @Test fun textFileDropsMissingOrInvalidHtmlUrl() {
+        val encoded = Base64.getEncoder().encodeToString("val x = 1".toByteArray())
+        val withoutUrl =
+            parseCodeListing(
+                """{"name":"A.kt","path":"A.kt","type":"file","size":9,"encoding":"base64","content":"$encoded"}""",
+            ) as CodeListing.File
+        assertNull((withoutUrl.body as CodeFileBody.Text).htmlUrl)
+
+        val httpJson =
+            """{"name":"B.kt","path":"B.kt","type":"file","size":9,"encoding":"base64",""" +
+                """"content":"$encoded","html_url":"http://github.com/acme/app/blob/main/B.kt"}"""
+        val httpUrl = parseCodeListing(httpJson) as CodeListing.File
+        assertNull((httpUrl.body as CodeFileBody.Text).htmlUrl)
+
+        val whitespaceJson =
+            """{"name":"C.kt","path":"C.kt","type":"file","size":9,"encoding":"base64",""" +
+                """"content":"$encoded","html_url":"https://github.com/acme/app/blob/main/C .kt"}"""
+        val urlWithWhitespace = parseCodeListing(whitespaceJson) as CodeListing.File
+        assertNull((urlWithWhitespace.body as CodeFileBody.Text).htmlUrl)
     }
 
     @Test fun oversizedOrBinaryFileDoesNotBecomeBrokenText() {

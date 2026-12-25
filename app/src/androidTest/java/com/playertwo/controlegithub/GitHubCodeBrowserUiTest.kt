@@ -573,6 +573,82 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_result_App.kt").assertIsDisplayed()
         }
     }
+
+    @Test
+    fun textFileActionBarTriggersCopyShareAndOpenInGitHubCallbacks() {
+        CodeMock().use { server ->
+            val copiedValues = ConcurrentLinkedQueue<String>()
+            val sharedUrls = ConcurrentLinkedQueue<String>()
+            val openedUrls = ConcurrentLinkedQueue<String>()
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                    onCopyText = { copiedValues.add(it) },
+                    onShareUrl = { sharedUrls.add(it) },
+                    onOpenInBrowser = { openedUrls.add(it) },
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_file_action_bar").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("code_file_selection_container").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose
+                .onNodeWithTag("code_file_copy_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            compose.onNodeWithTag("code_file_action_feedback").assertIsDisplayed()
+            assertEquals(listOf("fun main()"), copiedValues.toList())
+
+            compose
+                .onNodeWithTag("code_file_copy_link_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(
+                listOf("fun main()", "https://github.com/acme/app/blob/main/App.kt"),
+                copiedValues.toList(),
+            )
+
+            compose
+                .onNodeWithTag("code_file_share_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf("https://github.com/acme/app/blob/main/App.kt"), sharedUrls.toList())
+
+            compose
+                .onNodeWithTag("code_file_open_github_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            assertEquals(listOf("https://github.com/acme/app/blob/main/App.kt"), openedUrls.toList())
+
+            compose.onNodeWithTag("code_breadcrumb_root").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_NOTES.md").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_NOTES.md").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Notas iniciais").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_file_copy_button").assertIsDisplayed()
+            compose.onNodeWithTag("code_file_copy_link_button").assertDoesNotExist()
+            compose.onNodeWithTag("code_file_share_button").assertDoesNotExist()
+            compose.onNodeWithTag("code_file_open_github_button").assertDoesNotExist()
+        }
+    }
 }
 
 private class CodeMock(
@@ -692,7 +768,7 @@ private class CodeMock(
                                 }
 
                                 first.contains("App.kt") -> {
-                                    """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin"}"""
+                                    """{"name":"App.kt","path":"App.kt","type":"file","size":11,"encoding":"base64","content":"$encodedKotlin","html_url":"https://github.com/acme/app/blob/main/App.kt"}"""
                                 }
 
                                 first.contains("LINKS.md") -> {
