@@ -3,6 +3,7 @@ package com.playertwo.controlegithub
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -381,7 +382,7 @@ class SessionCleanupTest {
             logoutStarted.await()
 
             val secondOutcome =
-                async {
+                async(start = CoroutineStart.UNDISPATCHED) {
                     coordinator.logout(login = "octocat", accessToken = "token-1")
                 }
             destroyedCaller.cancel()
@@ -428,7 +429,7 @@ class SessionCleanupTest {
             logoutStarted.await()
 
             val secondCall =
-                async {
+                async(start = CoroutineStart.UNDISPATCHED) {
                     coordinator.expireSession(login = "octocat", accessToken = "token-1")
                 }
             destroyedCaller.cancel()
@@ -540,7 +541,7 @@ class SessionCleanupTest {
             logoutStarted.await()
 
             val authJob =
-                async {
+                async(start = CoroutineStart.UNDISPATCHED) {
                     coordinator.authenticate {
                         events += "auth.persist"
                         persistedToken = "token-2"
@@ -586,7 +587,7 @@ class SessionCleanupTest {
             draftPaused.await()
 
             val authJob =
-                async {
+                async(start = CoroutineStart.UNDISPATCHED) {
                     coordinator.authenticate {
                         events += "auth.persist"
                         persistedToken = "token-2"
@@ -666,7 +667,7 @@ class SessionCleanupTest {
             val expireJob = launch { coordinator.expireSession(login = "octocat", accessToken = "token-1") }
             logoutStarted.await()
 
-            val awaitJob = launch { coordinator.awaitPendingCleanup() }
+            val awaitJob = launch(start = CoroutineStart.UNDISPATCHED) { coordinator.awaitPendingCleanup() }
             assertFalse(awaitJob.isCompleted)
             assertFalse(logoutCompleted)
 
