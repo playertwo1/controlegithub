@@ -41,6 +41,7 @@ import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,60 +51,29 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val context = LocalContext.current
-            val preferences = remember(context) { ThemePreferences(context) }
-            val syncPreferences = remember(context) { SyncPreferences(context) }
-            val favoritesStore = remember(context) { DataStoreRepositoryFavoritesStore(context) }
-            val kanbanStore = remember(context) { DataStoreKanbanStore(context) }
-            val recentRepositoriesStore = remember(context) { DataStoreRecentRepositoriesStore(context) }
-            val favoriteOperations = remember { Mutex() }
-            val apiClient = remember(context) { GitHubHttpClient() }
-            val cacheStore = remember(context) { SQLiteGitHubCacheStore(context) }
-            DisposableEffect(cacheStore) {
-                onDispose { cacheStore.close() }
-            }
-            val draftStore = remember(context) { DataStoreMarkdownDraftStore(context) }
-            val sessionCleanup =
-                remember(
-                    cacheStore,
-                    draftStore,
-                    recentRepositoriesStore,
-                    kanbanStore,
-                    favoritesStore,
-                    favoriteOperations,
-                ) {
-                    SessionCleanup(
-                        cacheStore = cacheStore,
-                        draftStore = draftStore,
-                        recentRepositoriesStore = recentRepositoriesStore,
-                        kanbanStore = kanbanStore,
-                        favoritesStore = favoritesStore,
-                        favoriteOperations = favoriteOperations,
-                    )
-                }
-            val cancelBackgroundWork =
-                remember(this@MainActivity) {
-                    {
-                        SyncScheduler.cancel(this@MainActivity)
-                        LocalNotificationManager.cancelAll(this@MainActivity)
-                        cancelReleaseDownloads(this@MainActivity)
-                    }
-                }
-            val sessions =
-                remember(context) {
-                    GitHubSessionManager(
-                        SecureSessionStore(context),
-                        GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient),
-                        cacheStore = cacheStore,
-                    )
-                }
+            val appContext = remember(context) { context.applicationContext ?: context }
+            val appRuntime = remember(appContext) { AppSessionRuntime.get(appContext) }
+            val preferences = remember(appContext) { ThemePreferences(appContext) }
+            val syncPreferences = remember(appContext) { SyncPreferences(appContext) }
+            val favoritesStore = appRuntime.favoritesStore
+            val kanbanStore = appRuntime.kanbanStore
+            val recentRepositoriesStore = appRuntime.recentRepositoriesStore
+            val favoriteOperations = appRuntime.favoriteOperations
+            val apiClient = appRuntime.apiClient
+            val cacheStore = appRuntime.cacheStore
+            val draftStore = appRuntime.draftStore
+            val sessions = appRuntime.sessions
+            val coordinator = appRuntime.coordinator
             val themeMode by preferences.themeMode.collectAsState(initial = AppThemeMode.SYSTEM)
             val scope = rememberCoroutineScope()
             var preferenceError by remember { mutableStateOf(false) }
             var session by remember { mutableStateOf<GitHubSession?>(null) }
             var sessionRestoring by remember { mutableStateOf(true) }
             var sessionRetry by remember { mutableStateOf(false) }
-            var sessionStorageError by remember { mutableStateOf(false) }
-            var favoriteCleanupError by remember { mutableStateOf(false) }
+            var sessionStorageError by rememberSaveable { mutableStateOf(false) }
+            var favoriteCleanupError by rememberSaveable { mutableStateOf(false) }
+            var pendingCleanupLogin by rememberSaveable { mutableStateOf<String?>(null) }
+            var sessionEpoch by remember { mutableLongStateOf(0L) }
             // Saveable: um atalho já consumido não pode voltar a mandar na navegação após girar a tela.
             var shortcutRequestPage by rememberSaveable {
                 mutableStateOf(resolveAppShortcutPage(intent?.action, intent?.dataString))
@@ -135,7 +105,7 @@ class MainActivity : ComponentActivity() {
                         session = result.session
                         if (!result.session.isOffline) {
                             SyncScheduler.schedule(
-                                context = this@MainActivity,
+                                context = appContext,
                                 preferences = syncPreferences,
                             )
                         }
@@ -157,17 +127,26 @@ class MainActivity : ComponentActivity() {
             }
 
             suspend fun restoreSession() {
+                val startEpoch = sessionEpoch
                 sessionRestoring = true
                 sessionRetry = false
-                sessionStorageError = false
-                val result = sessionRevalidator.restoreExclusive()
-                if (result != null) {
+                coordinator.awaitPendingCleanup()
+                val result =
+                    if (!sessionStorageError && sessionEpoch == startEpoch) {
+                        sessionRevalidator.restoreExclusive()
+                    } else {
+                        if (sessionStorageError && sessionEpoch == startEpoch) {
+                            session = null
+                        }
+                        null
+                    }
+                if (result != null && sessionEpoch == startEpoch && !sessionStorageError) {
                     when (result) {
                         is SessionRestoreResult.Restored -> {
                             session = result.session
                             if (!result.session.isOffline) {
                                 SyncScheduler.schedule(
-                                    context = this@MainActivity,
+                                    context = appContext,
                                     preferences = syncPreferences,
                                 )
                             }
@@ -178,7 +157,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         SessionRestoreResult.Retry -> {
-                            sessionRetry = true
+                            if (session == null) {
+                                sessionRetry = true
+                            }
                         }
 
                         SessionRestoreResult.CleanupFailed -> {
@@ -191,8 +172,14 @@ class MainActivity : ComponentActivity() {
             }
 
             suspend fun revalidateOfflineSession() {
-                val result = sessionRevalidator.revalidateIfOffline(currentSessionState.value) ?: return
-                applyRevalidatedSession(result)
+                val startEpoch = sessionEpoch
+                coordinator.awaitPendingCleanup()
+                if (sessionEpoch == startEpoch && !sessionStorageError) {
+                    val result = sessionRevalidator.revalidateIfOffline(currentSessionState.value)
+                    if (result != null && sessionEpoch == startEpoch && !sessionStorageError) {
+                        applyRevalidatedSession(result)
+                    }
+                }
             }
 
             DisposableEffect(this@MainActivity, sessionRevalidator) {
@@ -254,7 +241,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(sessions) {
-                LocalNotificationManager.ensureChannel(this@MainActivity)
+                LocalNotificationManager.ensureChannel(appContext)
                 restoreSession()
             }
             val darkSystemBars = appIsDark(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
@@ -306,30 +293,33 @@ class MainActivity : ComponentActivity() {
                         onShortcutConsumed = { shortcutRequestPage = null },
                         onRetrySession = { scope.launch { restoreSession() } },
                         onRetrySessionCleanup = {
-                            scope.launch {
-                                try {
-                                    cancelBackgroundWork()
-                                    sessions.logout()
-                                    sessionStorageError = false
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                val retryEpoch = ++sessionEpoch
+                                val login = session?.user?.login ?: pendingCleanupLogin
+                                val outcome = coordinator.retryCleanup(login)
+                                if (sessionEpoch == retryEpoch) {
+                                    sessionStorageError = outcome.sessionStorageError
                                     sessionRetry = false
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    sessionStorageError = true
-                                } finally {
+                                    if (!outcome.sessionStorageError) {
+                                        favoriteCleanupError = false
+                                        pendingCleanupLogin = null
+                                    }
                                     session = null
                                 }
                             }
                         },
                         onConnected = { connected ->
                             try {
-                                sessions.persist(connected)
+                                coordinator.authenticate { sessions.persist(connected) }
+                                sessionEpoch++
                                 session = connected
+                                pendingCleanupLogin = null
+                                sessionRetry = false
                                 sessionStorageError = false
                                 favoriteCleanupError = false
                                 scope.launch {
                                     SyncScheduler.schedule(
-                                        context = this@MainActivity,
+                                        context = appContext,
                                         preferences = syncPreferences,
                                     )
                                 }
@@ -342,50 +332,48 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onSessionExpired = { expired ->
-                            scope.launch {
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 if (session?.accessToken == expired.accessToken) {
-                                    cancelBackgroundWork()
-                                    sessionCleanup.clearOnSessionExpired(expired.user.login)
-                                    try {
-                                        sessions.logout()
-                                        sessionStorageError = false
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        sessionStorageError = true
-                                    } finally {
+                                    pendingCleanupLogin = expired.user.login
+                                    sessionEpoch++
+                                    val outcome =
+                                        coordinator.expireSession(
+                                            login = expired.user.login,
+                                            accessToken = expired.accessToken,
+                                        )
+                                    if (session?.accessToken == expired.accessToken) {
+                                        sessionStorageError = outcome.sessionStorageError
+                                        if (!outcome.sessionStorageError) {
+                                            pendingCleanupLogin = null
+                                        }
                                         session = null
                                     }
                                 }
                             }
                         },
                         onLogout = {
-                            scope.launch {
-                                val login = session?.user?.login
-                                if (login == null) {
-                                    try {
-                                        sessions.logout()
-                                        cancelBackgroundWork()
-                                        sessionStorageError = false
-                                        session = null
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        sessionStorageError = true
-                                    }
-                                    return@launch
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                val activeSession = session
+                                val login = activeSession?.user?.login
+                                if (login != null) {
+                                    pendingCleanupLogin = login
                                 }
-                                when (
-                                    sessionCleanup.logoutWithDeferredCleanup(
+                                sessionEpoch++
+                                val outcome =
+                                    coordinator.logout(
                                         login = login,
-                                        logout = sessions::logout,
-                                        cancelBackgroundWork = cancelBackgroundWork,
+                                        accessToken = activeSession?.accessToken,
                                     )
-                                ) {
+                                when (outcome.result) {
                                     FavoriteLogoutResult.LOGGED_OUT -> {
                                         favoriteCleanupError = false
                                         sessionStorageError = false
-                                        session = null
+                                        pendingCleanupLogin = null
+                                        if (outcome.sessionCleared &&
+                                            session?.accessToken == activeSession?.accessToken
+                                        ) {
+                                            session = null
+                                        }
                                     }
 
                                     FavoriteLogoutResult.FAVORITES_NOT_CLEARED -> {

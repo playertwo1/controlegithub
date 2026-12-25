@@ -15,6 +15,7 @@ class GitHubSessionManagerTest {
     @Test
     fun restoresValidSessionAfterProfileCheck() =
         runBlocking {
+            AccountCacheWriteBarrier.closeAndRun("octocat") {}
             val store = FakeStore(SessionCredentials("access", "refresh", 200_000, 500_000))
             var refreshCalls = 0
             val manager =
@@ -29,6 +30,60 @@ class GitHubSessionManagerTest {
             assertEquals("octocat", (result as SessionRestoreResult.Restored).session.user.login)
             assertEquals(0, refreshCalls)
             assertEquals("access", store.value?.accessToken)
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+        }
+
+    @Test
+    fun logoutDuringRestoreKeepsTheAccountClosed() =
+        runBlocking {
+            assertStaleRestoreIsDiscarded { AccountCacheWriteBarrier.closeAndRun("octocat") {} }
+            assertTrue(AccountCacheWriteBarrier.isClosed("octocat"))
+        }
+
+    @Test
+    fun staleRestoreDoesNotReplaceANewLoginToTheSameAccount() =
+        runBlocking {
+            assertStaleRestoreIsDiscarded {
+                AccountCacheWriteBarrier.closeAndRun("octocat") {}
+                AccountCacheWriteBarrier.reopen("octocat")
+            }
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
+        }
+
+    private suspend fun assertStaleRestoreIsDiscarded(whileLoading: () -> Unit) {
+        AccountCacheWriteBarrier.reopen("octocat")
+        val cache = RecordingCacheStore()
+        val store = FakeStore(SessionCredentials("access", "refresh", 200_000, 500_000))
+        val manager =
+            GitHubSessionManager(
+                store = store,
+                refreshToken = { error("sem renovação neste cenário") },
+                loadUser = {
+                    store.value = null
+                    whileLoading()
+                    success()
+                },
+                nowMillis = { 100_000 },
+                cacheStore = cache,
+                parseUser = { GitHubUser("octocat", "https://github.com/octocat") },
+            )
+
+        assertEquals(SessionRestoreResult.Retry, manager.restore())
+        assertNull(cache.get("octocat", "/user"))
+        assertNull(store.value)
+    }
+
+    @Test
+    fun persistingNewLoginReopensItsCacheWrites() =
+        runBlocking {
+            AccountCacheWriteBarrier.closeAndRun("octocat") {}
+            val credentials = SessionCredentials("access", "refresh")
+            val session = GitHubSession(GitHubUser("octocat", "https://github.com/octocat"), credentials)
+            val manager = manager(FakeStore(null))
+
+            manager.persist(session)
+
+            assertFalse(AccountCacheWriteBarrier.isClosed("octocat"))
         }
 
     @Test

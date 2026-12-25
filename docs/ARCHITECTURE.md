@@ -11,8 +11,8 @@ O módulo único `app` contém a navegação Compose, telas e integração Andro
 `DemoData` alimenta somente a demonstração identificada como tal. Fluxos reais
 usam cliente REST GitHub, armazenamento cifrado da sessão protegido pelo Android
 Keystore e estado de tela separado conforme necessário. A implementação continua
-deliberadamente sem backend próprio, banco de cache ou framework de injeção de
-dependências.
+deliberadamente sem backend próprio ou framework de injeção de dependências; o
+cache offline local usa SQLite nativo (seção C11 abaixo).
 
 ## Integração atual e limites
 
@@ -24,12 +24,14 @@ Actions/jobs/logs têm integrações de leitura. Favoritos são locais, por cont
 O estado por tela, as limitações e as verificações estão
 em [PROJECT_STATE.md](../PROJECT_STATE.md) e `docs/evidence/`.
 
-Escrita no GitHub e cache persistente permanecem fora do estado implementado;
-dependências e decisões futuras seguem o roadmap. C09.1 (caixa de notificações)
-está concluído e comprovado com OAuth Device Flow real e testes instrumentados;
+Também estão implementados o cache persistente SQLite com revalidação
+condicional (C11.1/C11.2) e operações de escrita no GitHub (C09.2 marcar
+notificações como lidas, C12.1–C12.3 issues, C13.1–C13.2 comentários e revisões
+de PR, e C28.1 Star/Watch). C09.1 (caixa de notificações) está concluído e
+comprovado com OAuth Device Flow real e testes instrumentados;
 `GET /notifications` foi validado empiricamente retornando 200 OK com token OAuth
 clássico (escopos `repo` e `notifications`), resolvendo a divergência histórica de
-documentação. C09.2 (marcar como lida) é a próxima etapa de mutação.
+documentação.
 
 ## Notificações e Autenticação (C09.1)
 
@@ -142,7 +144,7 @@ Concluído em C11.1 e C11.2, o subsistema de cache offline e revalidação condi
 4. **Revalidação Condicional:** Suporte a cabeçalhos `If-None-Match` e `ETag` via `HttpURLConnection`. Resposta `304 Not Modified` atualiza o timestamp e o ETag sem retransmitir o payload, desativando a badge de offline.
 5. **Deduplicação e Atualização:** Resposta `200 OK` atualiza o banco e a memória atomicamente sem duplicações de IDs.
 6. **Preservação de Conteúdo no Erro:** Falha de rede ou erro 5xx durante refresh preserva a lista já renderizada na tela e oferece botão de "Tentar novamente".
-7. **Limpeza no Logout:** Descarte imediato e atômico do cache da conta desconectada.
+7. **Limpeza no Logout e Barreira de Escrita:** Descarte imediato e atômico do cache da conta desconectada via `AccountCacheWriteBarrier.closeAndRun`, que marca a conta fechada no processo e impede que leituras ou sincronizações em andamento regravem linhas em `SQLiteGitHubCacheStore` após a saída.
 
 ### Diagrama de Sequência de Refresh Condicional
 
@@ -190,6 +192,12 @@ sequenceDiagram
         UI->>UI: Exibe tempo de espera; bloqueia novas requisições em loop
     end
 ```
+
+## Ciclo de Vida de Sessão e Limpeza Não-Interruptível
+
+- **`AppSessionRuntime`:** Singleton de escopo de processo que instancia os stores de cache, drafts, Kanban, histórico recente, favoritos e credenciais com `applicationContext`, além de fornecer o escopo de limpeza (`SupervisorJob() + Dispatchers.IO`) e o cancelamento de trabalho em segundo plano sem reter referência à `MainActivity`.
+- **`SessionLifecycleCoordinator`:** Coordena `authenticate`, `logout`, `expireSession` e `retryCleanup` com execução em voo único (*single-flight*), serialização via `executionMutex` e conclusão sob `NonCancellable` no escopo de aplicação, garantindo que a limpeza local termine mesmo se a Activity for destruída logo após o logout ou expiração (`401`), além de deduplicar expirações concorrentes pelo token.
+- **`GitHubSessionManager`:** Mantém `sessionGeneration`, `lastPersistGeneration` e `storeMutex` (sem segurar o mutex durante chamadas de rede) para que `restore()` não regrave credenciais após `logout()`, não sobrescreva nem apague um novo `persist(session)` e não reabra o cache no `AccountCacheWriteBarrier` quando a sessão foi encerrada ou substituída durante refresh/`GET /user`.
 
 Markdown formatado e prévia local segura são propostas; o conteúdo atual é
 inerte. Roteador reutilizável deve preservar destinos existentes, validar URLs

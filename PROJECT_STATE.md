@@ -1,5 +1,24 @@
 # Estado do projeto
 
+## Não publicado / Release v2.14.0 (em validação)
+
+- Versão `2.14.0` (`versionCode = 119`) consolidada na branch `fix/consolidate-logout-cache-c32`, reconciliada sobre `origin/main` (`e7c3d00`), para integração via PR na `main` (ainda não mesclada e não publicada).
+- **Base reconciliada em `origin/main` (`e7c3d00`) e portagem (`d001d5d`):** `#88` e `#91` (workflows do GitHub Actions atualizados para Node 24), `#89` (`RepoTreeIndex` e seleção top-K no localizador de arquivos), `#90` (troca automática para a branch padrão com aviso ao abrir resultado de busca, paginação até 1.000 itens e restauração de estado) e `#93` (persistência dos inputs de disparo manual do Actions e semântica de acessibilidade no Compose) já estão integrados em `origin/main` (`e7c3d00`). As PRs `#83`, `#84` e `#85` foram fechadas no GitHub como substituídas por `#82`, e os testes não redundantes de busca de código da `#84` foram portados sobre a `main` reconciliada no commit `d001d5d` (`GitHubCodeBrowserTest`, `GitHubCodeBrowserUiTest`).
+- **M2 — Barreira de cache, sessão e limpeza resiliente (`51b54ca`):**
+  - `AccountCacheWriteBarrier` impede gravações tardias no `SQLiteGitHubCacheStore` após logout ou expiração de sessão até novo login ou restauração iniciada após a saída;
+  - `GitHubSessionManager` passa a manter guarda geracional com `storeMutex`, evitando que `refresh` ou `loadUser` concorrentes regravem credenciais após `logout()` ou limpem credenciais após novo `persist()`;
+  - `SessionCleanup`, `SessionLifecycleCoordinator`, `AppSessionRuntime` e `MainActivity` passam a executar a limpeza local e cancelamento de tarefas em escopo de aplicação (`SupervisorJob() + Dispatchers.IO`, `NonCancellable`, `applicationContext`), protegidos contra destruição imediata da Activity, com execução única e limpeza completa em `onRetrySessionCleanup`;
+  - `GitHubRepositorySocialTest` sincronizado com `CountDownLatch(2)` em vez de temporização baseada em relógio.
+  - Critic/Challenger de M2: **PASS** (0 bloqueios).
+- **M3 / Roadmap (`C32.1` e `C21.3`, `5cb6d50`):** `C32.1` (Painel de PRs) promovida a `DONE` em `plan/tasks.json` com evidência em `docs/evidence/C32.1.md`; `C21.3` (aceite físico de download e instalação APK) documentada em `plan/contracts/C21.3.md` e mantida como `PLANNED` / `NOT_RUN` por ausência de aparelho físico e repositório privado de teste.
+- **M4 — Versionamento e artefato release:** `app/build.gradle.kts`, `ReleaseUpgradePersistenceTest`, `ReleaseEndToEndAcceptanceTest`, `docs/RELEASE_NOTES_v2.14.0.md`, `CHANGELOG.md`, `README.md` e `docs/RELEASE.md` atualizados para `2.14.0` (`119`). APK assinado gerado sobre a base reconciliada em `app/build/outputs/apk/release/app-release.apk` (`2.428.450` bytes, SHA-256 `44A0E571D88A80B7AB9305D5CDF1A8063889517FAA0E240DE1E51DA40943B72B`), certificado de produção `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec` (APK Signature Scheme v2).
+- **Gates e auditorias (Gate 1 final na branch reconciliada `fix/consolidate-logout-cache-c32` em `d001d5d` + árvore de trabalho):**
+  - `python scripts/check_plan.py`: **PASS** (`57` tarefas, `C32.1` `DONE`, `C21.3` `PLANNED`, `eligible: none`);
+  - `./gradlew spotlessCheck detekt assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug --console=plain`: **PASS** (`BUILD SUCCESSFUL`, **73 suítes, 513 testes: 512 aprovados, 0 falhas, 0 erros, 1 ignorado condicional** — `ReleaseDeliveryVerificationTest`);
+  - `$env:ANDROID_SERIAL="emulator-5554"; ./gradlew connectedDebugAndroidTest --console=plain`: **PASS** (**exit 0**, `BUILD SUCCESSFUL in 58m 1s`, **57 suítes, 424 testes: 421 aprovados, 0 falhas, 0 erros, 3 ignorados pré-existentes** `@Ignore` de captura de referência em `PullRequestDashboardUiTest`, incluindo `SQLiteGitHubCacheStoreTest` 13/13, `NavigationTest` 7/7 e `PullRequestDashboardUiTest` 15/15 ativos);
+  - Auditoria cold-start do Gate 2 (`Gate 2 Cold-Start Auditor`): **PASS (0 bloqueios)**.
+  - `C21.3`, aparelho físico, conta real, TalkBack e fonte 200% permanecem **NOT_RUN**.
+
 ## Candidata v2.13.0 (2026-12-24)
 
 - Versão `2.13.0` (`versionCode = 118`) na branch `release/2.13.0`, ainda não publicada. Inclui o painel de PRs (#80), o disparo de workflow com escolha de branch (#78) e as correções #73–#77.

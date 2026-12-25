@@ -1,6 +1,8 @@
 package com.playertwo.controlegithub
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal sealed interface SessionRestoreResult {
     data class Restored(
@@ -41,6 +43,10 @@ internal class GitHubSessionManager(
     private val cacheStore: GitHubCacheStore? = null,
     private val parseUser: (String) -> GitHubUser = GitHubUser::parse,
 ) {
+    private val storeMutex = Mutex()
+    private var sessionGeneration = 0L
+    private var lastPersistGeneration = 0L
+
     constructor(
         store: SessionCredentialStore,
         oauth: GitHubOAuthClient,
@@ -62,20 +68,41 @@ internal class GitHubSessionManager(
                 userLogin = session.user.login,
                 userProfileUrl = session.user.profileUrl,
             )
-        store.save(updated)
+        storeMutex.withLock {
+            store.save(updated)
+            sessionGeneration++
+            lastPersistGeneration = sessionGeneration
+            AccountCacheWriteBarrier.reopen(session.user.login)
+        }
     }
 
-    suspend fun logout() = store.clear()
+    suspend fun logout() {
+        storeMutex.withLock {
+            store.clear()
+            sessionGeneration++
+        }
+    }
 
     suspend fun restore(): SessionRestoreResult {
-        var credentials =
+        val snapshot =
             try {
-                store.load()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                storeMutex.withLock {
+                    // Antes de ler as credenciais: logout ou novo login durante a restauração
+                    // não pode ser desfeito por ela.
+                    RestoreSnapshot(
+                        generation = sessionGeneration,
+                        barrierMark = AccountCacheWriteBarrier.mark(),
+                        credentials = store.load(),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 return SessionRestoreResult.Retry
-            } ?: return SessionRestoreResult.SignedOut
+            }
+        var credentials = snapshot.credentials ?: return SessionRestoreResult.SignedOut
+        val startGeneration = snapshot.generation
+        val barrierMark = snapshot.barrierMark
 
         val now = nowMillis()
         var refreshAttempted = false
@@ -83,90 +110,93 @@ internal class GitHubSessionManager(
             when (val result = refresh(credentials)) {
                 is RefreshOutcome.Success -> {
                     credentials = result.credentials
-                    if (!saveAfterRefresh(credentials)) return SessionRestoreResult.Retry
-                    refreshAttempted = true
+                    when (val saveOutcome = saveAfterRefreshIfCurrent(credentials, startGeneration)) {
+                        SaveOutcome.Saved -> refreshAttempted = true
+                        SaveOutcome.Failed -> return SessionRestoreResult.Retry
+                        is SaveOutcome.Stale -> return saveOutcome.result
+                    }
                 }
 
                 RefreshOutcome.Reauthenticate -> {
-                    return if (clearAndSignOut()) SessionRestoreResult.SignedOut else SessionRestoreResult.CleanupFailed
+                    return clearAndSignOutIfCurrent(startGeneration)
                 }
 
                 RefreshOutcome.Retry -> {
-                    return SessionRestoreResult.Retry
+                    return storeMutex.withLock { staleResultLocked(startGeneration) } ?: SessionRestoreResult.Retry
                 }
             }
         }
 
-        when (val profile = loadProfile(credentials.accessToken)) {
-            is ProfileOutcome.Valid -> {
-                if (credentials.userLogin != profile.user.login || credentials.userProfileUrl != profile.user.profileUrl) {
-                    saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
+        var profile = loadProfile(credentials.accessToken, startGeneration, barrierMark)
+        if (profile is ProfileOutcome.Unauthorized && !refreshAttempted) {
+            storeMutex.withLock { staleResultLocked(startGeneration) }?.let { return it }
+            when (val result = refresh(credentials)) {
+                is RefreshOutcome.Success -> {
+                    credentials = result.credentials
+                    when (val saveOutcome = saveAfterRefreshIfCurrent(credentials, startGeneration)) {
+                        SaveOutcome.Saved -> Unit
+                        SaveOutcome.Failed -> return SessionRestoreResult.Retry
+                        is SaveOutcome.Stale -> return saveOutcome.result
+                    }
+                    profile = loadProfile(credentials.accessToken, startGeneration, barrierMark)
                 }
-                return SessionRestoreResult.Restored(
-                    GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
-                )
+
+                RefreshOutcome.Reauthenticate -> {
+                    return clearAndSignOutIfCurrent(startGeneration)
+                }
+
+                RefreshOutcome.Retry -> {
+                    return storeMutex.withLock { staleResultLocked(startGeneration) } ?: SessionRestoreResult.Retry
+                }
+            }
+        }
+
+        return when (val finalProfile = profile) {
+            is ProfileOutcome.Valid -> {
+                val metadataStale =
+                    if (credentials.userLogin != finalProfile.user.login ||
+                        credentials.userProfileUrl != finalProfile.user.profileUrl
+                    ) {
+                        val updated =
+                            credentials.copy(
+                                userLogin = finalProfile.user.login,
+                                userProfileUrl = finalProfile.user.profileUrl,
+                            )
+                        (saveAfterRefreshIfCurrent(updated, startGeneration) as? SaveOutcome.Stale)?.result
+                    } else {
+                        null
+                    }
+                metadataStale
+                    ?: restored(
+                        GitHubSession(finalProfile.user, credentials, initialProfile = finalProfile.accountProfile),
+                        startGeneration,
+                        barrierMark,
+                    )
             }
 
             ProfileOutcome.Unavailable -> {
+                storeMutex.withLock { staleResultLocked(startGeneration) }?.let { return it }
                 val cachedLogin = credentials.userLogin
                 val cachedUrl = credentials.userProfileUrl
-                if (cachedLogin != null && cachedUrl != null &&
-                    (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis > now)
-                ) {
-                    return SessionRestoreResult.Restored(
+                val accessTokenUnexpired =
+                    credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis > nowMillis()
+                if (cachedLogin != null && cachedUrl != null && accessTokenUnexpired) {
+                    restored(
                         GitHubSession(GitHubUser(cachedLogin, cachedUrl), credentials, isOffline = true),
+                        startGeneration,
+                        barrierMark,
                     )
+                } else {
+                    SessionRestoreResult.Retry
                 }
-                return SessionRestoreResult.Retry
             }
 
             ProfileOutcome.Unauthorized -> {
-                if (refreshAttempted) {
-                    return if (clearAndSignOut()) SessionRestoreResult.SignedOut else SessionRestoreResult.CleanupFailed
-                }
-            }
-        }
-
-        return when (val result = refresh(credentials)) {
-            is RefreshOutcome.Success -> {
-                credentials = result.credentials
-                if (!saveAfterRefresh(credentials)) return SessionRestoreResult.Retry
-                when (val profile = loadProfile(credentials.accessToken)) {
-                    is ProfileOutcome.Valid -> {
-                        if (credentials.userLogin != profile.user.login || credentials.userProfileUrl != profile.user.profileUrl) {
-                            saveAfterRefresh(credentials.copy(userLogin = profile.user.login, userProfileUrl = profile.user.profileUrl))
-                        }
-                        SessionRestoreResult.Restored(
-                            GitHubSession(profile.user, credentials, initialProfile = profile.accountProfile),
-                        )
-                    }
-
-                    ProfileOutcome.Unauthorized -> {
-                        if (clearAndSignOut()) SessionRestoreResult.SignedOut else SessionRestoreResult.CleanupFailed
-                    }
-
-                    ProfileOutcome.Unavailable -> {
-                        val cachedLogin = credentials.userLogin
-                        val cachedUrl = credentials.userProfileUrl
-                        if (cachedLogin != null && cachedUrl != null &&
-                            (credentials.accessExpiresAtMillis == null || credentials.accessExpiresAtMillis > nowMillis())
-                        ) {
-                            SessionRestoreResult.Restored(
-                                GitHubSession(GitHubUser(cachedLogin, cachedUrl), credentials, isOffline = true),
-                            )
-                        } else {
-                            SessionRestoreResult.Retry
-                        }
-                    }
-                }
+                clearAndSignOutIfCurrent(startGeneration)
             }
 
-            RefreshOutcome.Reauthenticate -> {
-                if (clearAndSignOut()) SessionRestoreResult.SignedOut else SessionRestoreResult.CleanupFailed
-            }
-
-            RefreshOutcome.Retry -> {
-                SessionRestoreResult.Retry
+            is ProfileOutcome.Stale -> {
+                finalProfile.result
             }
         }
     }
@@ -179,7 +209,7 @@ internal class GitHubSessionManager(
         val result =
             try {
                 refreshToken(refreshToken)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 return RefreshOutcome.Retry
@@ -204,51 +234,120 @@ internal class GitHubSessionManager(
         }
     }
 
-    private suspend fun saveAfterRefresh(credentials: SessionCredentials): Boolean =
-        try {
-            store.save(credentials)
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
+    private fun staleResultLocked(startGeneration: Long): SessionRestoreResult? =
+        if (sessionGeneration == startGeneration) {
+            null
+        } else if (lastPersistGeneration == sessionGeneration) {
+            // Um persist() mais recente manteve uma sessão ativa; Retry evita apagar o novo login.
+            SessionRestoreResult.Retry
+        } else {
+            SessionRestoreResult.SignedOut
         }
 
-    private suspend fun clearAndSignOut(): Boolean =
+    private suspend fun saveAfterRefreshIfCurrent(
+        credentials: SessionCredentials,
+        startGeneration: Long,
+    ): SaveOutcome =
         try {
-            store.clear()
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            storeMutex.withLock {
+                val stale = staleResultLocked(startGeneration)
+                if (stale != null) {
+                    SaveOutcome.Stale(stale)
+                } else {
+                    store.save(credentials)
+                    SaveOutcome.Saved
+                }
+            }
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            false
+            SaveOutcome.Failed
         }
 
-    private suspend fun loadProfile(accessToken: String): ProfileOutcome =
+    private suspend fun restored(
+        session: GitHubSession,
+        startGeneration: Long,
+        barrierMark: Long,
+    ): SessionRestoreResult =
+        storeMutex.withLock {
+            val stale = staleResultLocked(startGeneration)
+            if (stale != null) {
+                stale
+            } else if (AccountCacheWriteBarrier.reopenUnlessClosedSince(session.user.login, barrierMark)) {
+                SessionRestoreResult.Restored(session)
+            } else {
+                // Retry mantém a sessão atual: pode já haver um login novo, que esta resposta antiga não deve trocar.
+                SessionRestoreResult.Retry
+            }
+        }
+
+    private suspend fun clearAndSignOutIfCurrent(startGeneration: Long): SessionRestoreResult =
+        try {
+            storeMutex.withLock {
+                val stale = staleResultLocked(startGeneration)
+                if (stale != null) {
+                    stale
+                } else {
+                    store.clear()
+                    sessionGeneration++
+                    SessionRestoreResult.SignedOut
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SessionRestoreResult.CleanupFailed
+        }
+
+    private suspend fun profileFrom(
+        response: GitHubHttpResult.Success,
+        startGeneration: Long,
+        barrierMark: Long,
+    ): ProfileOutcome {
+        val user =
+            response.takeIf { it.statusCode == 200 }?.let { runCatching { parseUser(it.body) }.getOrNull() }
+                ?: return ProfileOutcome.Unavailable
+        val staleOutcome =
+            storeMutex.withLock {
+                val stale = staleResultLocked(startGeneration)
+                when {
+                    stale != null -> {
+                        stale
+                    }
+
+                    !AccountCacheWriteBarrier.reopenUnlessClosedSince(user.login, barrierMark) -> {
+                        SessionRestoreResult.Retry
+                    }
+
+                    else -> {
+                        cacheStore?.put(
+                            accountLogin = user.login,
+                            resourceKey = USER_PROFILE_CACHE_KEY,
+                            payload = response.body,
+                            statusCode = response.statusCode,
+                            etag = response.headers.etag,
+                        )
+                        null
+                    }
+                }
+            }
+        return if (staleOutcome != null) {
+            ProfileOutcome.Stale(staleOutcome)
+        } else {
+            val accountProfile = runCatching { GitHubAccountProfile.parse(response.body, user.login) }.getOrNull()
+            ProfileOutcome.Valid(user, accountProfile)
+        }
+    }
+
+    private suspend fun loadProfile(
+        accessToken: String,
+        startGeneration: Long,
+        barrierMark: Long,
+    ): ProfileOutcome =
         try {
             when (val response = loadUser(accessToken)) {
                 is GitHubHttpResult.Success -> {
-                    if (response.statusCode == 200) {
-                        val user = runCatching { parseUser(response.body) }.getOrNull()
-                        if (user == null) {
-                            ProfileOutcome.Unavailable
-                        } else {
-                            val accountProfile =
-                                runCatching {
-                                    GitHubAccountProfile.parse(response.body, user.login)
-                                }.getOrNull()
-                            cacheStore?.put(
-                                accountLogin = user.login,
-                                resourceKey = USER_PROFILE_CACHE_KEY,
-                                payload = response.body,
-                                statusCode = response.statusCode,
-                                etag = response.headers.etag,
-                            )
-                            ProfileOutcome.Valid(user, accountProfile)
-                        }
-                    } else {
-                        ProfileOutcome.Unavailable
-                    }
+                    profileFrom(response, startGeneration, barrierMark)
                 }
 
                 is GitHubHttpResult.Failure -> {
@@ -259,11 +358,27 @@ internal class GitHubSessionManager(
                     }
                 }
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             ProfileOutcome.Unavailable
         }
+
+    private data class RestoreSnapshot(
+        val generation: Long,
+        val barrierMark: Long,
+        val credentials: SessionCredentials?,
+    )
+
+    private sealed interface SaveOutcome {
+        data object Saved : SaveOutcome
+
+        data object Failed : SaveOutcome
+
+        data class Stale(
+            val result: SessionRestoreResult,
+        ) : SaveOutcome
+    }
 
     private sealed interface RefreshOutcome {
         data class Success(
@@ -284,6 +399,10 @@ internal class GitHubSessionManager(
         data object Unauthorized : ProfileOutcome
 
         data object Unavailable : ProfileOutcome
+
+        data class Stale(
+            val result: SessionRestoreResult,
+        ) : ProfileOutcome
     }
 
     private companion object {
