@@ -13,14 +13,14 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ### Adicionado
 
-- Navegador de código: busca de código no repositório (`#82`), localizador rápido de arquivos com índice pré-computado (`RepoTreeIndex`) e fila top-K (`#89`), paginação de resultados até 1.000 itens com carregamento incremental, troca para a branch padrão com aviso ao abrir resultado e preservação de estado na rotação (`#90`, além de casos de teste não redundantes de `#84`).
-- GitHub Actions: suporte a inputs declarados no disparo manual de workflows (`#82`), com preservação dos valores digitados durante mudanças de configuração, chave por repositório e teclado numérico para campos numéricos (melhorias não redundantes de `#85`).
+- Navegador de código: busca de código no repositório (`#82`), localizador rápido de arquivos com índice pré-computado (`RepoTreeIndex`) e fila top-K (`#89` já integrado na `main`), paginação de resultados até 1.000 itens com carregamento incremental, troca para a branch padrão com aviso ao abrir resultado e preservação de estado na rotação (`#90` já integrado na `main`), além de casos de teste não redundantes portados da `#84` (`#83`, `#84` e `#85` fechadas como substituídas pela `#82`).
+- GitHub Actions: suporte a inputs declarados no disparo manual de workflows (`#82`), com persistência dos valores digitados durante mudanças de configuração, chave por repositório e teclado numérico para campos numéricos (`#93` já integrado na `main`, substituindo `#85`).
 - Barreira `AccountCacheWriteBarrier` bloqueando gravações tardias no cache SQLite para contas encerradas até novo login ou restauração iniciada após a saída.
 
 ### Alterado
 
-- Workflows de CI e release no GitHub Actions atualizados para versões compatíveis com Node 24 (`#88`).
-- Melhorias de acessibilidade no painel de PRs e na lista de repositórios (`#82`), com conclusão da validação do painel de PRs (`C32.1`).
+- Workflows de CI e release no GitHub Actions atualizados na `main` para versões compatíveis com Node 24 (`#88`, `#91`).
+- Melhorias de acessibilidade no painel de PRs, na lista de repositórios e nos controles de disparo do Actions (`#82`, `#93` já integrado na `main`), com conclusão da validação do painel de PRs (`C32.1`); `C21.3` (aceite físico) permanece `PLANNED` / `NOT_RUN`.
 
 ### Corrigido
 
