@@ -445,8 +445,31 @@ class GitHubCodeBrowserTest {
             statusToReturn = 403
             val limited = loadRepoCodeSearch(client, "token", "acme", "app", "main")
             assertTrue(limited is CodeSearchLoad.RateLimited)
+
+            statusToReturn = 401
+            assertEquals(CodeSearchLoad.Unauthorized, loadRepoCodeSearch(client, "token", "acme", "app", "main"))
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test fun loadRepoTreeFilesLoadsPathsAndHandlesUnauthorizedAndRateLimit() {
+        codeServer(
+            status = 200,
+            body = """{"truncated":false,"tree":[{"path":"App.kt","type":"blob"}]}""",
+        ).use { server ->
+            val found = loadRepoTreeFiles(server.client(), "token", "acme", "app", "main") as RepoTreeLoad.Found
+            assertEquals(listOf("App.kt"), found.tree.paths)
+            assertFalse(found.tree.truncated)
+            assertEquals("/repos/acme/app/git/trees/main?recursive=1", server.path)
+        }
+
+        codeServer(status = 401, body = """{"message":"unauthorized"}""").use { server ->
+            assertEquals(RepoTreeLoad.Unauthorized, loadRepoTreeFiles(server.client(), "token", "acme", "app", "main"))
+        }
+
+        codeServer(status = 403, body = """{"message":"rate limit"}""").use { server ->
+            assertTrue(loadRepoTreeFiles(server.client(), "token", "acme", "app", "main") is RepoTreeLoad.RateLimited)
         }
     }
 
