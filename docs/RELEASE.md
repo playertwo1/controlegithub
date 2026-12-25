@@ -1,6 +1,15 @@
 # Guia de Release e Distribuição — ControleGitHub
 
-Última atualização: 20 de dezembro de 2026
+Última atualização: 25 de dezembro de 2026
+
+## Release v2.14.0
+
+- Pacote: `com.playertwo.controlegithub`
+- Versão: `2.14.0` (`versionCode = 119`)
+- Arquivo: `ControleGitHub-v2.14.0.apk` (2.428.450 bytes)
+- SHA-256: `44A0E571D88A80B7AB9305D5CDF1A8063889517FAA0E240DE1E51DA40943B72B`
+- Certificado SHA-256: `c622fc491da08aee1b9e196db0cc7ba92784eefc02c047c387049042ad0aa2ec`
+- Notas: [RELEASE_NOTES_v2.14.0.md](RELEASE_NOTES_v2.14.0.md)
 
 ## Release v2.12.0
 

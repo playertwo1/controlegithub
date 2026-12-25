@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import android.content.ActivityNotFoundException
@@ -6,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -146,12 +149,14 @@ internal fun GitHubCodeBrowserScreen(
         value: String,
         confirmation: String,
     ) {
-        if (onCopyText != null) {
-            onCopyText(value)
-        } else {
-            copyTextToClipboard(context, label, value)
-        }
-        showFeedback(confirmation)
+        val copied =
+            if (onCopyText != null) {
+                onCopyText(value)
+                true
+            } else {
+                copyTextToClipboard(context, label, value)
+            }
+        showFeedback(if (copied) confirmation else "Não foi possível copiar.")
     }
 
     fun shareFileUrl(rawUrl: String) {
@@ -506,7 +511,7 @@ internal fun GitHubCodeBrowserScreen(
                     val validHtmlUrl = validateCodeHtmlUrl(fileBody.htmlUrl)
                     CodeFileActionBar(
                         htmlUrl = validHtmlUrl,
-                        onCopyContent = { copyWithFeedback("Código", fileBody.text, "Conteúdo copiado") },
+                        onCopyContent = { copyWithFeedback(path.ifBlank { name }, fileBody.text, "Conteúdo copiado") },
                         onCopyLink =
                             validHtmlUrl?.let { url ->
                                 { copyWithFeedback("Link do GitHub", url, "Link copiado") }
@@ -523,14 +528,16 @@ internal fun GitHubCodeBrowserScreen(
                         )
                     }
                 }
-                FileBody(
-                    body = fileBody,
-                    scrollResetKey = "$activeRef:$path",
-                    repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
-                    onOpenLink = { url ->
-                        pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
-                    },
-                )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    FileBody(
+                        body = fileBody,
+                        scrollResetKey = "$activeRef:$path",
+                        repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
+                        onOpenLink = { url ->
+                            pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+                        },
+                    )
+                }
             }
         }
     }
@@ -649,6 +656,7 @@ private fun NonInteractiveCodeEntryRow(entry: CodeEntry) {
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun FileBody(
     body: CodeFileBody,

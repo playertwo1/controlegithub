@@ -258,38 +258,44 @@ internal class SQLiteGitHubCacheStore(
             }
         if (cacheableEntries.isEmpty()) return 0
 
-        val now = nowMillis()
-        val affectedAccounts = LinkedHashSet<String>()
-        return try {
-            val db = writableDatabase
-            db.beginTransaction()
-            var written = 0
+        val accounts = cacheableEntries.mapTo(mutableSetOf()) { it.accountLogin }
+        return AccountCacheWriteBarrier.withOpenAccounts(accounts) { openAccounts ->
+            val acceptedEntries = cacheableEntries.filter { it.accountLogin in openAccounts }
+            if (acceptedEntries.isEmpty()) return@withOpenAccounts 0
+
+            val now = nowMillis()
+            val affectedAccounts = LinkedHashSet<String>()
             try {
-                for (entry in cacheableEntries) {
-                    val values =
-                        ContentValues().apply {
-                            put(COL_ACCOUNT, entry.accountLogin)
-                            put(COL_KEY, entry.resourceKey)
-                            put(COL_PAYLOAD, entry.payload)
-                            put(COL_STATUS, entry.statusCode)
-                            put(COL_CREATED, now)
-                            put(COL_EXPIRES, now + entry.ttlMillis)
-                            put(COL_ETAG, entry.etag)
-                        }
-                    db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-                    affectedAccounts.add(entry.accountLogin)
-                    written++
+                val db = writableDatabase
+                db.beginTransaction()
+                var written = 0
+                try {
+                    for (entry in acceptedEntries) {
+                        val values =
+                            ContentValues().apply {
+                                put(COL_ACCOUNT, entry.accountLogin)
+                                put(COL_KEY, entry.resourceKey)
+                                put(COL_PAYLOAD, entry.payload)
+                                put(COL_STATUS, entry.statusCode)
+                                put(COL_CREATED, now)
+                                put(COL_EXPIRES, now + entry.ttlMillis)
+                                put(COL_ETAG, entry.etag)
+                            }
+                        db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                        affectedAccounts.add(entry.accountLogin)
+                        written++
+                    }
+                    for (account in affectedAccounts) {
+                        pruneAccount(db, account)
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
                 }
-                for (account in affectedAccounts) {
-                    pruneAccount(db, account)
-                }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                written
+            } catch (_: Exception) {
+                0
             }
-            written
-        } catch (_: Exception) {
-            0
         }
     }
 
@@ -303,21 +309,24 @@ internal class SQLiteGitHubCacheStore(
         val cleanAccount = accountLogin.trim().lowercase(Locale.ROOT)
         val cleanKey = resourceKey.trim()
         val expires = revalidatedAtMillis + ttlMillis
-        return try {
-            val values =
-                ContentValues().apply {
-                    put(COL_CREATED, revalidatedAtMillis)
-                    put(COL_EXPIRES, expires)
-                    if (etag != null) put(COL_ETAG, etag)
-                }
-            writableDatabase.update(
-                TABLE_NAME,
-                values,
-                "$COL_ACCOUNT = ? AND $COL_KEY = ?",
-                arrayOf(cleanAccount, cleanKey),
-            ) > 0
-        } catch (_: Exception) {
-            false
+        return AccountCacheWriteBarrier.withOpenAccounts(setOf(cleanAccount)) { openAccounts ->
+            if (cleanAccount !in openAccounts) return@withOpenAccounts false
+            try {
+                val values =
+                    ContentValues().apply {
+                        put(COL_CREATED, revalidatedAtMillis)
+                        put(COL_EXPIRES, expires)
+                        if (etag != null) put(COL_ETAG, etag)
+                    }
+                writableDatabase.update(
+                    TABLE_NAME,
+                    values,
+                    "$COL_ACCOUNT = ? AND $COL_KEY = ?",
+                    arrayOf(cleanAccount, cleanKey),
+                ) > 0
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 

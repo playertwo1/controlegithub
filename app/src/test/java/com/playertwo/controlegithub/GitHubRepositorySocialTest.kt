@@ -10,7 +10,10 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class GitHubRepositorySocialTest {
@@ -60,18 +63,20 @@ class GitHubRepositorySocialTest {
     @Test
     fun loadStateRunsStarAndSubscriptionRequestsConcurrently() =
         runBlocking {
-            val latencyMs = 100L
             SocialServer(
                 starStatus = 204,
                 subscriptionStatus = 200,
                 subscriptionBody = """{"subscribed":true,"ignored":false}""",
-                responseDelayMs = latencyMs,
+                rendezvous = CountDownLatch(2),
             ).use { server ->
                 val social = GitHubRepositorySocialClient(server.client(), "token-123")
-                val startNanos = System.nanoTime()
                 val result = social.loadState("acme", "Mobile")
-                val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
 
+                assertFalse(
+                    "Expected star and subscription requests to meet concurrently within 10 s " +
+                        "(maxInFlight=${server.maxInFlight.get()})",
+                    server.rendezvousTimedOut.get(),
+                )
                 assertEquals(
                     GitHubRepositorySocialResult.Loaded(
                         GitHubRepositorySocialState(starred = true, watching = true),
@@ -81,10 +86,6 @@ class GitHubRepositorySocialTest {
                 assertTrue(
                     "Expected >= 2 concurrent in-flight requests, got ${server.maxInFlight.get()}",
                     server.maxInFlight.get() >= 2,
-                )
-                assertTrue(
-                    "Expected concurrent social load < 180 ms, got $elapsedMs ms",
-                    elapsedMs < 180L,
                 )
             }
         }
@@ -147,11 +148,12 @@ class GitHubRepositorySocialTest {
         private val subscriptionStatus: Int = 404,
         private val subscriptionBody: String = """{"subscribed":false}""",
         private val starPutStatus: Int = 204,
-        private val responseDelayMs: Long = 0L,
+        private val rendezvous: CountDownLatch? = null,
     ) : AutoCloseable {
         val requests = CopyOnWriteArrayList<String>()
         val inFlight = AtomicInteger(0)
         val maxInFlight = AtomicInteger(0)
+        val rendezvousTimedOut = AtomicBoolean(false)
         private val executor = Executors.newCachedThreadPool()
 
         @Volatile var lastBody: String = ""
@@ -165,14 +167,23 @@ class GitHubRepositorySocialTest {
                     try {
                         val method = exchange.requestMethod
                         val path = exchange.requestURI.rawPath
-                        requests.add("$method $path")
+                        val requestKey = "$method $path"
+                        requests.add(requestKey)
                         lastBody = exchange.requestBody.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                        if (responseDelayMs > 0L) {
-                            Thread.sleep(responseDelayMs)
+                        if (rendezvous != null &&
+                            (
+                                requestKey == "GET /user/starred/acme/Mobile" ||
+                                    requestKey == "GET /repos/acme/Mobile/subscription"
+                            )
+                        ) {
+                            rendezvous.countDown()
+                            if (!rendezvous.await(RENDEZVOUS_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                                rendezvousTimedOut.set(true)
+                            }
                         }
 
                         val (status, body) =
-                            when ("$method $path") {
+                            when (requestKey) {
                                 "GET /user/starred/acme/Mobile" -> starStatus to ""
                                 "PUT /user/starred/acme/Mobile" -> starPutStatus to ""
                                 "DELETE /user/starred/acme/Mobile" -> 204 to ""
@@ -203,6 +214,10 @@ class GitHubRepositorySocialTest {
         override fun close() {
             server.stop(0)
             executor.shutdownNow()
+        }
+
+        private companion object {
+            const val RENDEZVOUS_TIMEOUT_SECONDS = 10L
         }
     }
 }

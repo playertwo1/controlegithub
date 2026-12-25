@@ -123,9 +123,15 @@ internal fun copyTextToClipboard(
     context: Context,
     label: String,
     text: String,
-) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    return try {
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        true
+    } catch (_: RuntimeException) {
+        // Arquivos grandes podem exceder o limite do Binder (TransactionTooLargeException).
+        false
+    }
 }
 
 internal fun shareCodeFileUrlSafely(

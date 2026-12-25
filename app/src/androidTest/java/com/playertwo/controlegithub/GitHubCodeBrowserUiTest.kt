@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -367,6 +368,7 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_search_input").performTextInput("main")
             Espresso.closeSoftKeyboard()
             compose.waitForIdle()
+            assertTrue(server.requestedPaths().none { it.contains("/search/code") })
             compose.onNodeWithTag("code_search_submit_button").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
@@ -396,6 +398,48 @@ class GitHubCodeBrowserUiTest {
             }
             compose.onNodeWithTag("code_search_toggle_button").performClick()
             compose.onNodeWithTag("code_search_offline_banner").assertIsDisplayed()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").assertIsNotEnabled()
+            assertTrue(server.requestedPaths().none { it.contains("/git/trees/") || it.contains("/search/code") })
+        }
+    }
+
+    @Test
+    fun codeSearchRateLimitShowsRetryBannerAndRecovers() {
+        CodeMock(failCodeSearchRateLimit = true).use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_toggle_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_search_toggle_button").performClick()
+            compose.onNodeWithTag("code_search_mode_code").performClick()
+            compose.onNodeWithTag("code_search_input").performTextInput("main")
+            Espresso.closeSoftKeyboard()
+            compose.waitForIdle()
+            compose.onNodeWithTag("code_search_submit_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_error_banner").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Limite de buscas", substring = true).assertIsDisplayed()
+
+            server.setFailCodeSearchRateLimit(false)
+            compose.onNodeWithTag("code_search_retry_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_search_result_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 
@@ -663,9 +707,11 @@ class GitHubCodeBrowserUiTest {
 
 private class CodeMock(
     failBranches: Boolean = false,
+    failCodeSearchRateLimit: Boolean = false,
     private val paginatedCodeSearch: Boolean = false,
 ) : AutoCloseable {
     private val failBranchesFlag = AtomicBoolean(failBranches)
+    private val failCodeSearchRateLimitFlag = AtomicBoolean(failCodeSearchRateLimit)
     private val requests = ConcurrentLinkedQueue<String>()
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val encodedKotlin = encode("fun main()")
@@ -729,11 +775,21 @@ private class CodeMock(
                         requests.add(first)
                         while (readLine(input).isNotEmpty()) Unit
                         val failBranchesNow = first.contains("/branches") && failBranchesFlag.get()
-                        val statusLine = if (failBranchesNow) "HTTP/1.1 500 Internal Server Error" else "HTTP/1.1 200 OK"
+                        val failCodeSearchNow = first.contains("/search/code") && failCodeSearchRateLimitFlag.get()
+                        val statusLine =
+                            when {
+                                failBranchesNow -> "HTTP/1.1 500 Internal Server Error"
+                                failCodeSearchNow -> "HTTP/1.1 403 Forbidden"
+                                else -> "HTTP/1.1 200 OK"
+                            }
                         val body =
                             when {
                                 failBranchesNow -> {
                                     """{"message":"boom"}"""
+                                }
+
+                                failCodeSearchNow -> {
+                                    """{"message":"API rate limit exceeded"}"""
                                 }
 
                                 first.contains("/git/trees/") -> {
@@ -832,6 +888,10 @@ private class CodeMock(
 
     fun setFailBranches(value: Boolean) {
         failBranchesFlag.set(value)
+    }
+
+    fun setFailCodeSearchRateLimit(value: Boolean) {
+        failCodeSearchRateLimitFlag.set(value)
     }
 
     fun requestedPaths(): List<String> = requests.toList()
