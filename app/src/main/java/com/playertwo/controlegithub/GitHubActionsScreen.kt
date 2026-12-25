@@ -3,7 +3,6 @@
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -657,13 +656,44 @@ private fun WorkflowRunsHeader(
     }
 }
 
-private val WorkflowDispatchInputsSaver: Saver<Map<String, String>, Any> =
+internal val DispatchInputValuesSaver: Saver<Map<String, String>, Any> =
     mapSaver(
-        save = { values -> values },
-        restore = { saved ->
-            saved.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+        save = { values -> values.toMap() },
+        restore = { restored ->
+            restored
+                .mapNotNull { (key, value) ->
+                    (value as? String)?.let { key to it }
+                }.toMap()
         },
     )
+
+internal fun defaultDispatchInputValue(input: WorkflowDispatchInput): String =
+    when (input.type) {
+        WorkflowDispatchInputType.BOOLEAN -> {
+            if (input.defaultValue.equals("true", ignoreCase = true)) "true" else "false"
+        }
+
+        WorkflowDispatchInputType.CHOICE -> {
+            input.defaultValue ?: input.options.firstOrNull().orEmpty()
+        }
+
+        else -> {
+            input.defaultValue.orEmpty()
+        }
+    }
+
+internal fun defaultDispatchInputValues(dispatchInputs: List<WorkflowDispatchInput>): Map<String, String> =
+    dispatchInputs.associate { input ->
+        input.name to defaultDispatchInputValue(input)
+    }
+
+internal fun mergeDispatchInputValues(
+    current: Map<String, String>,
+    dispatchInputs: List<WorkflowDispatchInput>,
+): Map<String, String> =
+    dispatchInputs.associate { input ->
+        input.name to (current[input.name] ?: defaultDispatchInputValue(input))
+    }
 
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -684,29 +714,17 @@ private fun WorkflowDispatchDialog(
 ) {
     var refFilter by rememberSaveable(workflow.id) { mutableStateOf("") }
     var customRef by rememberSaveable(workflow.id) { mutableStateOf("") }
-    var savedInputValues by rememberSaveable(workflow.id, stateSaver = WorkflowDispatchInputsSaver) {
-        mutableStateOf(emptyMap())
+    var inputValues by rememberSaveable(workflow.id, stateSaver = DispatchInputValuesSaver) {
+        mutableStateOf(defaultDispatchInputValues(dispatchInputs))
     }
-    val inputValues =
-        remember(dispatchInputs, savedInputValues) {
-            dispatchInputs.associate { input ->
-                val initial =
-                    when (input.type) {
-                        WorkflowDispatchInputType.BOOLEAN -> {
-                            if (input.defaultValue.equals("true", ignoreCase = true)) "true" else "false"
-                        }
-
-                        WorkflowDispatchInputType.CHOICE -> {
-                            input.defaultValue ?: input.options.firstOrNull().orEmpty()
-                        }
-
-                        else -> {
-                            input.defaultValue.orEmpty()
-                        }
-                    }
-                input.name to (savedInputValues[input.name] ?: initial)
+    LaunchedEffect(workflow.id, dispatchInputs) {
+        if (dispatchInputs.isNotEmpty()) {
+            val merged = mergeDispatchInputValues(inputValues, dispatchInputs)
+            if (merged != inputValues) {
+                inputValues = merged
             }
         }
+    }
     val filteredRefs =
         remember(refs, refFilter) {
             val needle = refFilter.trim()
@@ -715,7 +733,8 @@ private fun WorkflowDispatchDialog(
     val effectiveRef = customRef.trim().ifEmpty { selectedRef.trim() }
     val missingRequired =
         dispatchInputs.any { input ->
-            input.required && input.type != WorkflowDispatchInputType.BOOLEAN && inputValues[input.name].isNullOrBlank()
+            val currentValue = inputValues[input.name] ?: defaultDispatchInputValue(input)
+            input.required && input.type != WorkflowDispatchInputType.BOOLEAN && currentValue.isBlank()
         }
 
     AlertDialog(
@@ -759,9 +778,9 @@ private fun WorkflowDispatchDialog(
                 when {
                     refsLoading && refs.isEmpty() -> {
                         Row(
+                            modifier = Modifier.politeLiveRegion(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.politeLiveRegion(),
                         ) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Text("Carregando branches e tags…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -841,9 +860,9 @@ private fun WorkflowDispatchDialog(
                     dispatchInputs.forEach { input ->
                         WorkflowDispatchInputField(
                             input = input,
-                            value = inputValues[input.name].orEmpty(),
+                            value = inputValues[input.name] ?: defaultDispatchInputValue(input),
                             onValueChange = { updated ->
-                                savedInputValues = savedInputValues + (input.name to updated)
+                                inputValues = inputValues + (input.name to updated)
                             },
                         )
                     }
@@ -856,7 +875,7 @@ private fun WorkflowDispatchDialog(
                     val payloadInputs =
                         dispatchInputs
                             .mapNotNull { input ->
-                                val rawValue = inputValues[input.name].orEmpty()
+                                val rawValue = inputValues[input.name] ?: defaultDispatchInputValue(input)
                                 if (rawValue.isNotEmpty() || input.type == WorkflowDispatchInputType.BOOLEAN) {
                                     input.name to rawValue
                                 } else {

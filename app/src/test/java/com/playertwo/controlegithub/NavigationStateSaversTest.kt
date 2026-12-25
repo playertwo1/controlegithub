@@ -230,4 +230,47 @@ class NavigationStateSaversTest {
         assertNull(roundTrip(GitHubMarkdownImagePreviewSaver, null))
         assertNull(GitHubMarkdownImagePreviewSaver.restore(listOf("https://example.com/img.png", "example.com")))
     }
+
+    @Test
+    fun dispatchInputValuesSaverRoundTripsAndMergesDefaults() {
+        val inputs =
+            listOf(
+                WorkflowDispatchInput(
+                    name = "tag_name",
+                    description = "Release tag",
+                    required = true,
+                    type = WorkflowDispatchInputType.STRING,
+                    defaultValue = "v1.0.0",
+                ),
+                WorkflowDispatchInput(
+                    name = "dry_run",
+                    description = "Dry run mode",
+                    required = false,
+                    type = WorkflowDispatchInputType.BOOLEAN,
+                    defaultValue = "false",
+                ),
+                WorkflowDispatchInput(
+                    name = "env",
+                    description = "Target environment",
+                    required = false,
+                    type = WorkflowDispatchInputType.CHOICE,
+                    defaultValue = null,
+                    options = listOf("staging", "prod"),
+                ),
+            )
+
+        assertEquals(
+            mapOf("tag_name" to "v1.0.0", "dry_run" to "false", "env" to "staging"),
+            defaultDispatchInputValues(inputs),
+        )
+
+        val edited = mapOf("tag_name" to "", "dry_run" to "true", "stale_key" to "drop-me")
+        val restored = roundTrip(DispatchInputValuesSaver, edited)
+        assertEquals(edited, restored)
+
+        assertEquals(
+            mapOf("tag_name" to "", "dry_run" to "true", "env" to "staging"),
+            mergeDispatchInputValues(restored.orEmpty(), inputs),
+        )
+    }
 }
