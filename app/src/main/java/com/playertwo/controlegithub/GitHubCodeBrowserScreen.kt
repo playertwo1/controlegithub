@@ -3,9 +3,6 @@
 package com.playertwo.controlegithub
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -15,13 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -75,7 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private const val FILE_ACTION_FEEDBACK_DURATION_MS = 2_500L
+private const val COPY_FEEDBACK_DURATION_MS = 2_500L
 
 private enum class CodeSearchMode { FILES, CODE }
 
@@ -94,7 +87,7 @@ internal fun GitHubCodeBrowserScreen(
     isActive: Boolean = true,
     onCopyText: ((String) -> Unit)? = null,
     onShareUrl: ((String) -> Unit)? = null,
-    onOpenInBrowser: ((String) -> Unit)? = null,
+    onOpenInGitHub: ((String) -> Unit)? = null,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
     var ref by rememberSaveable(owner, name, defaultBranch) { mutableStateOf(defaultBranch) }
@@ -136,7 +129,53 @@ internal fun GitHubCodeBrowserScreen(
     var loadedCodeSearchKey by remember(owner, name) { mutableStateOf<String?>(null) }
     var codeSearchVersion by rememberSaveable(owner, name) { mutableIntStateOf(0) }
     var branchSwitchNotice by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
-    var fileActionFeedback by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
+    var feedbackMessage by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
+    var feedbackVersion by remember(owner, name, activeRef, path) { mutableIntStateOf(0) }
+
+    LaunchedEffect(feedbackVersion) {
+        if (feedbackVersion > 0 && feedbackMessage != null) {
+            delay(COPY_FEEDBACK_DURATION_MS)
+            feedbackMessage = null
+        }
+    }
+
+    fun showFeedback(message: String) {
+        feedbackMessage = message
+        feedbackVersion++
+    }
+
+    fun copyWithFeedback(
+        label: String,
+        value: String,
+        confirmation: String,
+    ) {
+        val copied =
+            if (onCopyText != null) {
+                onCopyText(value)
+                true
+            } else {
+                copyTextToClipboard(context, label, value)
+            }
+        showFeedback(if (copied) confirmation else "Não foi possível copiar.")
+    }
+
+    fun shareFileUrl(rawUrl: String) {
+        val validUrl = validateCodeHtmlUrl(rawUrl) ?: return
+        if (onShareUrl != null) {
+            onShareUrl(validUrl)
+        } else {
+            shareCodeFileUrlSafely(context, validUrl)
+        }
+    }
+
+    fun openFileInGitHub(rawUrl: String) {
+        val validUrl = validateCodeHtmlUrl(rawUrl) ?: return
+        if (onOpenInGitHub != null) {
+            onOpenInGitHub(validUrl)
+        } else {
+            openExternalUriSafely(context, validUrl)
+        }
+    }
 
     fun navigateToPath(target: String) {
         if (target != path) {
@@ -179,39 +218,6 @@ internal fun GitHubCodeBrowserScreen(
         }
     }
 
-    fun copyFileText(
-        value: String,
-        label: String,
-        feedback: String,
-    ) {
-        val copied =
-            if (onCopyText != null) {
-                onCopyText(value)
-                true
-            } else {
-                copyTextToClipboard(context, label, value)
-            }
-        fileActionFeedback = if (copied) feedback else "Não foi possível copiar."
-    }
-
-    fun shareFileUrl(url: String) {
-        if (!isSafeExternalHttpsUrl(url)) return
-        if (onShareUrl != null) {
-            onShareUrl(url)
-        } else {
-            shareExternalUrl(context, url)
-        }
-    }
-
-    fun openFileInGitHub(url: String) {
-        if (!isSafeExternalHttpsUrl(url)) return
-        if (onOpenInBrowser != null) {
-            onOpenInBrowser(url)
-        } else {
-            openExternalUriSafely(context, url)
-        }
-    }
-
     fun handleBack() {
         when {
             searchOpen -> searchOpen = false
@@ -240,12 +246,6 @@ internal fun GitHubCodeBrowserScreen(
             is RepoTreeLoad.Failed -> treeError = result.message
         }
         treeLoading = false
-    }
-    LaunchedEffect(fileActionFeedback) {
-        if (fileActionFeedback != null) {
-            delay(FILE_ACTION_FEEDBACK_DURATION_MS)
-            fileActionFeedback = null
-        }
     }
     LaunchedEffect(codeSearchSubmittedQuery, codeSearchVersion, codeSearchPage, codeSearchRetry, isOffline) {
         if (isOffline || codeSearchSubmittedQuery.isBlank()) return@LaunchedEffect
@@ -456,13 +456,6 @@ internal fun GitHubCodeBrowserScreen(
                 modifier = Modifier.testTag("code_branch_switch_notice"),
             )
         }
-        fileActionFeedback?.let { feedback ->
-            AccessibleStatusBanner(
-                text = feedback,
-                isError = false,
-                modifier = Modifier.testTag("code_file_action_feedback"),
-            )
-        }
         if (!isOffline && !activeRef.isNullOrBlank() && refLoadFailed) {
             AccessibleStatusBanner(
                 text = "Não foi possível carregar branches e tags.",
@@ -515,32 +508,25 @@ internal fun GitHubCodeBrowserScreen(
             listing is CodeListing.File -> {
                 val fileBody = (listing as CodeListing.File).body
                 if (fileBody is CodeFileBody.Text) {
-                    val safeHtmlUrl = fileBody.htmlUrl?.takeIf(::isSafeExternalHttpsUrl)
+                    val validHtmlUrl = validateCodeHtmlUrl(fileBody.htmlUrl)
                     CodeFileActionBar(
-                        hasExternalUrl = safeHtmlUrl != null,
-                        onCopyFile = {
-                            copyFileText(
-                                value = fileBody.text,
-                                label = path.ifBlank { name },
-                                feedback = "Conteúdo copiado.",
-                            )
-                        },
-                        onCopyLink = {
-                            safeHtmlUrl?.let { url ->
-                                copyFileText(
-                                    value = url,
-                                    label = "Link do arquivo",
-                                    feedback = "Link copiado.",
-                                )
-                            }
-                        },
-                        onShareLink = {
-                            safeHtmlUrl?.let(::shareFileUrl)
-                        },
-                        onOpenInGitHub = {
-                            safeHtmlUrl?.let(::openFileInGitHub)
-                        },
+                        htmlUrl = validHtmlUrl,
+                        onCopyContent = { copyWithFeedback(path.ifBlank { name }, fileBody.text, "Conteúdo copiado") },
+                        onCopyLink =
+                            validHtmlUrl?.let { url ->
+                                { copyWithFeedback("Link do GitHub", url, "Link copiado") }
+                            },
+                        onShareLink = validHtmlUrl?.let { url -> { shareFileUrl(url) } },
+                        onOpenInGitHub = validHtmlUrl?.let { url -> { openFileInGitHub(url) } },
                     )
+                    feedbackMessage?.let { message ->
+                        AccessibleStatusBanner(
+                            text = message,
+                            isError = false,
+                            leadingIcon = AppIcons.CheckCircle,
+                            modifier = Modifier.testTag("code_file_feedback_banner"),
+                        )
+                    }
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     FileBody(
@@ -670,111 +656,6 @@ private fun NonInteractiveCodeEntryRow(entry: CodeEntry) {
     }
 }
 
-@Composable
-private fun CodeFileActionBar(
-    hasExternalUrl: Boolean,
-    onCopyFile: () -> Unit,
-    onCopyLink: () -> Unit,
-    onShareLink: () -> Unit,
-    onOpenInGitHub: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .testTag("code_file_action_bar"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CodeFileActionButton(
-            label = "Copiar",
-            description = "Copiar conteúdo do arquivo",
-            tag = "code_file_copy_button",
-            onClick = onCopyFile,
-        )
-        if (hasExternalUrl) {
-            CodeFileActionButton(
-                label = "Copiar link",
-                description = "Copiar link do GitHub",
-                tag = "code_file_copy_link_button",
-                onClick = onCopyLink,
-            )
-            CodeFileActionButton(
-                label = "Compartilhar",
-                description = "Compartilhar link no GitHub",
-                tag = "code_file_share_button",
-                onClick = onShareLink,
-                leadingIcon = Icons.Outlined.Share,
-            )
-            CodeFileActionButton(
-                label = "Abrir no GitHub",
-                description = "Abrir arquivo no GitHub",
-                tag = "code_file_open_github_button",
-                onClick = onOpenInGitHub,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CodeFileActionButton(
-    label: String,
-    description: String,
-    tag: String,
-    onClick: () -> Unit,
-    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        modifier =
-            Modifier
-                .minTouchTargetHeight()
-                .semantics { contentDescription = description }
-                .testTag(tag),
-    ) {
-        if (leadingIcon != null) {
-            Icon(imageVector = leadingIcon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(label)
-    }
-}
-
-private fun copyTextToClipboard(
-    context: Context,
-    label: String,
-    text: String,
-): Boolean {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-    return try {
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        true
-    } catch (_: RuntimeException) {
-        // Arquivos grandes podem exceder o limite do Binder (TransactionTooLargeException).
-        false
-    }
-}
-
-private fun shareExternalUrl(
-    context: Context,
-    url: String,
-) {
-    val sendIntent =
-        Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, url)
-        }
-    try {
-        context.startActivity(Intent.createChooser(sendIntent, "Compartilhar link"))
-    } catch (_: ActivityNotFoundException) {
-        // Ignora quando nenhum aplicativo de compartilhamento está disponível.
-    } catch (_: SecurityException) {
-        // Ignora erro de permissão ao abrir o seletor do sistema.
-    }
-}
-
 @Suppress("LongMethod")
 @Composable
 private fun FileBody(
@@ -813,41 +694,51 @@ private fun FileBody(
                     }
                 }
             } else {
-                val lines = remember(body.text) { body.text.lines() }
-                val horizontalScrollState = rememberScrollState()
-                val keyword = MaterialTheme.colorScheme.primary
-                val string = MaterialTheme.colorScheme.tertiary
-                val comment = MaterialTheme.colorScheme.onSurfaceVariant
-                SelectionContainer(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag("code_file_selection_container"),
-                ) {
-                    LazyColumn(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .horizontalScroll(horizontalScrollState),
-                    ) {
-                        items(lines.size) { index ->
-                            val line = lines[index]
-                            Row {
-                                DisableSelection {
-                                    Text(
-                                        "${index + 1}",
-                                        modifier = Modifier.width(40.dp).testTag("code_line_${index + 1}"),
-                                        fontFamily = FontFamily.Monospace,
-                                        color = comment,
-                                    )
-                                }
-                                Text(
-                                    highlighted(line, body.language, keyword, string, comment),
-                                    fontFamily = FontFamily.Monospace,
-                                    softWrap = false,
-                                )
-                            }
+                SourceCodeViewer(body = body, scrollResetKey = scrollResetKey)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceCodeViewer(
+    body: CodeFileBody.Text,
+    scrollResetKey: String,
+) {
+    key(scrollResetKey) {
+        val lines = remember(body.text) { body.text.lines() }
+        val horizontalScrollState = rememberScrollState()
+        val keyword = MaterialTheme.colorScheme.primary
+        val string = MaterialTheme.colorScheme.tertiary
+        val comment = MaterialTheme.colorScheme.onSurfaceVariant
+        SelectionContainer(modifier = Modifier.fillMaxSize().testTag("code_source_selection")) {
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(horizontalScrollState)
+                        .testTag("code_source_list"),
+            ) {
+                items(lines.size) { index ->
+                    val line = lines[index]
+                    Row {
+                        DisableSelection {
+                            Text(
+                                "${index + 1}",
+                                modifier =
+                                    Modifier
+                                        .widthIn(min = 40.dp)
+                                        .padding(end = 8.dp)
+                                        .testTag("code_line_${index + 1}"),
+                                fontFamily = FontFamily.Monospace,
+                                color = comment,
+                            )
                         }
+                        Text(
+                            highlighted(line, body.language, keyword, string, comment),
+                            fontFamily = FontFamily.Monospace,
+                            softWrap = false,
+                        )
                     }
                 }
             }

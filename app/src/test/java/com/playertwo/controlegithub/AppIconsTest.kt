@@ -17,6 +17,9 @@ class AppIconsTest {
                 "Outlined.FilterList" to AppIcons.FilterList,
                 "Outlined.Folder" to AppIcons.Folder,
                 "Outlined.StarBorder" to AppIcons.StarBorder,
+                "Outlined.ContentCopy" to AppIcons.ContentCopy,
+                "Outlined.Link" to AppIcons.Link,
+                "Outlined.OpenInNew" to AppIcons.OpenInNew,
             )
 
         icons.forEach { (expectedName, icon) ->
@@ -37,5 +40,8 @@ class AppIconsTest {
         assertSame(AppIcons.FilterList, AppIcons.FilterList)
         assertSame(AppIcons.Folder, AppIcons.Folder)
         assertSame(AppIcons.StarBorder, AppIcons.StarBorder)
+        assertSame(AppIcons.ContentCopy, AppIcons.ContentCopy)
+        assertSame(AppIcons.Link, AppIcons.Link)
+        assertSame(AppIcons.OpenInNew, AppIcons.OpenInNew)
     }
 }
