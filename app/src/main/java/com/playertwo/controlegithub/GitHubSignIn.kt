@@ -13,11 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -26,90 +25,25 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun GitHubSignIn(
     onConnected: suspend (GitHubSession) -> Boolean,
     enabled: Boolean = true,
 ) {
-    val scope = rememberCoroutineScope()
-
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    var job by remember { mutableStateOf<Job?>(null) }
-    var authorization by remember { mutableStateOf<DeviceAuthorization?>(null) }
-    var connecting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    val controller = remember(context) { AppSessionRuntime.get(context).deviceSignIn }
+    val uiState by controller.state.collectAsState()
+    SideEffect { controller.attachCallback(onConnected) }
+    val authorization = uiState.authorization
+    val connecting = uiState.connecting
+    val message = uiState.message
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
-            onClick = {
-                if (BuildConfig.GITHUB_OAUTH_CLIENT_ID.isBlank()) {
-                    message = "Integração GitHub indisponível · app OAuth não configurado"
-                } else {
-                    job?.cancel()
-                    authorization = null
-                    message = "Aguardando autorização no GitHub…"
-                    connecting = true
-                    job =
-                        scope.launch {
-                            try {
-                                val client = GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID)
-                                val session =
-                                    authorizeDeviceFlow(
-                                        requestCode = { client.requestDeviceCode().await() },
-                                        poll = { deviceCode, interval -> client.poll(deviceCode, interval).await() },
-                                        loadProfile = { token ->
-                                            when (val response = client.user(token).await()) {
-                                                is GitHubHttpResult.Success -> {
-                                                    if (response.statusCode == 200) {
-                                                        runCatching { GitHubUser.parse(response.body) }.getOrNull()
-                                                    } else {
-                                                        null
-                                                    }
-                                                }
-
-                                                is GitHubHttpResult.Failure -> {
-                                                    null
-                                                }
-                                            }
-                                        },
-                                        onAuthorization = {
-                                            authorization = it
-                                            message = "Insira o código no GitHub para continuar."
-                                        },
-                                        nowMillis = android.os.SystemClock::elapsedRealtime,
-                                    )
-                                if (onConnected(session)) {
-                                    authorization = null
-                                    message = null
-                                } else {
-                                    message = "Não foi possível salvar a sessão segura. Tente novamente."
-                                }
-                            } catch (error: SignInException) {
-                                authorization = null
-                                message =
-                                    when (error.reason) {
-                                        SignInFailure.DENIED -> "Autorização negada. Você pode tentar novamente."
-                                        SignInFailure.EXPIRED -> "O código expirou. Solicite outro para tentar novamente."
-                                        SignInFailure.INVALID_PROFILE -> "Não foi possível confirmar o perfil no GitHub."
-                                        SignInFailure.FAILED -> "O GitHub não concluiu a autorização. Tente novamente."
-                                    }
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                authorization = null
-                                message = "Não foi possível conectar ao GitHub. Verifique a rede e tente novamente."
-                            } finally {
-                                connecting = false
-                            }
-                        }
-                }
-            },
+            onClick = { controller.start(onConnected) },
             enabled = !connecting && enabled,
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
@@ -139,13 +73,7 @@ internal fun GitHubSignIn(
                 Text(message.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
             OutlinedButton(
-                onClick = {
-                    job?.cancel()
-                    job = null
-                    connecting = false
-                    authorization = null
-                    message = "Conexão cancelada. Nenhuma sessão foi criada."
-                },
+                onClick = { controller.cancel() },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Cancelar autorização") }
         } else {

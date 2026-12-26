@@ -6,9 +6,37 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.CancellationException
 
 class DeviceSignInFlowTest {
+    @Test
+    fun transientNetworkFailureDuringPollDoesNotAbortDeviceFlow() =
+        runBlocking {
+            var now = 0L
+            var attempts = 0
+            val user = GitHubUser("octocat", "https://github.com/octocat")
+
+            val session =
+                authorizeDeviceFlow(
+                    requestCode = { device() },
+                    poll = { _, _ ->
+                        attempts++
+                        if (attempts <= 2) {
+                            throw IOException("Network blocked in background")
+                        }
+                        DevicePoll.Authorized(SessionCredentials("private-token"))
+                    },
+                    loadProfile = { user },
+                    onAuthorization = {},
+                    nowMillis = { now },
+                    waitMillis = { now += it },
+                )
+
+            assertSame(user, session.user)
+            assertEquals(3, attempts)
+        }
+
     @Test
     fun createsSessionOnlyAfterAuthorizedProfileAndHonorsSlowDown() =
         runBlocking {

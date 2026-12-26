@@ -66,8 +66,8 @@ class ReleaseUpgradePersistenceTest {
         val buildGradle = File(root, "app/build.gradle.kts")
         val gradleText = buildGradle.readText(Charsets.UTF_8)
 
-        assertTrue("versionCode deve ser 119", gradleText.contains("versionCode = 119"))
-        assertTrue("versionName deve ser 2.14.0", gradleText.contains("versionName = \"2.14.0\""))
+        assertTrue("versionCode deve ser 120", gradleText.contains("versionCode = 120"))
+        assertTrue("versionName deve ser 2.14.1", gradleText.contains("versionName = \"2.14.1\""))
     }
 
     @Test

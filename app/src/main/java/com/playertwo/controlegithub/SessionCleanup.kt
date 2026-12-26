@@ -504,6 +504,13 @@ internal class AppSessionRuntime private constructor(
             oauth = GitHubOAuthClient(BuildConfig.GITHUB_OAUTH_CLIENT_ID, apiClient = apiClient),
             cacheStore = cacheStore,
         )
+    val deviceSignIn: DeviceSignInController =
+        DeviceSignInController(
+            scope = cleanupScope,
+            clientIdProvider = { BuildConfig.GITHUB_OAUTH_CLIENT_ID },
+            clientFactory = { clientId -> GitHubOAuthClient(clientId, apiClient = apiClient) },
+            nowMillis = android.os.SystemClock::elapsedRealtime,
+        )
     val sessionCleanup: SessionCleanup =
         SessionCleanup(
             stores =
