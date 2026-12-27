@@ -3,7 +3,13 @@ package com.playertwo.controlegithub
 import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -17,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -702,6 +709,103 @@ class GitHubCodeBrowserUiTest {
             compose.onNodeWithTag("code_line_250").assertIsDisplayed()
             compose.onNodeWithText("val line250 = 250", substring = true).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun shareFailureShowsFeedbackBanner() {
+        CodeMock().use { server ->
+            compose.setContent {
+                GitHubCodeBrowserScreen(
+                    client = server.client(),
+                    accessToken = "fixture-token",
+                    owner = "acme",
+                    name = "app",
+                    defaultBranch = "main",
+                    onBack = {},
+                    onSessionExpired = {},
+                    shareUrl = { _, _ -> false },
+                )
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_entry_App.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("code_entry_App.kt").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("code_file_action_bar").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose
+                .onNodeWithTag("code_file_share_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            compose.onNodeWithTag("code_file_feedback_banner").assertIsDisplayed()
+            compose.onNodeWithText("Não foi possível compartilhar o link.").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun gitHubSignInShowsCopyConfirmationClearsOnCodeChangeAndMeetsTouchTargetHeight() {
+        val copyShouldSucceed = AtomicBoolean(true)
+        val copiedCodes = ConcurrentLinkedQueue<String>()
+        val uiState =
+            mutableStateOf(
+                DeviceSignInUiState(
+                    authorization =
+                        DeviceAuthorization(
+                            deviceCode = "device-1",
+                            userCode = "ABCD-1234",
+                            verificationUri = "https://github.com/login/device",
+                            expiresInSeconds = 900L,
+                            intervalSeconds = 5L,
+                        ),
+                    connecting = true,
+                    message = "Insira o código no GitHub para continuar.",
+                ),
+            )
+
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                GitHubSignInContent(
+                    uiState = uiState.value,
+                    onCopyCode = { code ->
+                        copiedCodes.add(code)
+                        copyShouldSucceed.get()
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("github_signin_copy_button").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("github_signin_open_github_button").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("github_signin_cancel_button").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+
+        compose.onNodeWithTag("github_signin_copy_button").performClick()
+        assertEquals(listOf("ABCD-1234"), copiedCodes.toList())
+        compose
+            .onNodeWithTag("github_signin_copy_feedback")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithText("Código copiado").assertIsDisplayed()
+
+        uiState.value =
+            uiState.value.copy(
+                authorization =
+                    DeviceAuthorization(
+                        deviceCode = "device-2",
+                        userCode = "WXYZ-5678",
+                        verificationUri = "https://github.com/login/device",
+                        expiresInSeconds = 900L,
+                        intervalSeconds = 5L,
+                    ),
+            )
+        compose.waitForIdle()
+        compose.onNodeWithTag("github_signin_copy_feedback").assertDoesNotExist()
+
+        copyShouldSucceed.set(false)
+        compose.onNodeWithTag("github_signin_copy_button").performClick()
+        compose.onNodeWithTag("github_signin_copy_feedback").assertIsDisplayed()
+        compose.onNodeWithText("Não foi possível copiar o código.").assertIsDisplayed()
     }
 }
 

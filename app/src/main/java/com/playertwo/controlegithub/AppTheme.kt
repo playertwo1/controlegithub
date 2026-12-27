@@ -139,6 +139,7 @@ internal val LightColors =
         onBackground = Color(0xFF17191C),
         surface = Color.White,
         onSurface = Color(0xFF17191C),
+        surfaceVariant = Color(0xFFECEFF4),
         onSurfaceVariant = Color(0xFF424A54),
         outlineVariant = Color(0xFFD5D9DF),
     )
@@ -156,6 +157,7 @@ internal val DarkColors =
         onBackground = Color(0xFFF5F5F7),
         surface = Color(0xFF1C1C1E),
         onSurface = Color(0xFFF5F5F7),
+        surfaceVariant = Color(0xFF23262C),
         onSurfaceVariant = Color(0xFFC1CAD5),
         outlineVariant = Color(0xFF494B50),
     )

@@ -3,6 +3,7 @@
 package com.playertwo.controlegithub
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -87,6 +88,7 @@ internal fun GitHubCodeBrowserScreen(
     isActive: Boolean = true,
     onCopyText: ((String) -> Unit)? = null,
     onShareUrl: ((String) -> Unit)? = null,
+    shareUrl: (Context, String) -> Boolean = ::shareCodeFileUrlSafely,
     onOpenInGitHub: ((String) -> Unit)? = null,
 ) {
     var path by rememberSaveable(owner, name, defaultBranch) { mutableStateOf("") }
@@ -163,8 +165,8 @@ internal fun GitHubCodeBrowserScreen(
         val validUrl = validateCodeHtmlUrl(rawUrl) ?: return
         if (onShareUrl != null) {
             onShareUrl(validUrl)
-        } else {
-            shareCodeFileUrlSafely(context, validUrl)
+        } else if (!shareUrl(context, validUrl)) {
+            showFeedback("Não foi possível compartilhar o link.")
         }
     }
 

@@ -42,6 +42,20 @@ class AppThemeAndReleaseStateTest {
     }
 
     @Test
+    fun surfaceVariantTokensPassWcagAaContrastInLightAndDarkModes() {
+        val materialDefaultLightSurfaceVariant = Color(0xFFE7E0EC)
+        val materialDefaultDarkSurfaceVariant = Color(0xFF49454F)
+
+        assertNotEquals(materialDefaultLightSurfaceVariant, LightColors.surfaceVariant)
+        assertNotEquals(materialDefaultDarkSurfaceVariant, DarkColors.surfaceVariant)
+
+        listOf(LightColors, DarkColors).forEach { scheme ->
+            assertWcagAaContrast(scheme.primary, scheme.surfaceVariant)
+            assertWcagAaContrast(scheme.onSurfaceVariant, scheme.surfaceVariant)
+        }
+    }
+
+    @Test
     fun resolveReleaseAssetByIdFindsMatchingAssetOrReturnsNull() {
         val apk =
             GitHubReleaseAsset(
