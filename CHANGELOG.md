@@ -9,6 +9,8 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [2.14.3] — 2026-12-29
+
 ### Corrigido
 
 - Merge de pull request: o app só envia o pedido com o commit carregado na tela. Sem commit confirmado, nada é enviado e a tela pede para atualizar.
