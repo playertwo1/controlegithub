@@ -238,6 +238,8 @@ class MergeReadinessLoaderTest {
 
         assertEquals(expired, load(one(checkRun("build")), rules = 401 to "{}"))
         assertEquals(expired, load(one(checkRun("build")), compare = 401 to "{}"))
+        val limited = load(one(checkRun("build")), compare = 429 to "{}") as MergeReadinessResult.Failed
+        assertEquals(GitHubHttpError.RATE_LIMITED, limited.error)
     }
 
     @Test

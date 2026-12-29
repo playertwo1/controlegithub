@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import kotlinx.coroutines.CancellationException
@@ -24,7 +26,8 @@ private const val PULL_DASHBOARD_QUERY =
         "issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{" +
         "number title isDraft mergeable mergeStateStatus reviewDecision " +
         "createdAt updatedAt additions deletions changedFiles " +
-        "author{login} repository{nameWithOwner} " +
+        "baseRefName headRefName isCrossRepository " +
+        "author{login} repository{nameWithOwner defaultBranchRef{name}} " +
         "commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount " +
         "checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}}"
 
@@ -121,7 +124,18 @@ private fun parsePullDashboardItem(node: JSONObject): PullDashboardItem? {
         additions = node.optInt("additions"),
         deletions = node.optInt("deletions"),
         changedFiles = node.optInt("changedFiles"),
+        branches = parsePullDashboardBranches(node),
     )
+}
+
+private fun parsePullDashboardBranches(node: JSONObject): PullDashboardBranches? {
+    val base = node.textOrNull("baseRefName")
+    val head = node.textOrNull("headRefName")
+    val isFork = node.opt("isCrossRepository") as? Boolean
+    if (base == null || head == null || isFork == null) return null
+    val defaultBranch = node.optJSONObject("repository")?.optJSONObject("defaultBranchRef")?.textOrNull("name")
+    // Um PR da branch padrão para outra (main → release) não segura os que entram na padrão.
+    return PullDashboardBranches(base, stack = head.takeUnless { isFork || it == defaultBranch })
 }
 
 internal fun parsePullDashboardItems(nodes: JSONArray): List<PullDashboardItem> =

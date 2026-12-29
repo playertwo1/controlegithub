@@ -27,6 +27,13 @@ internal data class PullDashboardChecks(
     val total: Int = 0,
 )
 
+/** Ausente em leituras salvas por versões anteriores do app. */
+internal data class PullDashboardBranches(
+    val base: String,
+    /** Branch de que outro PR pode depender; nula quando vem de um fork ou é a padrão do repositório. */
+    val stack: String?,
+)
+
 internal data class PullDashboardItem(
     val pullRequest: GitHubPullRequest,
     val isDraft: Boolean,
@@ -37,6 +44,7 @@ internal data class PullDashboardItem(
     val additions: Int,
     val deletions: Int,
     val changedFiles: Int,
+    val branches: PullDashboardBranches? = null,
 ) {
     val status: PullDashboardStatus =
         when (checks.state) {
@@ -74,6 +82,11 @@ internal data class PullDashboardItem(
         }
 }
 
+private fun PullDashboardItem.queueCandidate(): QueueCandidate? =
+    branches?.let {
+        QueueCandidate(pullRequest.repository, pullRequest.number, pullRequest.createdAt, it.base, it.stack)
+    }
+
 internal data class PullDashboardSnapshot(
     val items: List<PullDashboardItem>,
     val totalCount: Int,
@@ -82,6 +95,16 @@ internal data class PullDashboardSnapshot(
     val hasErrors: Boolean = false,
 ) {
     val isPartial: Boolean get() = hasErrors || items.size < totalCount
+
+    /** Sem a base de todos os PRs, a ordem mostrada pode mudar. */
+    val hasAllBranches: Boolean get() = items.all { it.branches != null }
+
+    fun mergeQueues(repository: String? = null): List<MergeQueue> =
+        buildMergeQueues(
+            items
+                .filter { repository == null || it.pullRequest.repository == repository }
+                .mapNotNull(PullDashboardItem::queueCandidate),
+        )
 }
 
 internal data class PullDashboardRepository(

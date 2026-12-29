@@ -122,6 +122,42 @@ class PullRequestDashboardTest {
         assertEquals(listOf("Aguardando revisão"), waitingReview.blockers())
     }
 
+    @Test fun branchesFeedTheQueueAndDefaultOrForkHeadsHoldNobody() {
+        fun branches(
+            number: Int,
+            base: String,
+            head: String,
+            fork: Boolean = false,
+        ) = node(number)
+            .put("baseRefName", base)
+            .put("headRefName", head)
+            .put("isCrossRepository", fork)
+            .apply { getJSONObject("repository").put("defaultBranchRef", JSONObject().put("name", "main")) }
+
+        val parsed =
+            items(
+                branches(1, base = "main", head = "a"),
+                branches(2, base = "a", head = "b"),
+                branches(3, base = "release", head = "main"),
+                branches(4, base = "main", head = "a", fork = true),
+            )
+        assertEquals(listOf("a", "b", null, null), parsed.map { it.branches?.stack })
+
+        val snapshot = PullDashboardSnapshot(parsed, totalCount = 4, fetchedAt = Instant.EPOCH)
+        assertTrue(snapshot.hasAllBranches)
+        assertEquals(
+            mapOf("main" to listOf(1 to null, 2 to 1, 4 to null), "release" to listOf(3 to null)),
+            snapshot.mergeQueues().associate { queue ->
+                queue.baseBranch to queue.slots.map { it.candidate.number to it.waitsFor }
+            },
+        )
+        assertEquals(emptyList<MergeQueue>(), snapshot.mergeQueues("acme/outro"))
+
+        val old = PullDashboardSnapshot(items(node(1)), totalCount = 1, fetchedAt = Instant.EPOCH)
+        assertFalse(old.hasAllBranches)
+        assertEquals(emptyList<MergeQueue>(), old.mergeQueues())
+    }
+
     @Test fun overviewPointsToBottleneckAndRepositoriesWithoutCi() {
         val failing = rollup("FAILURE", success = 0, failure = 1)
         val overview =

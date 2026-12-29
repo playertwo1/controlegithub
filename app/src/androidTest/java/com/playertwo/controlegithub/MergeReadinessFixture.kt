@@ -20,7 +20,7 @@ internal data class MergeReadinessFixture(
             else -> null
         }
 
-    private fun pullRequest(): String {
+    fun pullRequest(): String {
         val nodes =
             checks.map { (name, conclusion) ->
                 JSONObject()
