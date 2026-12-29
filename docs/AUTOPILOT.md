@@ -54,6 +54,9 @@ A primeira linha que se aplica vence.
 PR vermelho não trava os outros da fila. Prioridade não passa na frente da ordem, a
 não ser por escolha registrada do usuário.
 
+O merge manual no app também fica bloqueado sem checks e com branch atrasada
+(decisão do proprietário, 2026-12-29; entra na C33.2).
+
 ## Notas por fatia
 
 | Fatia | Pontos que o contrato precisa cobrir | Referência |

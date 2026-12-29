@@ -796,7 +796,7 @@
         "C33.1"
       ],
       "status": "READY",
-      "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto e todas as combinações têm teste.",
+      "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto, o merge manual fica bloqueado sem checks e com branch atrasada, e todas as combinações têm teste.",
       "contract": "plan/contracts/C33.2.md",
       "evidence": null,
       "blocked_reason": null
