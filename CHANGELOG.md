@@ -19,6 +19,8 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - No detalhe do pull request, "Pronto" passa a exigir que todas as regras tenham sido lidas e aprovadas. Se algo não puder ser lido, o app diz que não foi possível confirmar.
 - No Painel de PRs, "Pronto p/ merge" também depende da resposta do GitHub sobre o merge. Uma branch atrasada só aparece no cartão quando a base exige atualização; "Por que parou" mostra o atraso sempre.
 
+## [2.14.3] — 2026-12-29
+
 ### Corrigido
 
 - Merge de pull request: o app só envia o pedido com o commit carregado na tela. Sem commit confirmado, nada é enviado e a tela pede para atualizar.

@@ -7,7 +7,7 @@
 
 ## Não publicado — Trava do merge (C33.1, 2026-12-29)
 
-- Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.2`.
+- Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.3`.
 - O app e o workflow do Stitch só fazem merge do commit cujos dados foram lidos. O workflow segue desligado manualmente no GitHub desde 2026-12-22.
 - C33.1 está `DONE`: a regra da `main` exige `build` e `instrumented` (verificado pela API em 2026-12-29) e o estado final passou por auditoria independente.
 - Material para execução: contratos de C33.2, C34.1, C34.2 e C41.1 a C41.6, desenho técnico em `docs/AUTOPILOT.md`, prompt em `docs/prompts/EXECUTAR_ROADMAP.md` e 33 animações de referência em `docs/design/movimento/`. São maquetes: nenhuma dessas telas ou animações foi implementada no app.
