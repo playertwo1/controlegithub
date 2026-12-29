@@ -675,6 +675,7 @@ class GitHubRepositoryDetailScreenTest {
                 compose.onAllNodesWithTag("create_issue_title_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Nova issue pela tela de demandas")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
             compose.waitUntil(10_000) {

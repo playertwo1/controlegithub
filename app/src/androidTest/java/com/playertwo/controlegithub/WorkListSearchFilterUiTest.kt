@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +58,7 @@ class WorkListSearchFilterUiTest {
                 api.requests.any { it.contains("/search/issues?q=") && it.contains("login") }
             }
 
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("issues_filter_label").performClick()
             compose.onNodeWithTag("issues_label_dialog_option_bug").performClick()
             compose.waitUntil(10_000) {
@@ -221,9 +223,9 @@ class WorkListSearchFilterUiTest {
                         } catch (_: Exception) {
                             break
                         }
-                    socket.use { client ->
+                    socket.serve { client ->
                         val reader = BufferedReader(InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8))
-                        val requestLine = reader.readLine() ?: return@use
+                        val requestLine = reader.readLine() ?: return@serve
                         requests.add(requestLine)
                         while (true) {
                             val header = reader.readLine()

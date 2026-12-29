@@ -18,6 +18,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class CreateIssueUiTest {
@@ -60,6 +62,7 @@ class CreateIssueUiTest {
 
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Bug critico no app")
             compose.onNodeWithTag("create_issue_body_input").performTextInput("Passos para reproduzir o bug")
+            Espresso.closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
 
             compose.onNodeWithTag("create_issue_submit_button").assertIsEnabled()
             compose.onNodeWithTag("create_issue_submit_button").performClick()
@@ -82,10 +85,11 @@ class CreateIssueUiTest {
 
     @Test
     fun createIssueAntiDoubleTapDisablesButtonDuringSubmission() {
+        val responseGate = CountDownLatch(1)
         CreateIssueMockServer(
             responseStatus = 201,
             responseBody = """{"id":1,"number":1,"title":"T","state":"open","html_url":"https://github.com/acme/app/issues/1"}""",
-            delayMillis = 1_500,
+            responseGate = responseGate,
         ).use { server ->
             val client = server.client()
             var createdIssue: GitHubIssue? = null
@@ -104,11 +108,13 @@ class CreateIssueUiTest {
             }
 
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Teste anti-duplo clique")
+            Espresso.closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
             // Button should immediately show progress indicator and become disabled
             compose.onNodeWithTag("create_issue_progress").assertIsDisplayed()
             compose.onNodeWithTag("create_issue_submit_button").assertIsNotEnabled()
+            responseGate.countDown()
 
             compose.waitUntil(10_000) {
                 createdIssue != null
@@ -439,7 +445,7 @@ class CreateIssueUiTest {
     private class CreateIssueMockServer(
         private val responseStatus: Int,
         private val responseBody: String,
-        private val delayMillis: Long = 0,
+        private val responseGate: CountDownLatch? = null,
         private val labelsStatus: Int = 200,
         private val labelsResponseBody: String = "[]",
         private val assigneesResponseBody: String = "[]",
@@ -452,7 +458,7 @@ class CreateIssueUiTest {
                 while (!server.isClosed) {
                     runCatching {
                         server.accept().use { socket ->
-                            if (delayMillis > 0) Thread.sleep(delayMillis)
+                            responseGate?.await(30, TimeUnit.SECONDS)
 
                             val input = socket.getInputStream()
                             val firstLine = readAsciiLine(input)

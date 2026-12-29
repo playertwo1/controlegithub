@@ -449,7 +449,7 @@ class PullRequestInlineCommentsUiTest {
                         } catch (_: Exception) {
                             break
                         }
-                    clientSocket.use { handle(it) }
+                    clientSocket.serve { handle(it) }
                 }
             }.apply { isDaemon = true }
 

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,10 +20,16 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class EditAndCommentIssueUiTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val clearedInput =
+        hasTestTag("issue_comment_input") and
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(""))
 
     private fun fixtureSession() =
         GitHubSession(
@@ -66,19 +73,16 @@ class EditAndCommentIssueUiTest {
             }
 
             compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Comentario teste 123")
-            compose.waitForIdle()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().assertIsEnabled()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
+            // O texto também está no campo enquanto o envio não termina: só o campo vazio prova a resposta.
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentario teste 123").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(clearedInput).fetchSemanticsNodes().isNotEmpty()
             }
-
-            // Input is cleared
-            compose
-                .onNodeWithTag("issue_comment_input")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+            compose.onNodeWithText("Comentario teste 123").assertExists()
 
             val postReq = server.requests.first { it.firstLine.startsWith("POST") }
             assertTrue(postReq.firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/18/comments"))
@@ -89,7 +93,8 @@ class EditAndCommentIssueUiTest {
 
     @Test
     fun commentAntiDoubleTapDisablesButtonDuringSubmission() {
-        EditCommentMockServer(postDelayMillis = 1_500).use { server ->
+        val postGate = CountDownLatch(1)
+        EditCommentMockServer(postGate = postGate).use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -110,7 +115,7 @@ class EditAndCommentIssueUiTest {
             }
 
             compose.onNodeWithTag("issue_comment_input").performScrollTo().performTextInput("Comentario lento")
-            compose.waitForIdle()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(15_000) {
@@ -121,11 +126,14 @@ class EditAndCommentIssueUiTest {
                         .config
                         .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
+            compose.onNodeWithTag("issue_comment_submit_button").assertIsNotEnabled()
+            postGate.countDown()
 
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentario lento").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(clearedInput).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithText("Comentario lento").assertExists()
 
             assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
         }
@@ -157,7 +165,7 @@ class EditAndCommentIssueUiTest {
                 .onNodeWithTag("issue_comment_input")
                 .performScrollTo()
                 .performTextInput("Rascunho importante que nao pode perder")
-            compose.waitForIdle()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             compose.waitUntil(15_000) {
@@ -202,6 +210,7 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_edit_title_input").performTextInput("Titulo Atualizado 42")
             compose.onNodeWithTag("issue_edit_body_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_body_input").performTextInput("Descricao Atualizada 42")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
 
             compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
 
@@ -250,6 +259,7 @@ class EditAndCommentIssueUiTest {
 
             compose.onNodeWithTag("issue_edit_title_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_title_input").performTextInput("Titulo Falha 403")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
 
             compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
 
@@ -296,6 +306,7 @@ class EditAndCommentIssueUiTest {
                 compose.onAllNodesWithTag("issue_edit_title_input").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("issue_edit_title_input").performTextClearance()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("issue_edit_save_button").performScrollTo().performClick()
             compose.onNodeWithText("O título da issue não pode ficar em branco.").assertIsDisplayed()
             assertEquals(0, server.requests.count { it.firstLine.startsWith("PATCH") })
@@ -375,6 +386,7 @@ class EditAndCommentIssueUiTest {
             }
             compose.onNodeWithTag("issue_edit_body_input").performTextClearance()
             compose.onNodeWithTag("issue_edit_body_input").performTextInput("Texto alterado sem salvar")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.waitUntil(15_000) { runBlocking { store.load(editDraftKey) } == "Texto alterado sem salvar" }
 
             compose.onNodeWithTag("issue_edit_cancel_button").performScrollTo().performClick()
@@ -418,7 +430,7 @@ class EditAndCommentIssueUiTest {
     private class EditCommentMockServer(
         private val postStatus: Int = 201,
         private val patchStatus: Int = 200,
-        private val postDelayMillis: Long = 0,
+        private val postGate: CountDownLatch? = null,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -486,7 +498,7 @@ class EditAndCommentIssueUiTest {
                                 }
 
                                 firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/18/comments") -> {
-                                    if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
+                                    postGate?.await(30, TimeUnit.SECONDS)
                                     status = postStatus
                                     statusText = if (postStatus == 201) "Created" else "Forbidden"
                                     responseBody =

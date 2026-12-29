@@ -115,8 +115,10 @@ class NavigationStateAndSafeguardsUiTest {
                 }
             }
 
+            // Perfil e resumo chegam depois e empurram a seção para baixo.
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("clear_recent_repositories_button").fetchSemanticsNodes().isNotEmpty()
+                listOf("Sair da conta", "RESUMO DIÁRIO").all { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } &&
+                    compose.onAllNodesWithTag("clear_recent_repositories_button").fetchSemanticsNodes().isNotEmpty()
             }
 
             // Cancel preserves recent history
@@ -129,6 +131,7 @@ class NavigationStateAndSafeguardsUiTest {
 
             // Confirm clears recent history
             compose.onNodeWithTag("clear_recent_repositories_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("Limpar histórico?").isDisplayed() }
             compose.onNodeWithTag("confirm_clear_recent_repositories_button").performClick()
             compose.waitUntil(10_000) { recentStore.clearCount == 1 }
             assertEquals(1, recentStore.clearCount)
@@ -487,8 +490,9 @@ class NavigationStateAndSafeguardsUiTest {
             }
         }
 
+        // Enquanto o Markdown é interpretado, a tela mostra o texto bruto, que ainda não tem link.
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Documentação externa", substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Consulte a Documentação externa.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Documentação externa", substring = true).performClick()
         compose.waitUntil(10_000) {

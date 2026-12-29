@@ -90,12 +90,17 @@ por ele.
 
 | Antes de | Decidir |
 |---|---|
-| C35.1 | Tecnologia do worker (comparar duas opções) e conta usada para ler o GitHub |
+| C35.1 | Conta usada para ler o GitHub (proposta: a do proprietário, com token separado só de leitura) |
 | C36.1 | Repositório piloto e se o merge continua apagando a branch |
 | C36.2 | Autorização para reescrever branches de PR próprias |
 | C37.1 | Quais repositórios privados podem ser testados no PC |
 | C38.2 | Modelo, limite de gasto diário e mensal |
 | C40.1 | Uso da chave de assinatura e onde ela fica |
+
+Decidido em 2026-12-29: o worker é **Kotlin/JVM**, para o app e o PC usarem o mesmo
+código da regra de merge. Rust gasta cerca de 60 MB a menos de memória, mas exigiria
+escrever a regra duas vezes. Por isso a função de decisão da C33.2 não pode depender
+de Android nem de Compose.
 
 Fora do roadmap: vários agentes no mesmo PR, fechamento automático de PRs e código
 privado em IA na nuvem.

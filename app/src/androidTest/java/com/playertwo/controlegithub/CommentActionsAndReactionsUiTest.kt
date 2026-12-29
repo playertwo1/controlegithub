@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -88,6 +89,7 @@ class CommentActionsAndReactionsUiTest {
 
             compose.onNodeWithTag("comment_edit_input").performTextClearance()
             compose.onNodeWithTag("comment_edit_input").performTextInput("Comentario editado com sucesso")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("comment_edit_save").performClick()
 
             compose.waitUntil(10_000) {
@@ -200,6 +202,7 @@ class CommentActionsAndReactionsUiTest {
             compose.onNodeWithTag("comment_edit_action_101").performClick()
             compose.onNodeWithTag("comment_edit_input").performTextClearance()
             compose.onNodeWithTag("comment_edit_input").performTextInput("Rascunho alterado")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("comment_edit_cancel").performClick()
 
             compose.onNodeWithTag("comment_edit_discard_dialog").assertIsDisplayed()
@@ -277,6 +280,7 @@ class CommentActionsAndReactionsUiTest {
             compose.onNodeWithTag("comment_menu_101").performClick()
             compose.onNodeWithTag("comment_edit_action_101").performClick()
             compose.onNodeWithTag("comment_edit_input").performTextClearance()
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("comment_edit_save").performClick()
             compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
 
@@ -381,7 +385,7 @@ class CommentActionsAndReactionsUiTest {
             )
 
         private fun handle(client: java.net.Socket) {
-            client.use { conn ->
+            client.serve { conn ->
                 val input = conn.getInputStream()
                 val firstLine = readLine(input) ?: return
                 var contentLength = 0
