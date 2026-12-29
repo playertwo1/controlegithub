@@ -7,6 +7,7 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 ALVO=$(adb shell pm list instrumentation | tr -d '\r' | sed -n "s/instrumentation:\(.*\) (target.*/\1/p" | grep "$P" | head -1)
 E=$P.EditAndCommentIssueUiTest; A=$P.GitHubActionsRunControlsUiTest; N=$P.NavigationStateAndSafeguardsUiTest; C=$P.CommentActionsAndReactionsUiTest
 L="$E#commentSuccessSubmitsPostAppendsToUiAndClearsInput,$E#editIssueFailurePreservesDraftAndDisplaysError,$E#commentFailurePreservesDraftTextAndDisplaysError,$E#commentAntiDoubleTapDisablesButtonDuringSubmission,$A#activeWorkflowDispatchesOnSelectedBranchAndRefreshesRuns,$A#workflowDispatchSupportsCustomRefAndTypedInputsValidation,$P.WorkListSearchFilterUiTest#issuesScreenSearchesFiltersAndResetsEmptyState,$N#clearRecentHistoryOnHomeRequiresConfirmation,$N#markdownExternalLinkDialogSurvivesStateRestoration,$P.GitHubActionsScreenTest#pendingCancelDialogAndFeedbackBannerSurviveStateRestoration,$C#commentEditSheetDismissGuardsUnsavedChangesAndClosesImmediatelyWhenUnchanged,$C#commentActionsPreservesEditSheetInputAndErrorsAcrossStateRestoration,$P.GitHubRepositoryDetailScreenTest#creatingIssueFromRepositoryWorkScreenPreservesTabFilterRefreshesAndOpensCreatedIssue"
+L="$L,$E#editIssueSuccessSubmitsPatchAndUpdatesHeader,$E#mutationGuardEmptyValidation,$E#editIssueCancelPromptsWhenDirtyDeletesDraftAndCleanExitSkipsDialog,$P.CreatePullRequestCommentUiTest,$P.CreateIssueUiTest,$C#overflowMenuIsAuthorGatedAndEditUpdatesComment,$P.NavigationTest#creatingIssueFromRepositoryWorkPushesRouteAndRefreshesOnSubmit"
 fim=$((SECONDS + 840)); n=0; : > saida.txt
 while [ $SECONDS -lt $fim ]; do
   n=$((n + 1)); adb logcat -c
@@ -18,4 +19,4 @@ while [ $SECONDS -lt $fim ]; do
     grep "Process crashed" r.txt >> saida.txt
   fi
 done
-echo "RESUMO rodadas=$n"; grep -v '^== D' saida.txt | sort | uniq -c
+echo "RESUMO rodadas=$n ok=$(tail -3 r.txt | tr "\n" " ")"; grep -v '^== D' saida.txt | sort | uniq -c

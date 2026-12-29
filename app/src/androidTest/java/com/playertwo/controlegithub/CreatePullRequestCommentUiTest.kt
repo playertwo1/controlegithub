@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -16,6 +17,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class CreatePullRequestCommentUiTest {
     @get:Rule
@@ -63,6 +66,7 @@ class CreatePullRequestCommentUiTest {
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input").performTextInput("Excelente PR! LGTM")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
             compose.onNodeWithTag("pr_comment_submit_button").assertIsEnabled()
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
@@ -94,7 +98,8 @@ class CreatePullRequestCommentUiTest {
 
     @Test
     fun commentAntiDoubleTapDisablesButtonDuringSubmission() {
-        PullRequestCommentMockServer(postDelayMillis = 1_500).use { server ->
+        val postGate = CountDownLatch(1)
+        PullRequestCommentMockServer(postGate = postGate).use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -117,6 +122,7 @@ class CreatePullRequestCommentUiTest {
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input").performTextInput("Comentário lento PR")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
@@ -128,6 +134,8 @@ class CreatePullRequestCommentUiTest {
                         .config
                         .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
+            compose.onNodeWithTag("pr_comment_submit_button").assertIsNotEnabled()
+            postGate.countDown()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
@@ -175,6 +183,7 @@ class CreatePullRequestCommentUiTest {
             }
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_input"))
             compose.onNodeWithTag("pr_comment_input").performTextInput("Rascunho que nao pode sumir")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
@@ -266,7 +275,7 @@ class CreatePullRequestCommentUiTest {
 
     private class PullRequestCommentMockServer(
         private val postStatus: Int = 201,
-        private val postDelayMillis: Long = 0,
+        private val postGate: CountDownLatch? = null,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -359,7 +368,7 @@ class CreatePullRequestCommentUiTest {
                                 }
 
                                 firstLine.startsWith("POST /repos/owner/project/issues/27/comments") -> {
-                                    if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
+                                    postGate?.await(30, TimeUnit.SECONDS)
                                     status = postStatus
                                     statusText = if (postStatus == 201) "Created" else "Forbidden"
                                     responseBody =

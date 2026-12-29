@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -534,6 +535,7 @@ class AuthenticatedNavigationTest {
             compose.onNodeWithTag("repo_work_new_issue_button").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Nova issue criada")
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
             compose.waitUntil(10_000) {

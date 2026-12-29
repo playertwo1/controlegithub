@@ -60,6 +60,7 @@ class CreateIssueUiTest {
 
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Bug critico no app")
             compose.onNodeWithTag("create_issue_body_input").performTextInput("Passos para reproduzir o bug")
+            Espresso.closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
 
             compose.onNodeWithTag("create_issue_submit_button").assertIsEnabled()
             compose.onNodeWithTag("create_issue_submit_button").performClick()
@@ -104,6 +105,7 @@ class CreateIssueUiTest {
             }
 
             compose.onNodeWithTag("create_issue_title_input").performTextInput("Teste anti-duplo clique")
+            Espresso.closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("create_issue_submit_button").performClick()
 
             // Button should immediately show progress indicator and become disabled
