@@ -108,6 +108,16 @@ repositórios e pull requests são **fictícios**.
 Para refazer: rode a classe com o argumento `referenceImages=true` e copie os
 arquivos `painel-prs-*.png` da pasta externa do app.
 
+## Movimento e telas do Autopilot
+
+[32 animações de referência](movimento/README.md): 22 para as telas atuais e 10 para
+o Autopilot, com gatilho, tempo, arquivo e fatia do roadmap. São maquetes com dados
+fictícios, não capturas.
+
+| Fila viva | Segurar para integrar | Checks chegando |
+|---|---|---|
+| ![Fila do Autopilot integrando um PR](movimento/23-fila.webp) | ![Botão que enche enquanto é segurado](movimento/25-segurar.webp) | ![Checks trocando espera por resultado](movimento/12-detalhe-pr.webp) |
+
 ## Fluxos e interpretação
 
 Entrada → código → conta → painel. Repos → filtros → detalhe → atividade/Actions.

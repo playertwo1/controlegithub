@@ -3,8 +3,8 @@
 Objetivo: um aplicativo Android que permita conectar uma conta GitHub, acompanhar
 repositórios e trabalho, executar as ações previstas e usar versões assinadas
 com recuperação de erros, privacidade e evidência de funcionamento real. C00–C20
-compõem a versão 1.0; C21–C32 registram a evolução posterior e C33–C40 levam o
-Autopilot à versão 3.0 e além.
+compõem a versão 1.0; C21–C32 registram a evolução posterior, C33–C40 levam o
+Autopilot à versão 3.0 e além e C41 dá movimento às telas.
 
 Este documento define o aceite agregado. A execução usa as tarefas de
 [plan/tasks.json](plan/tasks.json) e o [protocolo de execução](docs/EXECUTION.md).
@@ -563,6 +563,28 @@ código privado para IA na nuvem. Antes da onda 2, o proprietário decide o PC e
 conta do worker, o repositório piloto e se o merge continua apagando a branch.
 Antes da onda 3, decide limite de gasto com IA, repositórios privados liberados e
 uso da chave de assinatura.
+
+Desenho técnico, invariantes e o que decidir antes de cada onda:
+[docs/AUTOPILOT.md](docs/AUTOPILOT.md).
+
+## F7 — Movimento no app
+
+Pedido pelo proprietário em 2026-12-29. Pode andar em paralelo à F6, desde que haja
+uma só tarefa `IN_PROGRESS` por cópia de trabalho. C41 fecha quando as seis fatias
+passam. Regras, tempos e referências: [movimento](docs/design/movimento/README.md).
+
+| Tarefa | Entrega | Depende de |
+|---|---|---|
+| C41.1 | Base de movimento, menu e troca de tela | C32.1 |
+| C41.2 | Entrada, Início, falha e sem conexão | C41.1 |
+| C41.3 | Repositórios, código e releases | C41.1 |
+| C41.4 | Issues e Kanban | C41.1 |
+| C41.5 | Pull requests e motivo do bloqueio | C41.1 e C33.2 |
+| C41.6 | Avisos, Actions e aparência | C41.1 |
+
+As animações das telas do Autopilot são entregues junto com cada fatia da F6,
+exceto a do motivo do bloqueio, que fica na C41.5. Funções novas sugeridas nas
+maquetes não estão autorizadas; a lista está na coluna "Hoje no app".
 
 ## Execução e refinamento
 

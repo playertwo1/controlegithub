@@ -795,9 +795,9 @@
       "depends_on": [
         "C33.1"
       ],
-      "status": "PLANNED",
+      "status": "READY",
       "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto e todas as combinações têm teste.",
-      "contract": null,
+      "contract": "plan/contracts/C33.2.md",
       "evidence": null,
       "blocked_reason": null
     },
@@ -808,9 +808,9 @@
       "depends_on": [
         "C33.2"
       ],
-      "status": "PLANNED",
+      "status": "READY",
       "acceptance": "Ordem por repositório e base, do mais antigo ao mais novo entre os elegíveis; a ordem se mantém ao reabrir e cada PR pulado mostra o motivo.",
-      "contract": null,
+      "contract": "plan/contracts/C34.1.md",
       "evidence": null,
       "blocked_reason": null
     },
@@ -821,9 +821,9 @@
       "depends_on": [
         "C34.1"
       ],
-      "status": "PLANNED",
+      "status": "READY",
       "acceptance": "O usuário aprova um PR por vez e pode atualizar a branch; depois de cada merge tudo é relido antes de liberar o próximo.",
-      "contract": null,
+      "contract": "plan/contracts/C34.2.md",
       "evidence": null,
       "blocked_reason": null
     },
@@ -956,6 +956,85 @@
       "status": "PLANNED",
       "acceptance": "Gera APK e, depois, EXE e firmware ESP32, publicando só após aprovação; tag nunca é reescrita e assinatura errada não publica.",
       "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.1",
+      "checkpoint": "C41",
+      "title": "Base de movimento, menu e troca de tela",
+      "depends_on": [
+        "C32.1"
+      ],
+      "status": "READY",
+      "acceptance": "Durações e curvas em um só arquivo; menu desliza, detalhe abre e volta com direção, posição da lista preservada e escala de animação 0 respeitada.",
+      "contract": "plan/contracts/C41.1.md",
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.2",
+      "checkpoint": "C41",
+      "title": "Movimento na entrada, no Início e nas falhas",
+      "depends_on": [
+        "C41.1"
+      ],
+      "status": "READY",
+      "acceptance": "Primeira carga sem salto de layout; erro e falta de conexão abrem e recolhem sem cobrir a última leitura.",
+      "contract": "plan/contracts/C41.2.md",
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.3",
+      "checkpoint": "C41",
+      "title": "Movimento em repositórios, código e releases",
+      "depends_on": [
+        "C41.1"
+      ],
+      "status": "READY",
+      "acceptance": "Favorito, filtro, pastas, busca e download animam mudança real; progresso segue bytes recebidos.",
+      "contract": "plan/contracts/C41.3.md",
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.4",
+      "checkpoint": "C41",
+      "title": "Movimento em issues e Kanban",
+      "depends_on": [
+        "C41.1"
+      ],
+      "status": "READY",
+      "acceptance": "Filtro, comentário, reação e mudança de coluna animam sem antecipar resultado, com caminho acessível para mover cartão.",
+      "contract": "plan/contracts/C41.4.md",
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.5",
+      "checkpoint": "C41",
+      "title": "Movimento em pull requests",
+      "depends_on": [
+        "C33.2",
+        "C41.1"
+      ],
+      "status": "READY",
+      "acceptance": "Resumo, checks, diff e motivo do bloqueio animam sem antecipar veredito nem travar diff grande.",
+      "contract": "plan/contracts/C41.5.md",
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C41.6",
+      "checkpoint": "C41",
+      "title": "Movimento em avisos, Actions e aparência",
+      "depends_on": [
+        "C41.1"
+      ],
+      "status": "READY",
+      "acceptance": "Aviso lido, jobs da execução e troca de tema animam sem perder posição nem informação.",
+      "contract": "plan/contracts/C41.6.md",
       "evidence": null,
       "blocked_reason": null
     }
