@@ -136,7 +136,7 @@ Configure também o ambiente protegido `release` em **Settings → Environments*
 
 ### Fluxo de publicação e dry-run
 
-1. Atualize `versionCode` e `versionName` em `app/build.gradle.kts` e crie `docs/RELEASE_NOTES_v<versao>.md`.
+1. Atualize `versionCode` e `versionName` em `app/build.gradle.kts` e crie `docs/RELEASE_NOTES_v<versao>.md`. Leve a mudança à `main` por pull request: com `build` e `instrumented` obrigatórios, o push direto é recusado.
 2. (Opcional) Execute `.github/workflows/release.yml` manualmente via **Actions → Release → Run workflow** com `dry_run = true` para validar build, assinatura, verificação e atestação sem publicar uma release pública.
 3. Crie e envie a tag `v<versao>` (`git tag v<versao> && git push origin v<versao>`) e aprove o ambiente `release` quando solicitado.
 

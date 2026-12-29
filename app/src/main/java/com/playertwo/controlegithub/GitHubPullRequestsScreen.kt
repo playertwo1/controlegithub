@@ -867,6 +867,12 @@ internal fun GitHubPullRequestDetailScreen(
                                                     prActionError = "Não é possível mesclar no modo offline."
                                                 }
 
+                                                MergePullRequestResult.MissingHeadSha -> {
+                                                    prActionError =
+                                                        "O commit deste pull request não foi confirmado. " +
+                                                        "Atualize a tela antes de mesclar."
+                                                }
+
                                                 is MergePullRequestResult.Failure -> {
                                                     prActionError =
                                                         mergePullRequestErrorMessage(result.error, result.statusCode)

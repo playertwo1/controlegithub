@@ -14,6 +14,8 @@ Referências oficiais: [princípios One UI](https://developer.samsung.com/one-ui
 [acessibilidade](https://developer.samsung.com/one-ui/accessibility/layout-and-typo.html).
 Inspiração em hierarquia, legibilidade e alcance; sem afiliação com Samsung.
 
+Animações: [regras, tempos e referências por tela](design/movimento/README.md).
+
 ## Contrato do menu
 
 Quatro destinos na mesma ordem: **Início, Repos, Trabalho, Avisos**. Não adicionar

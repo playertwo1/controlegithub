@@ -1,9 +1,11 @@
 # Como executar o roadmap
 
-O ROADMAP define o produto e o aceite dos checkpoints C00–C25. O backlog
+O ROADMAP define o produto e o aceite dos checkpoints C00–C41. O backlog
 `plan/tasks.json` é a única fonte de IDs, dependências e estados das tarefas.
 PROJECT_STATE registra evidências e limitações observadas, sem duplicar estados.
 Os checkpoints agregam tarefas; não são a unidade de implementação.
+
+Para pedir a execução a uma IA, use o [prompt pronto](prompts/EXECUTAR_ROADMAP.md).
 
 ## Seleção e contexto
 

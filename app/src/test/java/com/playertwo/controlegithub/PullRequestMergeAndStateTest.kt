@@ -148,6 +148,29 @@ class PullRequestMergeAndStateTest {
         }
 
     @Test
+    fun mergePullRequestWithoutValidHeadShaNeverReachesTheNetwork() {
+        for (invalidSha in listOf("", "   ", "main", sampleSha.dropLast(1), sampleSha + "0")) {
+            fixture(200, """{"sha":"$sampleSha","merged":true}""").use { fixture ->
+                val result =
+                    mergePullRequest(
+                        client = fixture.client(),
+                        accessToken = "test-token",
+                        request =
+                            PullRequestMergeRequest(
+                                repository = "playertwo1/controlegithub",
+                                pullNumber = 42,
+                                mergeMethod = PullRequestMergeMethod.SQUASH,
+                                headSha = invalidSha,
+                            ),
+                    )
+
+                assertEquals("headSha '$invalidSha'", MergePullRequestResult.MissingHeadSha, result)
+                assertEquals(0, fixture.requestCount)
+            }
+        }
+    }
+
+    @Test
     fun mergePullRequestHandlesHttp401_403_405_409_422() {
         val cases =
             listOf(
