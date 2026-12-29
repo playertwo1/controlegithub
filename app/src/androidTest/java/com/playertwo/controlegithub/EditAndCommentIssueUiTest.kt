@@ -70,15 +70,15 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().assertIsEnabled()
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
+            // O texto também está no campo enquanto o envio não termina: só o campo vazio prova a resposta.
+            val clearedInput =
+                hasTestTag("issue_comment_input") and
+                    SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(""))
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentario teste 123").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(clearedInput).fetchSemanticsNodes().isNotEmpty()
             }
-
-            // Input is cleared
-            compose
-                .onNodeWithTag("issue_comment_input")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+            compose.onNodeWithText("Comentario teste 123").assertExists()
 
             val postReq = server.requests.first { it.firstLine.startsWith("POST") }
             assertTrue(postReq.firstLine.startsWith("POST /repos/fixture-owner/fixture-repo/issues/18/comments"))

@@ -318,11 +318,12 @@ class GitHubActionsRunControlsUiTest {
                 },
             )
             assertTrue(server.requestBodies.any { it.contains("\"ref\":\"release\"") })
-            assertTrue(
+            // O aviso aparece antes de a recarga das execuções chegar ao servidor.
+            compose.waitUntil(10_000) {
                 server.requests.count {
                     it.startsWith("GET /repos/playertwo1/controlegithub/actions/workflows/42/runs")
-                } >= 2,
-            )
+                } >= 2
+            }
         }
     }
 
