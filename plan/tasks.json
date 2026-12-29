@@ -795,7 +795,7 @@
       "depends_on": [
         "C33.1"
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto, merge manual arriscado exige aviso e confirmação deliberada, e todas as combinações têm teste.",
       "contract": "plan/contracts/C33.2.md",
       "evidence": "docs/evidence/C33.2.md",
