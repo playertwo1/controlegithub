@@ -45,8 +45,8 @@ class ResponsiveLayoutStructureTest {
     fun activeSessionAppearanceOverlayDoesNotDuplicateScaffoldPadding() {
         val source = appFile("src/main/java/com/playertwo/controlegithub/MainActivity.kt").readText()
         val overlayPattern =
-            """if\s*\(\s*activeSession\s*!=\s*null\s*\)\s*\{?\s*""" +
-                """Box\(\s*Modifier\.padding\(padding\)\.fillMaxSize\(\)\s*\)"""
+            """if\s*\(\s*activeSession\s*!=\s*null\s*\)\s*\{\s*""" +
+                """RouteLayers\([^{]*Modifier\.padding\(padding\)\.fillMaxSize\(\)"""
         val overlayMatch = Regex(overlayPattern).find(source)
         val overlayStart = overlayMatch?.range?.first ?: -1
         val overlayEnd = if (overlayStart >= 0) source.indexOf("if (logoutConfirm)", startIndex = overlayStart) else -1

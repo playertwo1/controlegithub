@@ -697,6 +697,84 @@ private class NavigationMemoryCacheStore : GitHubCacheStore {
     }
 }
 
+/** O app de verdade no meio da volta, com a escala de animação que a CI desliga. */
+class NavigationMotionInAppTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(FixedScale(1f))
+
+    @Test fun backShowsTheListAndTheMenuWhileTheDetailSlidesOut() {
+        NavigationFixtureApi(includeSampleRepository = true).use { api ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apiClient = GitHubHttpClient(api.baseUri)
+            val favoritesStore = DataStoreRepositoryFavoritesStore(context)
+            val favoriteOperations = kotlinx.coroutines.sync.Mutex()
+            val session =
+                GitHubSession(
+                    GitHubUser("fixture-user", "https://github.com/fixture-user"),
+                    SessionCredentials("fixture-token"),
+                )
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    ControleApp(
+                        themeMode = AppThemeMode.LIGHT,
+                        preferenceError = false,
+                        apiClient = apiClient,
+                        favoritesStore = favoritesStore,
+                        favoriteOperations = favoriteOperations,
+                        session = session,
+                        sessionRestoring = false,
+                        sessionRetry = false,
+                        sessionStorageError = false,
+                        favoriteCleanupError = false,
+                        onRetrySession = {},
+                        onRetrySessionCleanup = {},
+                        onConnected = { true },
+                        onSessionExpired = {},
+                        onLogout = {},
+                        onThemeModeChange = {},
+                        recentRepositoriesStore = NoRecentRepositories,
+                    )
+                }
+            }
+            val repositories = hasText("Repos") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            compose.onNode(repositories).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("repo_card_101").fetchSemanticsNodes().isNotEmpty()
+            }
+            val before = compose.onNodeWithTag("repo_card_101").fetchSemanticsNode().positionInRoot
+            compose.onNodeWithTag("repo_card_101").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Voltar aos repositórios").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithContentDescription("Voltar aos repositórios").assertDoesNotExist()
+            compose.onNode(repositories).assertIsSelected()
+            val returning = compose.onNodeWithTag("repo_card_101").fetchSemanticsNode().positionInRoot
+            assertTrue("$returning", returning.x < before.x)
+
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            assertTrue(before == compose.onNodeWithTag("repo_card_101").fetchSemanticsNode().positionInRoot)
+        }
+    }
+}
+
+/** O histórico real insere uma seção acima dos cartões quando a visita é gravada, e mudaria a posição medida. */
+private object NoRecentRepositories : RecentRepositoriesStore {
+    override suspend fun load(accountLogin: String) = emptyList<RecentRepositoryEntry>()
+
+    override suspend fun recordVisit(
+        accountLogin: String,
+        entry: RecentRepositoryEntry,
+    ) = emptyList<RecentRepositoryEntry>()
+
+    override suspend fun clear(accountLogin: String) = Unit
+}
+
 private class NavigationFixtureApi(
     private val includeSampleRepository: Boolean = false,
     private val includeRepositoryWorkIssues: Boolean = false,

@@ -966,10 +966,10 @@
       "depends_on": [
         "C32.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Durações e curvas em um só arquivo; menu desliza, detalhe abre e volta com direção, posição da lista preservada e escala de animação 0 respeitada.",
       "contract": "plan/contracts/C41.1.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C41.1.md",
       "blocked_reason": null
     },
     {

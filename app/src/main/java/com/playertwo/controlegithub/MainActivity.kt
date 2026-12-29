@@ -575,34 +575,11 @@ internal fun ControleApp(
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
         if (shouldShowFloatingBottomBar(started = started, appearanceOpen = appearanceOpen, hasRoutes = routeStack.isNotEmpty(), keyboardOpen = keyboardOpen)) {
-            Box(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                        val labels = listOf("Início", "Repos", "Trabalho", "Avisos")
-                        val icons = listOf(Icons.Outlined.Home, AppIcons.Folder, Icons.Outlined.CheckCircle, Icons.Outlined.Notifications)
-                        labels.forEachIndexed { index, label ->
-                            NavigationBarItem(
-                                selected = page == index,
-                                onClick = {
-                                    page = index
-                                    selectedName = null
-                                    workAreaPullRequests = false
-                                    workAreaKanban = false
-                                },
-                                icon = { Icon(icons[index], contentDescription = null) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                }
+            FloatingNavigationBar(page) { index ->
+                page = index
+                selectedName = null
+                workAreaPullRequests = false
+                workAreaKanban = false
             }
         }
     }) { padding ->
@@ -629,8 +606,10 @@ internal fun ControleApp(
         ) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()) {
+                    // O menu some quando há tela por cima: sem guardar o espaço dele, a lista no fim perderia o lugar.
+                    val basePadding = padding.keptWhile(routeStack.isNotEmpty() || appearanceOpen)
                     Box(
-                        Modifier.fillMaxSize().then(
+                        Modifier.fillMaxSize().routeLayer(isCovered = routeStack.isNotEmpty()).tabFade(page).then(
                             if (routeStack.isNotEmpty() || appearanceOpen) {
                                 Modifier.clearAndSetSemantics { }
                             } else {
@@ -640,7 +619,7 @@ internal fun ControleApp(
                     ) {
                         if (!started) {
                             Welcome(
-                                Modifier.padding(padding),
+                                Modifier.padding(basePadding),
                                 sessionRestoring,
                                 sessionRetry,
                                 sessionStorageError,
@@ -652,7 +631,7 @@ internal fun ControleApp(
                             )
                         } else if (page == 1 && selected == null) {
                             GitHubRepositoriesScreen(
-                                modifier = Modifier.padding(padding),
+                                modifier = Modifier.padding(basePadding),
                                 client = apiClient,
                                 session = session,
                                 sessionRestoring = sessionRestoring,
@@ -675,7 +654,7 @@ internal fun ControleApp(
                             )
                         } else if (page == 0 && selected == null && session != null) {
                             GitHubHomeScreen(
-                                modifier = Modifier.padding(padding),
+                                modifier = Modifier.padding(basePadding),
                                 client = apiClient,
                                 session = session,
                                 sessionRestoring = sessionRestoring,
@@ -688,7 +667,7 @@ internal fun ControleApp(
                             )
                         } else if (page == 2 && selected == null && workAreaPullRequests) {
                             GitHubPullRequestsScreen(
-                                modifier = Modifier.padding(padding),
+                                modifier = Modifier.padding(basePadding),
                                 client = apiClient,
                                 session = session,
                                 sessionRestoring = sessionRestoring,
@@ -708,7 +687,7 @@ internal fun ControleApp(
                             )
                         } else if (page == 2 && selected == null) {
                             GitHubIssuesScreen(
-                                modifier = Modifier.padding(padding),
+                                modifier = Modifier.padding(basePadding),
                                 client = apiClient,
                                 session = session,
                                 sessionRestoring = sessionRestoring,
@@ -726,7 +705,7 @@ internal fun ControleApp(
                             )
                         } else if (page == 3 && session != null) {
                             GitHubNotificationsScreen(
-                                modifier = Modifier.padding(padding),
+                                modifier = Modifier.padding(basePadding),
                                 client = apiClient,
                                 session = session,
                                 sessionRestoring = sessionRestoring,
@@ -741,7 +720,7 @@ internal fun ControleApp(
                             val demoListState = rememberLazyListState()
                             LaunchedEffect(page, selectedName) { demoListState.scrollToItem(0) }
                             LazyColumn(
-                                modifier = Modifier.padding(padding).fillMaxSize(),
+                                modifier = Modifier.padding(basePadding).fillMaxSize(),
                                 state = demoListState,
                                 contentPadding = PaddingValues(24.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -824,190 +803,180 @@ internal fun ControleApp(
                     }
                     val activeSession = session
                     if (activeSession != null) {
-                        Box(Modifier.padding(padding).fillMaxSize()) {
-                            routeStack.forEachIndexed { routeIndex, route ->
-                                val isActive = routeIndex == routeStack.lastIndex && !appearanceOpen
-                                key(routeIndex, route) {
-                                    Surface(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxSize()
-                                                .zIndex(routeIndex.toFloat())
-                                                .then(if (isActive) Modifier else Modifier.clearAndSetSemantics { }),
-                                        color = MaterialTheme.colorScheme.background,
-                                    ) {
-                                        val popRoute = { appNavigator.pop() }
-                                        when (route) {
-                                            is AppRoute.RepositoryDetail -> {
-                                                GitHubRepositoryDetailScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    repository = route.repository,
-                                                    onBack = popRoute,
-                                                    backContentDescription = route.backContentDescription,
-                                                    onSessionExpired = onSessionExpired,
-                                                    onAppearance = { appearanceOpen = true },
+                        RouteLayers(
+                            stack = routeStack,
+                            modifier = Modifier.padding(padding).fillMaxSize(),
+                            canBeActive = !appearanceOpen,
+                        ) { route, isActive ->
+                            val popRoute = { appNavigator.pop() }
+                            when (route) {
+                                is AppRoute.RepositoryDetail -> {
+                                    GitHubRepositoryDetailScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        repository = route.repository,
+                                        onBack = popRoute,
+                                        backContentDescription = route.backContentDescription,
+                                        onSessionExpired = onSessionExpired,
+                                        onAppearance = { appearanceOpen = true },
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        cacheStore = cacheStore,
+                                        isActive = isActive,
+                                        externalRefreshVersion = repositoryRefreshVersion,
+                                    )
+                                }
+
+                                is AppRoute.RepositoryActions -> {
+                                    GitHubActionsScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        accessToken = activeSession.accessToken,
+                                        repository = route.repository,
+                                        onBack = popRoute,
+                                        onSessionExpired = { onSessionExpired(activeSession) },
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        isActive = isActive,
+                                        defaultBranch = route.defaultBranch,
+                                    )
+                                }
+
+                                is AppRoute.RepositoryCreateIssue -> {
+                                    GitHubCreateIssueScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        accessToken = activeSession.accessToken,
+                                        repositoryFullName = route.repositoryFullName,
+                                        accountLogin = activeSession.user.login,
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        onIssueCreated = {
+                                            repositoryRefreshVersion++
+                                            appNavigator.pop()
+                                        },
+                                        onCancel = popRoute,
+                                        onSessionExpired = { onSessionExpired(activeSession) },
+                                        isActive = isActive,
+                                    )
+                                }
+
+                                is AppRoute.RepositoryWork -> {
+                                    GitHubRepositoryWorkScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        repository = route.repository,
+                                        cacheStore = cacheStore,
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        onBack = popRoute,
+                                        onCreateIssue = {
+                                            appNavigator.push(
+                                                AppRoute.RepositoryCreateIssue(
+                                                    repositoryFullName = route.repository.fullName,
                                                     isOffline = route.isOffline || activeSession.isOffline,
-                                                    cacheStore = cacheStore,
-                                                    isActive = isActive,
-                                                    externalRefreshVersion = repositoryRefreshVersion,
-                                                )
-                                            }
+                                                ),
+                                            )
+                                        },
+                                        onSessionExpired = onSessionExpired,
+                                        onAppearance = { appearanceOpen = true },
+                                        isActive = isActive,
+                                        externalRefreshVersion = repositoryRefreshVersion,
+                                    )
+                                }
 
-                                            is AppRoute.RepositoryActions -> {
-                                                GitHubActionsScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    accessToken = activeSession.accessToken,
-                                                    repository = route.repository,
-                                                    onBack = popRoute,
-                                                    onSessionExpired = { onSessionExpired(activeSession) },
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    isActive = isActive,
-                                                    defaultBranch = route.defaultBranch,
-                                                )
-                                            }
+                                is AppRoute.RepositoryCodeBrowser -> {
+                                    GitHubCodeBrowserScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        accessToken = activeSession.accessToken,
+                                        owner = route.owner,
+                                        name = route.name,
+                                        defaultBranch = route.defaultBranch,
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        onBack = popRoute,
+                                        onSessionExpired = { onSessionExpired(activeSession) },
+                                        isActive = isActive,
+                                    )
+                                }
 
-                                            is AppRoute.RepositoryCreateIssue -> {
-                                                GitHubCreateIssueScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    accessToken = activeSession.accessToken,
-                                                    repositoryFullName = route.repositoryFullName,
-                                                    accountLogin = activeSession.user.login,
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    onIssueCreated = {
-                                                        repositoryRefreshVersion++
-                                                        appNavigator.pop()
-                                                    },
-                                                    onCancel = popRoute,
-                                                    onSessionExpired = { onSessionExpired(activeSession) },
-                                                    isActive = isActive,
-                                                )
-                                            }
+                                is AppRoute.RepositoryReleases -> {
+                                    GitHubReleasesScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        accessToken = activeSession.accessToken,
+                                        repository = route.repository,
+                                        cacheStore = cacheStore,
+                                        accountLogin = activeSession.user.login,
+                                        initialReleaseId = route.initialReleaseId,
+                                        initialReleaseFallbackMessage = route.initialReleaseFallbackMessage,
+                                        onBack = popRoute,
+                                        onSessionExpired = { onSessionExpired(activeSession) },
+                                        isActive = isActive,
+                                    )
+                                }
 
-                                            is AppRoute.RepositoryWork -> {
-                                                GitHubRepositoryWorkScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    repository = route.repository,
-                                                    cacheStore = cacheStore,
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    onBack = popRoute,
-                                                    onCreateIssue = {
-                                                        appNavigator.push(
-                                                            AppRoute.RepositoryCreateIssue(
-                                                                repositoryFullName = route.repository.fullName,
-                                                                isOffline = route.isOffline || activeSession.isOffline,
-                                                            ),
-                                                        )
-                                                    },
-                                                    onSessionExpired = onSessionExpired,
-                                                    onAppearance = { appearanceOpen = true },
-                                                    isActive = isActive,
-                                                    externalRefreshVersion = repositoryRefreshVersion,
-                                                )
-                                            }
+                                is AppRoute.IssueDetail -> {
+                                    GitHubIssueDetailScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        issue = route.issue,
+                                        onBack = popRoute,
+                                        onSessionExpired = onSessionExpired,
+                                        onAppearance = { appearanceOpen = true },
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        cacheStore = cacheStore,
+                                        isActive = isActive,
+                                    )
+                                }
 
-                                            is AppRoute.RepositoryCodeBrowser -> {
-                                                GitHubCodeBrowserScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    accessToken = activeSession.accessToken,
-                                                    owner = route.owner,
-                                                    name = route.name,
-                                                    defaultBranch = route.defaultBranch,
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    onBack = popRoute,
-                                                    onSessionExpired = { onSessionExpired(activeSession) },
-                                                    isActive = isActive,
-                                                )
-                                            }
+                                is AppRoute.PullRequestDetail -> {
+                                    GitHubPullRequestDetailScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        pullRequest = route.pullRequest,
+                                        onBack = popRoute,
+                                        onSessionExpired = onSessionExpired,
+                                        onAppearance = { appearanceOpen = true },
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        cacheStore = cacheStore,
+                                        isActive = isActive,
+                                    )
+                                }
 
-                                            is AppRoute.RepositoryReleases -> {
-                                                GitHubReleasesScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    accessToken = activeSession.accessToken,
-                                                    repository = route.repository,
-                                                    cacheStore = cacheStore,
-                                                    accountLogin = activeSession.user.login,
-                                                    initialReleaseId = route.initialReleaseId,
-                                                    initialReleaseFallbackMessage = route.initialReleaseFallbackMessage,
-                                                    onBack = popRoute,
-                                                    onSessionExpired = { onSessionExpired(activeSession) },
-                                                    isActive = isActive,
-                                                )
-                                            }
+                                is AppRoute.NotificationDetail -> {
+                                    GitHubNotificationDetailRoute(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        notification = route.notification,
+                                        isOffline = route.isOffline || activeSession.isOffline,
+                                        onBack = popRoute,
+                                        onAppearance = { appearanceOpen = true },
+                                        onSessionExpired = onSessionExpired,
+                                        onNotificationMarkedRead = { updated ->
+                                            readNotificationIds = readNotificationIds + updated.id
+                                            appNavigator.replaceTop(route.copy(notification = updated))
+                                        },
+                                        isActive = isActive,
+                                    )
+                                }
 
-                                            is AppRoute.IssueDetail -> {
-                                                GitHubIssueDetailScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    issue = route.issue,
-                                                    onBack = popRoute,
-                                                    onSessionExpired = onSessionExpired,
-                                                    onAppearance = { appearanceOpen = true },
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    cacheStore = cacheStore,
-                                                    isActive = isActive,
-                                                )
-                                            }
-
-                                            is AppRoute.PullRequestDetail -> {
-                                                GitHubPullRequestDetailScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    pullRequest = route.pullRequest,
-                                                    onBack = popRoute,
-                                                    onSessionExpired = onSessionExpired,
-                                                    onAppearance = { appearanceOpen = true },
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    cacheStore = cacheStore,
-                                                    isActive = isActive,
-                                                )
-                                            }
-
-                                            is AppRoute.NotificationDetail -> {
-                                                GitHubNotificationDetailRoute(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    notification = route.notification,
-                                                    isOffline = route.isOffline || activeSession.isOffline,
-                                                    onBack = popRoute,
-                                                    onAppearance = { appearanceOpen = true },
-                                                    onSessionExpired = onSessionExpired,
-                                                    onNotificationMarkedRead = { updated ->
-                                                        readNotificationIds = readNotificationIds + updated.id
-                                                        appNavigator.replaceTop(route.copy(notification = updated))
-                                                    },
-                                                    isActive = isActive,
-                                                )
-                                            }
-
-                                            AppRoute.PullRequestDashboard -> {
-                                                PullRequestDashboardScreen(
-                                                    modifier = Modifier,
-                                                    client = apiClient,
-                                                    session = activeSession,
-                                                    onBack = popRoute,
-                                                    onOpenPullRequest = {
-                                                        val offline = activeSession.isOffline
-                                                        appNavigator.push(AppRoute.PullRequestDetail(it, offline))
-                                                    },
-                                                    onSessionExpired = onSessionExpired,
-                                                    onAppearance = { appearanceOpen = true },
-                                                    cacheStore = cacheStore,
-                                                    isActive = isActive,
-                                                )
-                                            }
-                                        }
-                                    }
+                                AppRoute.PullRequestDashboard -> {
+                                    PullRequestDashboardScreen(
+                                        modifier = Modifier,
+                                        client = apiClient,
+                                        session = activeSession,
+                                        onBack = popRoute,
+                                        onOpenPullRequest = {
+                                            val offline = activeSession.isOffline
+                                            appNavigator.push(AppRoute.PullRequestDetail(it, offline))
+                                        },
+                                        onSessionExpired = onSessionExpired,
+                                        onAppearance = { appearanceOpen = true },
+                                        cacheStore = cacheStore,
+                                        isActive = isActive,
+                                    )
                                 }
                             }
                         }
