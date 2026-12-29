@@ -141,7 +141,7 @@ class PullRequestInlineCommentsUiTest {
                     compose.onAllNodesWithText("Ajustado para 100!", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
 
-            val postRequests = server.requests.filter { it.firstLine.startsWith("POST ") }
+            val postRequests = server.requests.filter { it.firstLine.startsWith("POST /repos/") }
             assertEquals(2, postRequests.size)
             assertTrue(postRequests[0].firstLine.startsWith("POST /repos/playertwo1/controlegithub/pulls/142/comments "))
             assertTrue(postRequests[0].body.contains("\"side\":\"RIGHT\""))
@@ -217,7 +217,7 @@ class PullRequestInlineCommentsUiTest {
                     compose.onAllNodesWithTag("pr_inline_offline_notice").fetchSemanticsNodes().isNotEmpty()
             }
             assertTrue(compose.onAllNodesWithTag("pr_inline_comment_sheet").fetchSemanticsNodes().isEmpty())
-            assertTrue(server.requests.none { it.firstLine.startsWith("POST ") })
+            assertTrue(server.requests.none { it.firstLine.startsWith("POST /repos/") })
         }
     }
 

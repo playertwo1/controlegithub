@@ -31,6 +31,7 @@ internal data class PullDashboardItem(
     val pullRequest: GitHubPullRequest,
     val isDraft: Boolean,
     val mergeState: PullDashboardMergeState,
+    val gitHubState: GitHubMergeState,
     val reviewDecision: String?,
     val checks: PullDashboardChecks,
     val additions: Int,
@@ -57,6 +58,18 @@ internal data class PullDashboardItem(
             when (reviewDecision) {
                 "CHANGES_REQUESTED" -> add("Mudanças solicitadas")
                 "REVIEW_REQUIRED" -> add("Aguardando revisão")
+            }
+            when (gitHubState) {
+                GitHubMergeState.CLEAN, GitHubMergeState.HAS_HOOKS -> Unit
+
+                GitHubMergeState.BEHIND -> add("Branch atrasada")
+
+                GitHubMergeState.UNSTABLE -> add("Check sem passar")
+
+                GitHubMergeState.BLOCKED -> if (isEmpty()) add("Bloqueado pelo GitHub")
+
+                // Rascunho e conflito já aparecem acima; o resto é situação que o GitHub não confirmou.
+                else -> if (isEmpty()) add("Situação não confirmada")
             }
         }
 }

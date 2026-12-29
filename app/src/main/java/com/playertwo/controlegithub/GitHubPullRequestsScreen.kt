@@ -389,6 +389,7 @@ internal fun GitHubPullRequestDetailScreen(
     cacheStore: GitHubCacheStore? = null,
 ) {
     val onReconnect = LocalOfflineReconnect.current
+    val detailContext = LocalContext.current
     var refreshVersion by remember(pullRequest.identity, session.accessToken) { mutableIntStateOf(0) }
     val loader =
         remember(client, session.accessToken, pullRequest.identity, refreshVersion, cacheStore, session.user.login) {
@@ -535,7 +536,11 @@ internal fun GitHubPullRequestDetailScreen(
     var reviewFieldError by remember { mutableStateOf<String?>(null) }
     var mergeSubmitting by remember { mutableStateOf(false) }
     var stateChanging by remember { mutableStateOf(false) }
-    var showMergeDialog by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf(false) }
+    // Guarda o que foi confirmado (commit e riscos), não só "aberto": se mudar, a confirmação cai.
+    var mergeDialogKey by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf<String?>(null) }
+    var showMergeRisks by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
+    var showMergeReasons by rememberSaveable(pullRequest.identity, session.accessToken) { mutableStateOf(false) }
+    var headChanged by remember(pullRequest.identity, session.accessToken, refreshVersion) { mutableStateOf(false) }
     var selectedMergeMethod by rememberSaveable(pullRequest.identity, session.accessToken) {
         mutableStateOf(PullRequestMergeMethod.MERGE)
     }
@@ -673,6 +678,52 @@ internal fun GitHubPullRequestDetailScreen(
         }
     }
     DisposableEffect(loader) { onDispose { loader.cancel() } }
+    val openDetail =
+        (detail as? GitHubPullRequestDetailResult.Loaded)?.detail?.takeIf { it.state == GitHubPullRequestState.OPEN }
+    val mergeReading =
+        remember(pullRequest.identity, session.accessToken, refreshVersion) { MergeReadingState() }
+    var mergeReadingVersion by remember(pullRequest.identity, session.accessToken) { mutableIntStateOf(0) }
+    val mergeReadingLoader = remember(client, cacheStore) { MergeReadinessLoader(client, cacheStore) }
+    LaunchedEffect(mergeReading, mergeReadingLoader, openDetail?.headSha, effectiveOffline, mergeReadingVersion) {
+        if (openDetail == null) {
+            mergeReading.reset()
+        } else {
+            mergeReading.refresh(mergeReadingLoader, session, pullRequest, effectiveOffline, ::reportSessionExpiredOnce)
+        }
+    }
+    val mergeDecision = openDetail?.let { decideMerge(it, mergeReading.phase, headChanged) }
+    LaunchedEffect(mergeDecision) {
+        val decision = mergeDecision ?: return@LaunchedEffect
+        if (!decision.isLoading && decision.key != mergeDialogKey) mergeDialogKey = null
+    }
+    val openInBrowser: () -> Unit = { openPullRequestInBrowser(detailContext, pullRequest) }
+    if (showMergeReasons && (mergeDecision != null || detail == null)) {
+        MergeReasonSheet(
+            pullRequest = pullRequest,
+            phase = mergeReading.phase,
+            summary = mergeDecision?.summary ?: summarizeMerge(MergeReadingPhase.Loading),
+            actions =
+                MergeReasonActions(
+                    onRetry = {
+                        refreshVersion++
+                        detail = null
+                    },
+                    onOpenBrowser = openInBrowser,
+                ),
+            onDismiss = { showMergeReasons = false },
+        )
+    }
+    if (showMergeRisks && mergeDecision?.canMerge == true && !mergeDecision.isReady) {
+        MergeRiskDialog(
+            risks = mergeDecision.risks,
+            onOpenBrowser = openInBrowser,
+            onProceed = {
+                showMergeRisks = false
+                mergeDialogKey = mergeDecision.key
+            },
+            onDismiss = { showMergeRisks = false },
+        )
+    }
 
     LazyColumn(
         modifier =
@@ -790,19 +841,24 @@ internal fun GitHubPullRequestDetailScreen(
                                     mutationInFlight = prMutationInFlight,
                                     mergeSubmitting = mergeSubmitting,
                                     stateChanging = stateChanging,
-                                    combinedStatus = combinedStatus,
+                                    mergeDecision = mergeDecision ?: decideMerge(value, MergeReadingPhase.Loading),
                                     actionError = prActionError,
                                 ),
                             onMergeClick = {
                                 prActionError = null
-                                showMergeDialog = true
+                                if (mergeDecision?.isReady == true) {
+                                    mergeDialogKey = mergeDecision.key
+                                } else {
+                                    showMergeRisks = true
+                                }
                             },
+                            onShowReasons = { showMergeReasons = true },
                             onStateChangeClick = { targetState ->
                                 prActionError = null
                                 pendingStateChange = targetState
                             },
                         )
-                        if (showMergeDialog && value.state == GitHubPullRequestState.OPEN) {
+                        if (mergeDialogKey != null && value.state == GitHubPullRequestState.OPEN) {
                             PullRequestMergeDialog(
                                 detail = value,
                                 dialogState =
@@ -810,15 +866,17 @@ internal fun GitHubPullRequestDetailScreen(
                                         selectedMethod = selectedMergeMethod,
                                         commitTitle = mergeCommitTitle,
                                         commitMessage = mergeCommitMessage,
+                                        canConfirm = mergeDecision?.key == mergeDialogKey,
+                                        afterRiskWarning = mergeDecision?.isReady != true,
                                     ),
                                 onStateChange = { updated ->
                                     selectedMergeMethod = updated.selectedMethod
                                     mergeCommitTitle = updated.commitTitle
                                     mergeCommitMessage = updated.commitMessage
                                 },
-                                onDismiss = { showMergeDialog = false },
+                                onDismiss = { mergeDialogKey = null },
                                 onConfirm = {
-                                    showMergeDialog = false
+                                    mergeDialogKey = null
                                     if (effectiveOffline) {
                                         prActionError = "Não é possível mesclar no modo offline."
                                         return@PullRequestMergeDialog
@@ -874,6 +932,7 @@ internal fun GitHubPullRequestDetailScreen(
                                                 }
 
                                                 is MergePullRequestResult.Failure -> {
+                                                    if (result.statusCode == HTTP_CONFLICT) headChanged = true
                                                     prActionError =
                                                         mergePullRequestErrorMessage(result.error, result.statusCode)
                                                     if (result.error == GitHubHttpError.UNAUTHORIZED) {
@@ -1458,6 +1517,8 @@ internal fun GitHubPullRequestDetailScreen(
                                                 is SubmitPullRequestReviewResult.Success -> {
                                                     deleteMarkdownDraft(drafts, reviewDraftKey)
                                                     reviewsState.updateItems { it + result.review }
+                                                    // A revisão muda o que libera o merge: ler as regras de novo.
+                                                    mergeReadingVersion++
                                                     reviewBodyText = ""
                                                     reviewSubmitting = false
                                                 }

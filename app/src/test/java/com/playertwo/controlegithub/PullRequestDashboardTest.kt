@@ -41,6 +41,7 @@ class PullRequestDashboardTest {
         rollup: JSONObject? = rollup("SUCCESS", success = 2),
         draft: Boolean = false,
         mergeable: String = "MERGEABLE",
+        gitHubState: String? = "CLEAN",
         review: String? = null,
         createdAt: String = "2026-12-20T10:00:00Z",
         updatedAt: String = "2026-12-21T10:00:00Z",
@@ -52,6 +53,7 @@ class PullRequestDashboardTest {
             .put("title", "PR $number")
             .put("isDraft", draft)
             .put("mergeable", mergeable)
+            .put("mergeStateStatus", gitHubState ?: JSONObject.NULL)
             .put("reviewDecision", review ?: JSONObject.NULL)
             .put("createdAt", createdAt)
             .put("updatedAt", updatedAt)
@@ -97,6 +99,27 @@ class PullRequestDashboardTest {
         val overview = buildPullDashboardOverview(parsed)
         assertEquals(overview.total, overview.counts.values.sum())
         assertEquals(3, overview.drafts)
+    }
+
+    @Test fun readyNeedsAnAnswerFromGitHubThatAllowsTheMerge() {
+        val blockers =
+            mapOf(
+                "CLEAN" to emptyList(),
+                "HAS_HOOKS" to emptyList(),
+                "BEHIND" to listOf("Branch atrasada"),
+                "UNSTABLE" to listOf("Check sem passar"),
+                "BLOCKED" to listOf("Bloqueado pelo GitHub"),
+                "UNKNOWN" to listOf("Situação não confirmada"),
+                null to listOf("Situação não confirmada"),
+            )
+        blockers.forEach { (state, expected) ->
+            val item = items(node(1, gitHubState = state)).single()
+            assertEquals("$state", expected, item.blockers())
+            val status = if (expected.isEmpty()) PullDashboardStatus.READY else PullDashboardStatus.BLOCKED
+            assertEquals("$state", status, item.status)
+        }
+        val waitingReview = items(node(1, review = "REVIEW_REQUIRED", gitHubState = "BLOCKED")).single()
+        assertEquals(listOf("Aguardando revisão"), waitingReview.blockers())
     }
 
     @Test fun overviewPointsToBottleneckAndRepositoriesWithoutCi() {

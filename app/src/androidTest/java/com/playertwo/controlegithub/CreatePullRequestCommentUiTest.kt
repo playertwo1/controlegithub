@@ -72,7 +72,7 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
+                server.requests.any { it.firstLine.startsWith("POST /repos/") } &&
                     compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
                     compose
                         .onAllNodesWithText("Excelente PR! LGTM")
@@ -89,7 +89,7 @@ class CreatePullRequestCommentUiTest {
                 .onNodeWithTag("pr_comment_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
-            val postReq = server.requests.first { it.firstLine.startsWith("POST") }
+            val postReq = server.requests.first { it.firstLine.startsWith("POST /repos/") }
             assertTrue(postReq.firstLine.startsWith("POST /repos/owner/project/issues/27/comments"))
             assertTrue(postReq.body.contains("\"body\":\"Excelente PR! LGTM\""))
             assertEquals("Bearer fixture-token", postReq.authHeader)
@@ -138,7 +138,7 @@ class CreatePullRequestCommentUiTest {
             postGate.countDown()
 
             compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
+                server.requests.any { it.firstLine.startsWith("POST /repos/") } &&
                     compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty() &&
                     compose
                         .onAllNodesWithText("Comentário lento PR")
@@ -149,7 +149,7 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText("Comentário lento PR"))
             compose.onNodeWithText("Comentário lento PR").assertIsDisplayed()
 
-            assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(1, server.requests.count { it.firstLine.startsWith("POST /repos/") })
         }
     }
 
@@ -188,7 +188,7 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") } &&
+                server.requests.any { it.firstLine.startsWith("POST /repos/") } &&
                     compose.onAllNodesWithTag("pr_comment_progress").fetchSemanticsNodes().isEmpty()
             }
 
@@ -230,7 +230,7 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_comment_submit_button"))
             compose.onNodeWithTag("pr_comment_submit_button").performClick()
             compose.onNodeWithText("O comentário não pode ficar em branco.").assertIsDisplayed()
-            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST /repos/") })
         }
     }
 
@@ -263,7 +263,7 @@ class CreatePullRequestCommentUiTest {
             compose.onNodeWithText("Modo offline: Conexão necessária para comentar em pull requests.").assertIsDisplayed()
             compose.onAllNodesWithTag("pr_comment_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_comment_submit_button").assertCountEquals(0)
-            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST /repos/") })
         }
     }
 

@@ -22,7 +22,8 @@ private val retryableDashboardErrors = setOf(GitHubHttpError.SERVER, GitHubHttpE
 private const val PULL_DASHBOARD_QUERY =
     "query(\$q:String!,\$after:String){search(query:\$q,type:ISSUE,first:$PULL_DASHBOARD_PAGE_SIZE,after:\$after){" +
         "issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{" +
-        "number title isDraft mergeable reviewDecision createdAt updatedAt additions deletions changedFiles " +
+        "number title isDraft mergeable mergeStateStatus reviewDecision " +
+        "createdAt updatedAt additions deletions changedFiles " +
         "author{login} repository{nameWithOwner} " +
         "commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount " +
         "checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}}"
@@ -112,6 +113,9 @@ private fun parsePullDashboardItem(node: JSONObject): PullDashboardItem? {
         mergeState =
             PullDashboardMergeState.entries.firstOrNull { it.name == node.optString("mergeable") }
                 ?: PullDashboardMergeState.UNKNOWN,
+        gitHubState =
+            GitHubMergeState.entries.firstOrNull { it.name == node.optString("mergeStateStatus") }
+                ?: GitHubMergeState.UNKNOWN,
         reviewDecision = node.textOrNull("reviewDecision"),
         checks = parsePullDashboardChecks(node),
         additions = node.optInt("additions"),
