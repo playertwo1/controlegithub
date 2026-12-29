@@ -212,7 +212,6 @@ class CommentActionsAndReactionsUiTest {
             compose.onNodeWithTag("comment_edit_input").assertTextContains("Rascunho alterado")
 
             // Confirming discard closes both the dialog and the edit sheet.
-            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("comment_edit_cancel").performClick()
             compose.onNodeWithTag("comment_edit_discard_dialog").assertIsDisplayed()
             compose.onNodeWithTag("comment_edit_discard_confirm").performClick()

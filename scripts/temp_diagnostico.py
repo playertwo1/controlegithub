@@ -28,3 +28,16 @@ for nome in ['EditAndCommentIssueUiTest', 'WorkListSearchFilterUiTest', 'Navigat
     s = s[:m.end()] + regra + s[m.end():]
     s = s.replace('\nimport ', '\nimport androidx.compose.ui.test.printToString\nimport ', 1)
     p.write_text(s)
+
+p = base / 'CommentActionsAndReactionsUiTest.kt'
+s = p.read_text()
+alvo = '            // Confirming discard closes both the dialog and the edit sheet.\n'
+assert s.count(alvo) == 1
+p.write_text(s.replace(alvo, alvo + '''            repeat(2) { vez ->
+                val foco = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .executeShellCommand("dumpsys window").let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it) }
+                    .bufferedReader().readLines().filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+                android.util.Log.e("FOCO", "vez=$vez $foco")
+                if (vez == 0) android.os.SystemClock.sleep(3_000)
+            }
+'''))
