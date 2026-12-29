@@ -4,8 +4,8 @@
 
 - Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.2`.
 - O app e o workflow do Stitch só fazem merge do commit cujos dados foram lidos. O workflow segue desligado manualmente no GitHub desde 2026-12-22.
-- C33.1 está `BLOCKED`: a `main` ainda não exige `build` e `instrumented`; a mudança do ruleset depende do proprietário. Próxima ação depois disso: conferir a regra pela API e fechar a fatia.
-- Testes instrumentados locais e execução real do workflow: **NOT_RUN**. Detalhes em `docs/evidence/C33.1.md`.
+- C33.1 está `BLOCKED`: a regra da `main` já exige `build` e `instrumented` (verificado pela API em 2026-12-29), mas falta a auditoria independente do estado final. Próxima ação: essa auditoria; depois disso a fatia pode fechar.
+- Pendências abertas: o `instrumented` é instável (4 de 22 execuções de PR recentes falharam) e, como agora é obrigatório, pode bloquear merges; `test_stitch_automerge.py` não passa neste Windows (`jq` ausente no bash Cygwin); testes instrumentados locais e execução real do workflow: **NOT_RUN**. Detalhes em `docs/evidence/C33.1.md`.
 
 ## Não publicado / Release v2.14.0 (em validação)
 

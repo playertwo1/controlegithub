@@ -786,7 +786,7 @@
       "acceptance": "Merge só do commit validado: push durante o merge, SHA ausente, check obrigatório vermelho ou ausente fazem o merge ser recusado, no Stitch e no app.",
       "contract": "plan/contracts/C33.1.md",
       "evidence": "docs/evidence/C33.1.md",
-      "blocked_reason": "Ruleset da main ainda não exige build e instrumented; a alteração depende do proprietário no GitHub."
+      "blocked_reason": "Regra da main já exige build e instrumented (verificado em 2026-12-29). Falta auditoria independente do estado final; a revisão do diff anterior teve FAIL de documentação corrigido sem nova rodada."
     },
     {
       "id": "C33.2",
