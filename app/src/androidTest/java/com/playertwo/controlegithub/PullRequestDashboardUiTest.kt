@@ -52,6 +52,7 @@ class PullRequestDashboardUiTest {
     @get:Rule val compose = createComposeRule()
 
     private val opened = mutableListOf<GitHubPullRequest>()
+    private val explained = mutableListOf<GitHubPullRequest>()
     private var refreshes = 0
 
     @Suppress("LongParameterList")
@@ -80,6 +81,7 @@ class PullRequestDashboardUiTest {
                 ),
             isDraft = draft,
             mergeState = merge,
+            gitHubState = if (merge == PullDashboardMergeState.CONFLICTING) GitHubMergeState.DIRTY else GitHubMergeState.CLEAN,
             reviewDecision = null,
             checks = PullDashboardChecks(ci, checks.first, checks.second),
             additions = number * 7,
@@ -129,6 +131,7 @@ class PullRequestDashboardUiTest {
                             onAppearance = {},
                             onRefresh = { refreshes++ },
                             onOpenPullRequest = { opened += it },
+                            onShowReasons = { explained += it },
                         ),
                 )
             }
@@ -151,6 +154,14 @@ class PullRequestDashboardUiTest {
         scrollTo("pull_dashboard_card_conta-exemplo/exemplo-servidor/22")
         compose.onNodeWithTag("pull_dashboard_card_conta-exemplo/exemplo-servidor/22").performClick()
         assertEquals(listOf(22), opened.map { it.number })
+    }
+
+    @Test fun cardOffersTheReasonWithoutOpeningThePullRequest() {
+        show(state())
+        scrollTo("pull_dashboard_reasons_conta-exemplo/exemplo-app/38")
+        compose.onNodeWithTag("pull_dashboard_reasons_conta-exemplo/exemplo-app/38").performClick()
+        assertEquals(listOf(38), explained.map { it.number })
+        assertEquals(emptyList<Int>(), opened.map { it.number })
     }
 
     @Test fun repositoryRowAndSearchNarrowTheListAndFiltersCanBeCleared() {

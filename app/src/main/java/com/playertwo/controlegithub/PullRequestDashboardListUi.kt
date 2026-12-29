@@ -192,6 +192,7 @@ private fun PullDashboardItem.changeLine(now: Instant): String =
 internal fun PullDashboardCard(
     item: PullDashboardItem,
     now: Instant,
+    onShowReasons: () -> Unit,
     onClick: () -> Unit,
 ) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -218,5 +219,11 @@ internal fun PullDashboardCard(
         }
         item.originLine(now).takeIf(String::isNotEmpty)?.let { Text(it, color = secondary, fontSize = 13.sp) }
         Text(item.changeLine(now), color = secondary, fontSize = 13.sp)
+        TextButton(
+            onClick = onShowReasons,
+            modifier = Modifier.testTag("pull_dashboard_reasons_${item.pullRequest.identity}"),
+        ) {
+            Text(if (item.status == PullDashboardStatus.READY) "Ver regras" else "Por que parou")
+        }
     }
 }

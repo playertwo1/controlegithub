@@ -9,6 +9,16 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+### Adicionado
+
+- "Por que parou": o Painel de PRs e o detalhe do pull request mostram, regra por regra, o que falta para integrar (rascunho, revisão, conflito, base atrasada, checks obrigatórios e demais checks).
+- Aviso antes de um merge arriscado, como sem checks ou com a branch atrasada. O merge continua permitido, mas só depois de marcar "Entendo o risco".
+
+### Alterado
+
+- No detalhe do pull request, "Pronto" passa a exigir que todas as regras tenham sido lidas e aprovadas. Se algo não puder ser lido, o app diz que não foi possível confirmar.
+- No Painel de PRs, "Pronto p/ merge" também depende da resposta do GitHub sobre o merge. Uma branch atrasada só aparece no cartão quando a base exige atualização; "Por que parou" mostra o atraso sempre.
+
 ## [2.14.3] — 2026-12-29
 
 ### Corrigido

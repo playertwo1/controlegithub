@@ -3,6 +3,7 @@ package com.playertwo.controlegithub
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -117,7 +118,8 @@ class GitHubPullRequestsScreenTest {
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/pulls/27/files") })
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/check-runs") })
             assertTrue(api.requests.any { it.startsWith("GET /repos/owner/project/commits/${"a".repeat(40)}/status") })
-            assertTrue(api.requests.all { it.startsWith("GET ") })
+            compose.waitUntil(10_000) { api.requests.any { it.startsWith("POST /graphql ") } }
+            assertTrue("Abrir o PR não pode escrever: ${api.writes}", api.writes.isEmpty())
             if (androidx.test.platform.app.InstrumentationRegistry
                     .getArguments()
                     .getString("maestroPreview") == "true"
@@ -482,6 +484,9 @@ private class PullRequestApi(
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri: URI = URI.create("http://127.0.0.1:${server.localPort}/")
     val requests = CopyOnWriteArrayList<String>()
+
+    /** Tudo que não é leitura. Uma consulta GraphQL usa POST, mas só lê; uma mutation conta como escrita. */
+    val writes = CopyOnWriteArrayList<String>()
     val statusRequests = AtomicInteger()
     private val worker =
         Thread {
@@ -490,8 +495,20 @@ private class PullRequestApi(
                     server.accept().use { socket ->
                         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
                         val request = reader.readLine()
+                        var contentLength = 0
+                        while (true) {
+                            val header = reader.readLine().orEmpty()
+                            if (header.isEmpty()) break
+                            if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                contentLength = header.substringAfter(':').trim().toInt()
+                            }
+                        }
+                        val sent = String(CharArray(contentLength) { reader.read().toChar() })
+                        val isGraphQlRead =
+                            request.startsWith("POST /graphql ") &&
+                                JSONObject(sent).getString("query").trimStart().startsWith("query")
+                        if (!request.startsWith("GET ") && !isGraphQlRead) writes += request
                         requests += request
-                        while (reader.readLine()?.isNotEmpty() == true) Unit
                         val isStatusRequest = request.startsWith("GET /repos/owner/project/commits/" + "a".repeat(40) + "/status")
                         val statusAttempt = if (isStatusRequest) statusRequests.incrementAndGet() else 0
                         val statusCode =

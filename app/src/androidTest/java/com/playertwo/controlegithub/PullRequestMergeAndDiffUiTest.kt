@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -43,6 +44,8 @@ import java.util.concurrent.TimeUnit
 class PullRequestMergeAndDiffUiTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val enabledMergeButton = hasTestTag("pr_merge_button") and isEnabled()
 
     private fun fixtureSession(isOffline: Boolean = false) =
         GitHubSession(
@@ -81,9 +84,10 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(enabledMergeButton).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("pr_merge_button").assertIsEnabled().performClick()
+            compose.onNodeWithTag("pr_merge_button").performClick()
+            compose.onNodeWithTag("merge_risk_dialog").assertDoesNotExist()
             compose.onNodeWithText("Mesclar pull request?").assertIsDisplayed()
             compose.onNodeWithTag("pr_merge_method_squash").performClick()
             compose.onNodeWithTag("pr_merge_confirm_button").performClick()
@@ -221,7 +225,7 @@ class PullRequestMergeAndDiffUiTest {
 
     @Test
     fun blockedMergeableStateDisablesMergeButtonAndShowsBlockerStatus() {
-        PrActionsMockServer(mergeable = true, mergeableState = "blocked").use { server ->
+        PrActionsMockServer(readiness = MergeReadinessFixture(gitHubState = "BLOCKED")).use { server ->
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubPullRequestDetailScreen(
@@ -238,14 +242,14 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("pr_merge_blocker_status").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("pr_merge_readiness_card").assertIsDisplayed()
             compose.onNodeWithTag("pr_merge_button").assertIsNotEnabled()
             compose.onNodeWithTag("pr_close_button").assertIsEnabled()
             compose.onNodeWithTag("pr_merge_blocker_status").assertIsDisplayed()
             compose
-                .onNodeWithText("Merge bloqueado por regras da branch ou revisões pendentes.")
+                .onNodeWithText("Não foi possível confirmar: O GitHub bloqueia o merge por outra regra da branch.")
                 .assertIsDisplayed()
         }
     }
@@ -269,7 +273,7 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(enabledMergeButton).fetchSemanticsNodes().isNotEmpty() &&
                     subListEndpoints.all { path -> server.responsesSent.any { it.contains(path) } }
             }
             compose.onNodeWithTag("pr_merge_button").assertIsEnabled().performClick()
@@ -353,7 +357,7 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(enabledMergeButton).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("pr_merge_button").performClick()
             compose.onNodeWithTag("pr_merge_commit_title").performTextInput("feat: manter diálogo")
@@ -361,8 +365,12 @@ class PullRequestMergeAndDiffUiTest {
             compose.waitForIdle()
 
             restoration.emulateSavedInstanceStateRestore()
+            // A leitura recomeça depois de girar: só com os mesmos riscos a confirmação continua valendo.
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Mesclar pull request?").fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodes(hasTestTag("pr_merge_confirm_button") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
             compose.onNodeWithTag("pr_merge_commit_title").assertTextContains("feat: manter diálogo")
             compose.onNodeWithTag("pr_merge_dismiss_button").performClick()
@@ -396,7 +404,7 @@ class PullRequestMergeAndDiffUiTest {
             }
 
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("pr_merge_button").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(enabledMergeButton).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("pr_merge_button").performClick()
             compose.onNodeWithTag("pr_merge_confirm_button").performClick()
@@ -487,18 +495,21 @@ class PullRequestMergeAndDiffUiTest {
             "/reviews",
         )
 
-    private data class RecordedRequest(
+    internal data class RecordedRequest(
         val firstLine: String,
         val body: String,
     )
 
-    private class PrActionsMockServer(
+    internal class PrActionsMockServer(
         private val initialState: String = "open",
         private val draft: Boolean = false,
         private val mergeable: Boolean = true,
         private val mergeableState: String = "clean",
         private val paginateSubLists: Boolean = false,
         private val mergeGate: CountDownLatch? = null,
+        private val readiness: MergeReadinessFixture = MergeReadinessFixture(),
+        private val readingGate: CountDownLatch? = null,
+        private val mergeStatus: Int = 200,
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -549,11 +560,12 @@ class PullRequestMergeAndDiffUiTest {
             val body = String(bodyBytes, 0, offset, StandardCharsets.UTF_8)
             requests.add(RecordedRequest(firstLine, body))
 
+            if (firstLine.startsWith("POST /graphql")) readingGate?.await(30, TimeUnit.SECONDS)
             val (status, responseBody) =
-                when {
+                readiness.respond(firstLine) ?: when {
                     firstLine.startsWith("PUT ") && firstLine.contains("/merge") -> {
                         mergeGate?.await(30, TimeUnit.SECONDS)
-                        200 to """{"sha":"$sha","merged":true,"message":"Pull Request successfully merged"}"""
+                        mergeStatus to """{"sha":"$sha","merged":true,"message":"Pull Request successfully merged"}"""
                     }
 
                     firstLine.startsWith("PATCH ") -> {

@@ -25,40 +25,44 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 internal data class PullRequestActionUiState(
     val isOffline: Boolean,
     val mutationInFlight: Boolean,
     val mergeSubmitting: Boolean,
     val stateChanging: Boolean,
-    val combinedStatus: String?,
+    val mergeDecision: MergeDecision,
     val actionError: String?,
 )
-
-internal fun isPullRequestMergeBlocked(detail: GitHubPullRequestDetail): Boolean {
-    val statusInfo = resolveMergeStatusInfo(detail = detail, combinedStatus = null, isOffline = false)
-    return statusInfo.isBlocker
-}
 
 @Composable
 internal fun PullRequestHeaderActions(
     detail: GitHubPullRequestDetail,
     uiState: PullRequestActionUiState,
     onMergeClick: () -> Unit,
+    onShowReasons: () -> Unit,
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
 ) {
     if (detail.state == GitHubPullRequestState.MERGED) return
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (detail.state == GitHubPullRequestState.OPEN) {
-            OpenPullRequestActions(detail, uiState, onMergeClick, onStateChangeClick)
+            OpenPullRequestActions(uiState, onMergeClick, onShowReasons, onStateChangeClick)
         } else {
             ClosedPullRequestActions(uiState, onStateChangeClick)
         }
@@ -74,12 +78,11 @@ internal fun PullRequestHeaderActions(
 
 @Composable
 private fun OpenPullRequestActions(
-    detail: GitHubPullRequestDetail,
     uiState: PullRequestActionUiState,
     onMergeClick: () -> Unit,
+    onShowReasons: () -> Unit,
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
 ) {
-    val mergeBlocked = isPullRequestMergeBlocked(detail)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -92,14 +95,13 @@ private fun OpenPullRequestActions(
         ) {
             OpenPullRequestActionButtons(
                 uiState = uiState,
-                mergeBlocked = mergeBlocked,
                 onMergeClick = onMergeClick,
                 onStateChangeClick = onStateChangeClick,
             )
             PullRequestMergeReadinessRow(
-                detail = detail,
-                combinedStatus = uiState.combinedStatus,
+                decision = uiState.mergeDecision,
                 isOffline = uiState.isOffline,
+                onShowReasons = onShowReasons,
             )
         }
     }
@@ -108,7 +110,6 @@ private fun OpenPullRequestActions(
 @Composable
 private fun OpenPullRequestActionButtons(
     uiState: PullRequestActionUiState,
-    mergeBlocked: Boolean,
     onMergeClick: () -> Unit,
     onStateChangeClick: (GitHubPullRequestState) -> Unit,
 ) {
@@ -118,7 +119,7 @@ private fun OpenPullRequestActionButtons(
     ) {
         Button(
             onClick = onMergeClick,
-            enabled = !uiState.isOffline && !uiState.mutationInFlight && !mergeBlocked,
+            enabled = !uiState.isOffline && !uiState.mutationInFlight && uiState.mergeDecision.canMerge,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f).testTag("pr_merge_button"),
         ) {
@@ -190,144 +191,74 @@ private fun ClosedPullRequestActions(
 
 @Composable
 private fun PullRequestMergeReadinessRow(
-    detail: GitHubPullRequestDetail,
-    combinedStatus: String?,
+    decision: MergeDecision,
     isOffline: Boolean,
+    onShowReasons: () -> Unit,
 ) {
-    val statusInfo = resolveMergeStatusInfo(detail, combinedStatus, isOffline)
-    if (statusInfo.isBlocker) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.fillMaxWidth().testTag(statusInfo.tag),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Icon(
-                    AppIcons.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = statusInfo.message,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-        }
-    } else {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().testTag(statusInfo.tag),
-        ) {
-            if (statusInfo.isReady) {
-                Icon(
-                    AppIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Text(
-                text = statusInfo.message,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-private fun resolveMergeStatusInfo(
-    detail: GitHubPullRequestDetail,
-    combinedStatus: String?,
-    isOffline: Boolean,
-): MergeStatusInfo =
+    val scheme = MaterialTheme.colorScheme
     when {
         isOffline -> {
-            MergeStatusInfo(
-                message = "Modo offline: conexão necessária para mesclar ou alterar o estado do pull request.",
-                isBlocker = false,
-                isReady = false,
-                tag = "pr_actions_offline_notice",
-            )
+            val notice = "Modo offline: conexão necessária para mesclar ou alterar o estado do pull request."
+            MergeStatusLine("pr_actions_offline_notice", notice, null, scheme.surface, scheme.onSurfaceVariant)
         }
 
-        detail.draft -> {
-            MergeStatusInfo(
-                message = "Pull request em rascunho. Marque como pronto para revisão antes de mesclar.",
-                isBlocker = true,
-                isReady = false,
-                tag = "pr_merge_blocker_status",
-            )
-        }
-
-        detail.mergeable == false || detail.mergeableState == "dirty" -> {
-            MergeStatusInfo(
-                message = "Há conflitos de merge que precisam ser resolvidos antes de mesclar.",
-                isBlocker = true,
-                isReady = false,
-                tag = "pr_merge_blocker_status",
-            )
-        }
-
-        detail.mergeableState == "blocked" -> {
-            MergeStatusInfo(
-                message = "Merge bloqueado por regras da branch ou revisões pendentes.",
-                isBlocker = true,
-                isReady = false,
-                tag = "pr_merge_blocker_status",
-            )
-        }
-
-        detail.mergeableState == "behind" -> {
-            MergeStatusInfo(
-                message = "Branch desatualizada em relação à branch de destino.",
-                isBlocker = false,
-                isReady = false,
-                tag = "pr_merge_readiness_status",
-            )
-        }
-
-        detail.mergeableState == "clean" || detail.mergeable == true -> {
-            val suffix = if (combinedStatus == "success") " · Verificações aprovadas" else ""
-            MergeStatusInfo(
-                message = "Pronto para mesclar$suffix",
-                isBlocker = false,
-                isReady = true,
-                tag = "pr_merge_readiness_status",
-            )
+        decision.isBlocked -> {
+            val tag = "pr_merge_blocker_status"
+            val icon = AppIcons.Warning
+            MergeStatusLine(tag, decision.text, icon, scheme.errorContainer, scheme.onErrorContainer)
         }
 
         else -> {
-            MergeStatusInfo(
-                message = "Verificando elegibilidade para merge…",
-                isBlocker = false,
-                isReady = false,
-                tag = "pr_merge_readiness_status",
-            )
+            val tag = "pr_merge_readiness_status"
+            val notReadyIcon = AppIcons.Warning.takeUnless { decision.isLoading }
+            val icon = if (decision.isReady) AppIcons.CheckCircle else notReadyIcon
+            MergeStatusLine(tag, decision.text, icon, scheme.surface, scheme.onSurfaceVariant)
         }
     }
+    TextButton(onClick = onShowReasons, modifier = Modifier.testTag("pr_merge_reasons_button")) {
+        Text(if (decision.isReady) "Ver regras" else "Por que parou")
+    }
+}
 
-private data class MergeStatusInfo(
-    val message: String,
-    val isBlocker: Boolean,
-    val isReady: Boolean,
-    val tag: String,
-)
+private val MergeDecision.text: String
+    get() = listOfNotNull(summary.conclusion?.label, summary.message).joinToString(": ")
+
+@Composable
+private fun MergeStatusLine(
+    tag: String,
+    text: String,
+    icon: ImageVector?,
+    background: Color,
+    content: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = background,
+        modifier = Modifier.fillMaxWidth().testTag(tag).politeLiveRegion(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            icon?.let { Icon(it, contentDescription = null, tint = content, modifier = Modifier.size(18.dp)) }
+            Text(text = text, fontSize = 12.sp, lineHeight = 16.sp, color = content)
+        }
+    }
+}
 
 internal data class PullRequestMergeDialogState(
     val selectedMethod: PullRequestMergeMethod,
     val commitTitle: String,
     val commitMessage: String,
+    val canConfirm: Boolean = true,
+    /** Veio do aviso de risco: os botões ficam no mesmo lugar, então espera antes de aceitar o toque. */
+    val afterRiskWarning: Boolean = false,
 )
 
+private const val CONFIRM_GUARD_MILLIS = 700L
+
+@Suppress("LongMethod")
 @Composable
 internal fun PullRequestMergeDialog(
     detail: GitHubPullRequestDetail,
@@ -336,6 +267,11 @@ internal fun PullRequestMergeDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var armed by remember { mutableStateOf(!dialogState.afterRiskWarning) }
+    LaunchedEffect(Unit) {
+        delay(CONFIRM_GUARD_MILLIS)
+        armed = true
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Mesclar pull request?") },
@@ -378,6 +314,7 @@ internal fun PullRequestMergeDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                enabled = armed && dialogState.canConfirm,
                 modifier = Modifier.testTag("pr_merge_confirm_button"),
             ) {
                 Text("Confirmar merge")

@@ -795,10 +795,10 @@
       "depends_on": [
         "C33.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto, merge manual arriscado exige aviso e confirmação deliberada, e todas as combinações têm teste.",
       "contract": "plan/contracts/C33.2.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C33.2.md",
       "blocked_reason": null
     },
     {

@@ -50,7 +50,7 @@ class SubmitPullRequestReviewUiTest {
         header: String,
     ) {
         compose.waitUntil(10_000) {
-            server.requests.any { it.firstLine.startsWith("POST") } &&
+            server.requests.any { it.firstLine.startsWith("POST /repos/") } &&
                 compose.onAllNodesWithTag("pr_review_progress").fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasText(header))
@@ -92,13 +92,16 @@ class SubmitPullRequestReviewUiTest {
 
             awaitSubmittedReview(server, "Aprovou · @reviewer-user")
 
+            // A revisão muda o que libera o merge: as regras precisam ser lidas de novo.
+            compose.waitUntil(10_000) { server.requests.count { it.firstLine.startsWith("POST /graphql") } >= 2 }
+
             // Input is cleared
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
             compose
                 .onNodeWithTag("pr_review_input")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
 
-            val postReq = server.requests.first { it.firstLine.startsWith("POST") }
+            val postReq = server.requests.first { it.firstLine.startsWith("POST /repos/") }
             assertTrue(postReq.firstLine.startsWith("POST /repos/owner/project/pulls/27/reviews"))
             assertTrue(postReq.body.contains("\"event\":\"APPROVE\""))
             assertTrue(postReq.body.contains("\"body\":\"Código aprovado com louvor!\""))
@@ -138,7 +141,7 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").performClick()
             compose.onNodeWithText("É obrigatório justificar as alterações solicitadas.").assertIsDisplayed()
-            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST /repos/") })
 
             // Fill justification and submit
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_input"))
@@ -149,7 +152,7 @@ class SubmitPullRequestReviewUiTest {
 
             awaitSubmittedReview(server, "Solicitou alterações · @reviewer-user")
 
-            val postReq = server.requests.first { it.firstLine.startsWith("POST") }
+            val postReq = server.requests.first { it.firstLine.startsWith("POST /repos/") }
             assertTrue(postReq.body.contains("\"event\":\"REQUEST_CHANGES\""))
             assertTrue(postReq.body.contains("\"body\":\"Ajustar documentação do método\""))
         }
@@ -193,10 +196,10 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_review_submit_button").performClick()
 
             compose.waitUntil(10_000) {
-                server.requests.any { it.firstLine.startsWith("POST") }
+                server.requests.any { it.firstLine.startsWith("POST /repos/") }
             }
 
-            val postReq = server.requests.first { it.firstLine.startsWith("POST") }
+            val postReq = server.requests.first { it.firstLine.startsWith("POST /repos/") }
             assertTrue(postReq.body.contains("\"event\":\"COMMENT\""))
         }
     }
@@ -245,7 +248,7 @@ class SubmitPullRequestReviewUiTest {
 
             awaitSubmittedReview(server, "Aprovou · @reviewer-user")
 
-            assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(1, server.requests.count { it.firstLine.startsWith("POST /repos/") })
         }
     }
 
@@ -278,7 +281,7 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithText("Modo offline: Conexão necessária para enviar revisões de pull request.").assertIsDisplayed()
             compose.onAllNodesWithTag("pr_review_input").assertCountEquals(0)
             compose.onAllNodesWithTag("pr_review_submit_button").assertCountEquals(0)
-            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST") })
+            assertEquals(0, server.requests.count { it.firstLine.startsWith("POST /repos/") })
         }
     }
 

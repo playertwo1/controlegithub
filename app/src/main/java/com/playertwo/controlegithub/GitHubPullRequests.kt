@@ -1574,7 +1574,7 @@ internal fun pullRequestReviewCommentErrorMessage(
 
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_METHOD_NOT_ALLOWED = 405
-private const val HTTP_CONFLICT = 409
+internal const val HTTP_CONFLICT = 409
 private const val HTTP_UNPROCESSABLE_ENTITY = 422
 
 private fun JSONObject.optionalInstant(key: String): Instant? {

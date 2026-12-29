@@ -121,6 +121,7 @@ internal fun PullRequestDashboardScreen(
     val state = remember(client, session.accessToken) { PullDashboardState() }
     val loader = remember(client, cacheStore) { PullRequestDashboardLoader(client, cacheStore) }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    var reasonsFor by rememberSaveable(session.user.login) { mutableStateOf<String?>(null) }
     LaunchedEffect(state, loader, session.isOffline, refreshVersion) {
         state.refresh(loader, session) { onSessionExpired(session) }
     }
@@ -136,8 +137,28 @@ internal fun PullRequestDashboardScreen(
                 onAppearance = onAppearance,
                 onRefresh = { refreshVersion++ },
                 onOpenPullRequest = onOpenPullRequest,
+                onShowReasons = { reasonsFor = it.identity },
             ),
     )
+    val explained =
+        state.snapshot
+            ?.items
+            ?.firstOrNull { it.pullRequest.identity == reasonsFor }
+            ?.pullRequest
+    if (explained != null) {
+        MergeReasonHost(
+            client = client,
+            cacheStore = cacheStore,
+            session = session,
+            pullRequest = explained,
+            onOpenPullRequest = {
+                reasonsFor = null
+                onOpenPullRequest(explained)
+            },
+            onSessionExpired = { onSessionExpired(session) },
+            onDismiss = { reasonsFor = null },
+        )
+    }
 }
 
 internal data class PullDashboardActions(
@@ -145,6 +166,7 @@ internal data class PullDashboardActions(
     val onAppearance: () -> Unit,
     val onRefresh: () -> Unit,
     val onOpenPullRequest: (GitHubPullRequest) -> Unit,
+    val onShowReasons: (GitHubPullRequest) -> Unit,
 )
 
 private enum class PullDashboardSection { HEADER, STATUS, SUMMARY, ATTENTION, REPOSITORIES, FILTERS }
@@ -225,7 +247,7 @@ internal fun PullRequestDashboardContent(
             }
         }
         if (PullDashboardSection.FILTERS in sections) {
-            pullDashboardList(visible, now, actions.onOpenPullRequest) {
+            pullDashboardList(visible, now, actions) {
                 filter = PullDashboardFilter(sort = filter.sort)
             }
         }
@@ -235,7 +257,7 @@ internal fun PullRequestDashboardContent(
 private fun LazyListScope.pullDashboardList(
     visible: List<PullDashboardItem>,
     now: Instant,
-    onOpenPullRequest: (GitHubPullRequest) -> Unit,
+    actions: PullDashboardActions,
     onClearFilters: () -> Unit,
 ) {
     if (visible.isEmpty()) {
@@ -252,7 +274,12 @@ private fun LazyListScope.pullDashboardList(
     visible.groupBy { it.pullRequest.repository }.forEach { (repository, pulls) ->
         item(key = "repository:$repository") { PullDashboardGroupHeader(repository, pulls.size) }
         items(pulls, key = { it.pullRequest.identity }) { item ->
-            PullDashboardCard(item, now) { onOpenPullRequest(item.pullRequest) }
+            PullDashboardCard(
+                item = item,
+                now = now,
+                onShowReasons = { actions.onShowReasons(item.pullRequest) },
+                onClick = { actions.onOpenPullRequest(item.pullRequest) },
+            )
         }
     }
 }
