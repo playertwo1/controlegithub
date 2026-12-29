@@ -1,7 +1,7 @@
 <!-- Gerado por fonte/gerar.js a partir de fonte/cenas.js. Edite a fonte, não este arquivo. -->
 # Movimento — animações de referência
 
-32 animações para as telas atuais e para o Autopilot. São **maquetes**, não
+33 animações para as telas atuais e para o Autopilot. São **maquetes**, não
 capturas do app: nada aqui comprova implementação. Contas, repositórios, números e
 endereços são fictícios. O status de cada fatia fica em
 [`plan/tasks.json`](../../../plan/tasks.json).
@@ -67,8 +67,8 @@ apenas se o proprietário aprovar um contrato para ela.
 | <img src="16-logs.webp" width="240" alt="Ir direto ao erro"> | <img src="17-codigo.webp" width="240" alt="Navegar no código"> | <img src="18-busca-codigo.webp" width="240" alt="Resultado de busca"> |
 | **19 Baixar e instalar APK** | **20 Trocar o tema** | **21 Falha, repetir e recuperar** |
 | <img src="19-releases.webp" width="240" alt="Baixar e instalar APK"> | <img src="20-aparencia.webp" width="240" alt="Trocar o tema"> | <img src="21-erro-e-repetir.webp" width="240" alt="Falha, repetir e recuperar"> |
-| **22 Sem conexão** |   |   |
-| <img src="22-offline.webp" width="240" alt="Sem conexão"> |   |   |
+| **22 Sem conexão** | **33 Aviso antes de merge arriscado** |   |
+| <img src="22-offline.webp" width="240" alt="Sem conexão"> | <img src="33-aviso-risco.webp" width="240" alt="Aviso antes de merge arriscado"> |   |
 
 | ID | Comportamento | Hoje no app | Onde | Fatia | Quadros |
 |---|---|---|---|---|---|
@@ -94,6 +94,7 @@ apenas se o proprietário aprovar um contrato para ela.
 | 20 | **Trocar o tema.** As cores fazem uma transição única de 300 ms na tela inteira. Nada muda de posição. | Só falta o movimento. | `AppTheme.kt`, `MainActivity.kt` | C41.6 | [ver](quadros/20-aparencia.webp) |
 | 21 | **Falha, repetir e recuperar.** O aviso empurra a lista, sem cobrir. A última leitura continua visível. Ao recuperar, o aviso recolhe e o horário atualiza. | Só falta o movimento. | `GitHubErrorBanner.kt`, `AccessibilityComponents.kt` | C41.2 | [ver](quadros/21-erro-e-repetir.webp) |
 | 22 | **Sem conexão.** A faixa entra pelo topo e as ações que escrevem perdem o destaque juntas. Nada some da tela. | Só falta o movimento. | `MainActivity.kt`, `GitHubCache.kt` | C41.2 | [ver](quadros/22-offline.webp) |
+| 33 | **Aviso antes de merge arriscado.** O merge é permitido, mas o aviso lista os riscos antes. O botão fica desligado até marcar “Entendo o risco”, e Cancelar tem o destaque. | O app não avisa. Aprovado pelo proprietário para a C33.2. | `PullRequestActionsAndDiff.kt` | C33.2, C41.5 | [ver](quadros/33-aviso-risco.webp) |
 
 ## Autopilot
 

@@ -110,7 +110,7 @@ arquivos `painel-prs-*.png` da pasta externa do app.
 
 ## Movimento e telas do Autopilot
 
-[32 animações de referência](movimento/README.md): 22 para as telas atuais e 10 para
+[33 animações de referência](movimento/README.md): 23 para as telas atuais e 10 para
 o Autopilot, com gatilho, tempo, arquivo e fatia do roadmap. São maquetes com dados
 fictícios, não capturas.
 

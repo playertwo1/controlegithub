@@ -54,8 +54,9 @@ A primeira linha que se aplica vence.
 PR vermelho não trava os outros da fila. Prioridade não passa na frente da ordem, a
 não ser por escolha registrada do usuário.
 
-O merge manual no app também fica bloqueado sem checks e com branch atrasada
-(decisão do proprietário, 2026-12-29; entra na C33.2).
+O merge manual feito por uma pessoa pode seguir sem checks ou com branch atrasada, se
+o GitHub permitir, depois de um aviso de risco com confirmação deliberada (decisão do
+proprietário, 2026-12-29; entra na C33.2). A fila e o worker não têm essa exceção.
 
 ## Notas por fatia
 
