@@ -774,6 +774,190 @@
       "contract": "plan/contracts/C32.1.md",
       "evidence": "docs/evidence/C32.1.md",
       "blocked_reason": null
+    },
+    {
+      "id": "C33.1",
+      "checkpoint": "C33",
+      "title": "Trava do merge no commit testado",
+      "depends_on": [
+        "C32.1"
+      ],
+      "status": "BLOCKED",
+      "acceptance": "Merge só do commit validado: push durante o merge, SHA ausente, check obrigatório vermelho ou ausente fazem o merge ser recusado, no Stitch e no app.",
+      "contract": "plan/contracts/C33.1.md",
+      "evidence": "docs/evidence/C33.1.md",
+      "blocked_reason": "Ruleset da main ainda não exige build e instrumented; a alteração depende do proprietário no GitHub."
+    },
+    {
+      "id": "C33.2",
+      "checkpoint": "C33",
+      "title": "Motivo do bloqueio de cada PR",
+      "depends_on": [
+        "C33.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Cada PR mostra o que falta (check, revisão, conflito ou base antiga); dado incompleto nunca aparece como pronto e todas as combinações têm teste.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C34.1",
+      "checkpoint": "C34",
+      "title": "Fila por repositório em modo observação",
+      "depends_on": [
+        "C33.2"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Ordem por repositório e base, do mais antigo ao mais novo entre os elegíveis; a ordem se mantém ao reabrir e cada PR pulado mostra o motivo.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C34.2",
+      "checkpoint": "C34",
+      "title": "Merge em sequência com aprovação",
+      "depends_on": [
+        "C34.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "O usuário aprova um PR por vez e pode atualizar a branch; depois de cada merge tudo é relido antes de liberar o próximo.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C35.1",
+      "checkpoint": "C35",
+      "title": "PC observador somente leitura",
+      "depends_on": [
+        "C34.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Worker no Windows lê os repositórios autorizados e registra o que faria, sem nenhuma escrita no GitHub; reiniciar não perde a fila.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C35.2",
+      "checkpoint": "C35",
+      "title": "Celular pareado com o PC",
+      "depends_on": [
+        "C35.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "O app mostra o estado do PC, pausa tudo e revoga o acesso; PC desligado aparece como desligado e o app segue funcionando sem ele.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C36.1",
+      "checkpoint": "C36",
+      "title": "Fila automática em repositório piloto",
+      "depends_on": [
+        "C34.2",
+        "C35.2"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Merge sem toque em um repositório público autorizado; queda de rede não repete merge e há um único escritor por base.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C36.2",
+      "checkpoint": "C36",
+      "title": "Rebase limpo de PR atrasado",
+      "depends_on": [
+        "C36.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "PR atrasado é atualizado e testado de novo alterando só a branch do PR; qualquer conflito interrompe e pede decisão.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C36.3",
+      "checkpoint": "C36",
+      "title": "Piloto e release 3.0",
+      "depends_on": [
+        "C36.2"
+      ],
+      "status": "PLANNED",
+      "acceptance": "APK 3.0 com privacidade revisada e relatório diário após sete dias de observação sem divergência inexplicada.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C37.1",
+      "checkpoint": "C37",
+      "title": "Validação local de repositórios privados",
+      "depends_on": [
+        "C36.3"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Teste no PC gera evidência válida só para aquele commit e aquela base, sem substituir check exigido pelo GitHub.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C38.1",
+      "checkpoint": "C38",
+      "title": "Reparo de CI sem IA",
+      "depends_on": [
+        "C36.3"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Falha de infraestrutura é repetida uma vez sem alterar código; formatação é corrigida de forma determinística.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C38.2",
+      "checkpoint": "C38",
+      "title": "Reparo de CI com IA e aprovação",
+      "depends_on": [
+        "C37.1",
+        "C38.1"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Correção pequena, testada e com custo visível, em no máximo três tentativas e sem tocar em testes, workflows ou segredos.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C39.1",
+      "checkpoint": "C39",
+      "title": "Sugestão de PRs duplicados",
+      "depends_on": [
+        "C36.3"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Lista candidatos a fechar com prova; PR com mudança exclusiva nunca é sugerido e nada é fechado sem confirmação.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
+    },
+    {
+      "id": "C40.1",
+      "checkpoint": "C40",
+      "title": "Release com aprovação no celular",
+      "depends_on": [
+        "C36.3"
+      ],
+      "status": "PLANNED",
+      "acceptance": "Gera APK e, depois, EXE e firmware ESP32, publicando só após aprovação; tag nunca é reescrita e assinatura errada não publica.",
+      "contract": null,
+      "evidence": null,
+      "blocked_reason": null
     }
   ]
 }

@@ -22,9 +22,10 @@ jobs:
       statuses: read
     if: >-
       !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (
-        startsWith(github.head_ref, 'stitch') ||
-        contains(github.event.pull_request.user.login, 'stitch') ||
+        startsWith(github.head_ref, 'stitch/') ||
+        github.event.pull_request.user.login == 'google-labs-stitch[bot]' ||
         contains(github.event.pull_request.labels.*.name, 'stitch') ||
         contains(github.event.pull_request.labels.*.name, 'automerge')
       )
@@ -35,6 +36,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
+          # Precisam existir e terminar em success neste commit; ausente conta como pendente.
+          REQUIRED_CHECKS: '["build","instrumented"]'
         run: |
           set -euo pipefail
 
@@ -50,12 +53,16 @@ jobs:
           while [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; do
             ATTEMPT=$((ATTEMPT + 1))
 
-            CHECKS_JSON=$(gh api "/repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100")
+            CHECKS_JSON=$(gh api --paginate "/repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" | jq -s '{check_runs: (map(.check_runs) | add)}')
 
             # Filtra fora o próprio job de auto-merge para evitar deadlock
             PENDING=$(echo "$CHECKS_JSON" | jq '[.check_runs[] | select(.name != "Auto-merge Stitch PR" and .name != "Stitch Loops Auto-Merge") | select(.status != "completed")] | length')
             FAILED=$(echo "$CHECKS_JSON" | jq '[.check_runs[] | select(.name != "Auto-merge Stitch PR" and .name != "Stitch Loops Auto-Merge") | select(.status == "completed") | select(.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped")] | length')
             TOTAL=$(echo "$CHECKS_JSON" | jq '[.check_runs[] | select(.name != "Auto-merge Stitch PR" and .name != "Stitch Loops Auto-Merge")] | length')
+
+            # Exigidos: só vale success emitido pelo GitHub Actions
+            REQUIRED_MISSING=$(echo "$CHECKS_JSON" | jq --argjson required "$REQUIRED_CHECKS" '$required - [.check_runs[] | select(.app.slug == "github-actions" and .status == "completed") | .name] | length')
+            REQUIRED_BAD=$(echo "$CHECKS_JSON" | jq -r --argjson required "$REQUIRED_CHECKS" '[.check_runs[] | select(.app.slug == "github-actions" and .status == "completed" and .conclusion != "success") | select(.name as $name | $required | index($name)) | "\(.name): \(.conclusion)"] | join(", ")')
 
             # Verifica também commit statuses legados
             STATUS_JSON=$(gh api "/repos/$REPO/commits/$HEAD_SHA/status")
@@ -63,7 +70,7 @@ jobs:
             STATUS_STATE=$(echo "$STATUS_JSON" | jq -r '.state')
             COMBINED_CHECKS=$((TOTAL + STATUS_COUNT))
 
-            echo "[Tentativa $ATTEMPT] Check-runs: total=$TOTAL, pendentes=$PENDING, falhos=$FAILED | Statuses: count=$STATUS_COUNT, state=$STATUS_STATE"
+            echo "[Tentativa $ATTEMPT] Check-runs: total=$TOTAL, pendentes=$PENDING, falhos=$FAILED, exigidos ausentes=$REQUIRED_MISSING | Statuses: count=$STATUS_COUNT, state=$STATUS_STATE"
 
             if [ "$COMBINED_CHECKS" -eq 0 ]; then
               if [ "$ATTEMPT" -ge "$MAX_EMPTY_ATTEMPTS" ]; then
@@ -81,12 +88,17 @@ jobs:
               exit 1
             fi
 
+            if [ -n "$REQUIRED_BAD" ]; then
+              echo "ERRO: check obrigatório sem sucesso ($REQUIRED_BAD). Auto-merge cancelado."
+              exit 1
+            fi
+
             if [ "$STATUS_COUNT" -gt 0 ] && { [ "$STATUS_STATE" = "failure" ] || [ "$STATUS_STATE" = "error" ]; }; then
               echo "ERRO: Commit status falhou ($STATUS_STATE). Auto-merge cancelado."
               exit 1
             fi
 
-            if [ "$COMBINED_CHECKS" -gt 0 ] && [ "$PENDING" -eq 0 ] && [ "$FAILED" -eq 0 ] && { [ "$STATUS_COUNT" -eq 0 ] || [ "$STATUS_STATE" = "success" ]; }; then
+            if [ "$REQUIRED_MISSING" -eq 0 ] && [ "$PENDING" -eq 0 ] && [ "$FAILED" -eq 0 ] && { [ "$STATUS_COUNT" -eq 0 ] || [ "$STATUS_STATE" = "success" ]; }; then
               echo "Todos os checks concluíram verdes (total=$TOTAL, statuses=$STATUS_COUNT). Prosseguindo com o merge..."
               READY=true
               break
@@ -100,5 +112,5 @@ jobs:
             exit 1
           fi
 
-          gh pr merge "$PR_NUMBER" --auto --squash --delete-branch \
-            || gh pr merge "$PR_NUMBER" --squash --delete-branch
+          # O GitHub recusa o merge se a branch já não apontar para o commit validado acima.
+          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"

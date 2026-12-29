@@ -1,5 +1,12 @@
 # Estado do projeto
 
+## Não publicado — Trava do merge (C33.1, 2026-12-29)
+
+- Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.2`.
+- O app e o workflow do Stitch só fazem merge do commit cujos dados foram lidos. O workflow segue desligado manualmente no GitHub desde 2026-12-22.
+- C33.1 está `BLOCKED`: a `main` ainda não exige `build` e `instrumented`; a mudança do ruleset depende do proprietário. Próxima ação depois disso: conferir a regra pela API e fechar a fatia.
+- Testes instrumentados locais e execução real do workflow: **NOT_RUN**. Detalhes em `docs/evidence/C33.1.md`.
+
 ## Não publicado / Release v2.14.0 (em validação)
 
 - Versão `2.14.0` (`versionCode = 119`) consolidada na branch `fix/consolidate-logout-cache-c32`, reconciliada sobre `origin/main` (`e7c3d00`), para integração via PR na `main` (ainda não mesclada e não publicada).

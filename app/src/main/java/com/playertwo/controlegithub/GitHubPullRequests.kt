@@ -232,7 +232,8 @@ internal data class PullRequestMergeRequest(
     val repository: String,
     val pullNumber: Int,
     val mergeMethod: PullRequestMergeMethod,
-    val headSha: String? = null,
+    /** Commit que o usuário viu; o GitHub recusa o merge se a branch já apontar para outro. */
+    val headSha: String,
     val commitTitle: String? = null,
     val commitMessage: String? = null,
 )
@@ -254,6 +255,9 @@ internal sealed interface MergePullRequestResult {
     ) : MergePullRequestResult
 
     data object Offline : MergePullRequestResult
+
+    /** Sem um commit conhecido não há como garantir o que seria mesclado; nada é enviado. */
+    data object MissingHeadSha : MergePullRequestResult
 }
 
 internal data class PullRequestStateUpdateRequest(
@@ -478,7 +482,7 @@ internal fun parseGitHubPullRequestDetail(
         }
     val head = item.optJSONObject("head") ?: throw IOException("Pull request inválido")
     val headSha = head.requiredNonBlankString("sha")
-    if (!headSha.matches(Regex("[0-9a-fA-F]{40}"))) throw IOException("Pull request inválido")
+    if (!headSha.matches(headShaPattern)) throw IOException("Pull request inválido")
     val base = item.optJSONObject("base") ?: throw IOException("Pull request inválido")
     val baseRepository =
         base.optJSONObject("repo")?.requiredRepositoryName()
@@ -1296,6 +1300,8 @@ internal fun parseMergedPullRequestConfirmation(json: String): GitHubPullRequest
     return GitHubPullRequestMergeConfirmation(sha = sha, merged = merged, message = message)
 }
 
+private val headShaPattern = Regex("[0-9a-fA-F]{40}")
+
 internal fun mergePullRequest(
     client: GitHubHttpClient,
     accessToken: String,
@@ -1306,6 +1312,7 @@ internal fun mergePullRequest(
     return when {
         isOffline -> MergePullRequestResult.Offline
         segments == null || request.pullNumber <= 0 -> MergePullRequestResult.Failure(GitHubHttpError.UNEXPECTED)
+        !request.headSha.trim().matches(headShaPattern) -> MergePullRequestResult.MissingHeadSha
         else -> executeMergePullRequest(client, accessToken, segments, request)
     }
 }
@@ -1319,13 +1326,10 @@ private fun executeMergePullRequest(
     val (owner, repo) = segments
     val trimmedTitle = request.commitTitle?.trim().orEmpty()
     val trimmedMessage = request.commitMessage?.trim().orEmpty()
-    val trimmedSha = request.headSha?.trim().orEmpty()
     val payload =
         buildString {
             append("{\"merge_method\":\"").append(request.mergeMethod.apiValue).append("\"")
-            if (trimmedSha.isNotEmpty()) {
-                append(",\"sha\":\"").append(escapeJson(trimmedSha)).append("\"")
-            }
+            append(",\"sha\":\"").append(request.headSha.trim()).append("\"")
             if (trimmedTitle.isNotEmpty()) {
                 append(",\"commit_title\":\"").append(escapeJson(trimmedTitle)).append("\"")
             }

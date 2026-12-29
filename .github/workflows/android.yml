@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: python3 scripts/check_plan.py
+      - run: python3 scripts/test_stitch_automerge.py
       - name: Secret scan (gitleaks)
         run: |
           GITLEAKS_VERSION=8.30.1

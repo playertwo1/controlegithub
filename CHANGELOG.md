@@ -9,6 +9,11 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+### Corrigido
+
+- Merge de pull request: o app só envia o pedido com o commit carregado na tela. Sem commit confirmado, nada é enviado e a tela pede para atualizar.
+- Auto-merge do Stitch (hoje desligado no GitHub): o merge fica preso ao commit cujos checks foram lidos e exige `build` e `instrumented` com sucesso.
+
 ## [2.14.2] — 2026-12-27
 
 ### Alterado

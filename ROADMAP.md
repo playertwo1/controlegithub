@@ -3,7 +3,8 @@
 Objetivo: um aplicativo Android que permita conectar uma conta GitHub, acompanhar
 repositórios e trabalho, executar as ações previstas e usar versões assinadas
 com recuperação de erros, privacidade e evidência de funcionamento real. C00–C20
-compõem a versão 1.0; C21–C27 registram a evolução posterior.
+compõem a versão 1.0; C21–C32 registram a evolução posterior e C33–C40 levam o
+Autopilot à versão 3.0 e além.
 
 Este documento define o aceite agregado. A execução usa as tarefas de
 [plan/tasks.json](plan/tasks.json) e o [protocolo de execução](docs/EXECUTION.md).
@@ -537,6 +538,31 @@ parcial é identificada como parcial.
 
 **Evidência:** contrato em `plan/contracts/C32.1.md`; registro em
 `docs/evidence/C32.1.md`.
+
+## F6 — Autopilot, rumo à 3.0
+
+Aprovado pelo proprietário em 2026-12-29. O aceite de cada fatia fica em
+`plan/tasks.json`; o contrato é escrito quando a fatia está próxima da execução.
+Regras que valem para todas: dado incompleto nunca autoriza escrita, todo merge é
+preso ao commit validado, há um único escritor por base e nenhuma proteção do
+GitHub é contornada.
+
+| Onda | Checkpoint | Entrega | Depende de |
+|---|---|---|---|
+| 1 — só o celular (v2.15 a v2.17) | C33 | Trava do merge e motivo do bloqueio | tarefa C32.1 |
+| 1 | C34 | Fila por repositório e merge em sequência com aprovação | C33 |
+| 2 — o PC entra (v3.0) | C35 | PC observador e celular pareado | C34; C35.1 só precisa da C34.1 |
+| 2 | C36 | Fila automática, rebase limpo, piloto e release 3.0 | C35 |
+| 3 — após a 3.0 | C37 | Validação local de repositórios privados | C36 |
+| 3 | C38 | Reparo de CI sem IA e, depois, com IA e aprovação | C36; C38.2 usa C37 |
+| 3 | C39 | Sugestão de PRs duplicados | C36 |
+| 3 | C40 | Release com aprovação no celular | C36 |
+
+Ficam fora: vários agentes no mesmo PR, fechamento automático de PRs e envio de
+código privado para IA na nuvem. Antes da onda 2, o proprietário decide o PC e a
+conta do worker, o repositório piloto e se o merge continua apagando a branch.
+Antes da onda 3, decide limite de gasto com IA, repositórios privados liberados e
+uso da chave de assinatura.
 
 ## Execução e refinamento
 
