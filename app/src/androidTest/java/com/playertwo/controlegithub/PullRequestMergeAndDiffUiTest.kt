@@ -37,6 +37,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class PullRequestMergeAndDiffUiTest {
     @get:Rule
@@ -376,7 +378,8 @@ class PullRequestMergeAndDiffUiTest {
 
     @Test
     fun commentAndReviewControlsDisabledWhilePrMutationIsInFlight() {
-        PrActionsMockServer(mergeDelayMillis = 2_500).use { server ->
+        val mergeGate = CountDownLatch(1)
+        PrActionsMockServer(mergeGate = mergeGate).use { server ->
             compose.setContent {
                 ControleTheme(AppThemeMode.LIGHT) {
                     GitHubPullRequestDetailScreen(
@@ -411,6 +414,7 @@ class PullRequestMergeAndDiffUiTest {
             compose.onNodeWithTag("pr_review_input").assertIsNotEnabled()
             compose.onNodeWithTag("pr_detail_list").performScrollToNode(hasTestTag("pr_review_submit_button"))
             compose.onNodeWithTag("pr_review_submit_button").assertIsNotEnabled()
+            mergeGate.countDown()
         }
     }
 
@@ -494,7 +498,7 @@ class PullRequestMergeAndDiffUiTest {
         private val mergeable: Boolean = true,
         private val mergeableState: String = "clean",
         private val paginateSubLists: Boolean = false,
-        private val mergeDelayMillis: Long = 0,
+        private val mergeGate: CountDownLatch? = null,
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -548,7 +552,7 @@ class PullRequestMergeAndDiffUiTest {
             val (status, responseBody) =
                 when {
                     firstLine.startsWith("PUT ") && firstLine.contains("/merge") -> {
-                        if (mergeDelayMillis > 0) Thread.sleep(mergeDelayMillis)
+                        mergeGate?.await(30, TimeUnit.SECONDS)
                         200 to """{"sha":"$sha","merged":true,"message":"Pull Request successfully merged"}"""
                     }
 

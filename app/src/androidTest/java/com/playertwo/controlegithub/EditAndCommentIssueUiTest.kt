@@ -27,6 +27,10 @@ class EditAndCommentIssueUiTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val clearedInput =
+        hasTestTag("issue_comment_input") and
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(""))
+
     private fun fixtureSession() =
         GitHubSession(
             GitHubUser("fixture-user", "https://github.com/fixture-user"),
@@ -74,9 +78,6 @@ class EditAndCommentIssueUiTest {
             compose.onNodeWithTag("issue_comment_submit_button").performScrollTo().performClick()
 
             // O texto também está no campo enquanto o envio não termina: só o campo vazio prova a resposta.
-            val clearedInput =
-                hasTestTag("issue_comment_input") and
-                    SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(""))
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
                     compose.onAllNodes(clearedInput).fetchSemanticsNodes().isNotEmpty()
@@ -130,8 +131,9 @@ class EditAndCommentIssueUiTest {
 
             compose.waitUntil(15_000) {
                 server.requests.any { it.firstLine.startsWith("POST") } &&
-                    compose.onAllNodesWithText("Comentario lento").fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(clearedInput).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithText("Comentario lento").assertExists()
 
             assertEquals(1, server.requests.count { it.firstLine.startsWith("POST") })
         }

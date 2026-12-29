@@ -131,6 +131,7 @@ class NavigationStateAndSafeguardsUiTest {
 
             // Confirm clears recent history
             compose.onNodeWithTag("clear_recent_repositories_button").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onNodeWithText("Limpar histórico?").isDisplayed() }
             compose.onNodeWithTag("confirm_clear_recent_repositories_button").performClick()
             compose.waitUntil(10_000) { recentStore.clearCount == 1 }
             assertEquals(1, recentStore.clearCount)

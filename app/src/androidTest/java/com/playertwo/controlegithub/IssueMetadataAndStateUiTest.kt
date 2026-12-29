@@ -16,6 +16,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class IssueMetadataAndStateUiTest {
     @get:Rule
@@ -274,7 +276,8 @@ class IssueMetadataAndStateUiTest {
 
     @Test
     fun mutationGuardAntiDoubleTapDisablesButtonDuringStateChange() {
-        StateMockServer(patchDelayMillis = 1_500).use { server ->
+        val patchGate = CountDownLatch(1)
+        StateMockServer(patchGate = patchGate).use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -305,6 +308,8 @@ class IssueMetadataAndStateUiTest {
                         .config
                         .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
+            compose.onNodeWithTag("issue_close_button").assertIsNotEnabled()
+            patchGate.countDown()
 
             compose.waitUntil(10_000) {
                 server.requests.any { it.firstLine.startsWith("PATCH") } &&
@@ -502,7 +507,7 @@ class IssueMetadataAndStateUiTest {
 
     private class StateMockServer(
         private val patchStatus: Int = 200,
-        private val patchDelayMillis: Long = 0,
+        private val patchGate: CountDownLatch? = null,
         private val initialState: GitHubIssueState = GitHubIssueState.OPEN,
         private val labelsStatus: Int = 200,
     ) : AutoCloseable {
@@ -582,7 +587,7 @@ class IssueMetadataAndStateUiTest {
                                 }
 
                                 firstLine.startsWith("PATCH /repos/fixture-owner/fixture-repo/issues/18") -> {
-                                    if (patchDelayMillis > 0) Thread.sleep(patchDelayMillis)
+                                    patchGate?.await(30, TimeUnit.SECONDS)
                                     status = patchStatus
                                     statusText = if (patchStatus == 200) "OK" else "Forbidden"
                                     if (patchStatus == 200) {

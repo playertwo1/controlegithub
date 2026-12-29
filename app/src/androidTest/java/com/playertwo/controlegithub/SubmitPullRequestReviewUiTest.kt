@@ -20,6 +20,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SubmitPullRequestReviewUiTest {
     @get:Rule
@@ -201,7 +203,8 @@ class SubmitPullRequestReviewUiTest {
 
     @Test
     fun reviewAntiDoubleTapDisablesButtonDuringSubmission() {
-        ReviewMockServer(postDelayMillis = 3_000).use { server ->
+        val postGate = CountDownLatch(1)
+        ReviewMockServer(postGate = postGate).use { server ->
             val client = server.client()
 
             compose.setContent {
@@ -237,6 +240,8 @@ class SubmitPullRequestReviewUiTest {
                         .config
                         .contains(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             }
+            compose.onNodeWithTag("pr_review_submit_button").assertIsNotEnabled()
+            postGate.countDown()
 
             awaitSubmittedReview(server, "Aprovou · @reviewer-user")
 
@@ -312,6 +317,7 @@ class SubmitPullRequestReviewUiTest {
             compose.onNodeWithTag("pr_review_input").performTextInput("**Revisão em andamento**")
             compose.waitUntil(10_000) { runBlocking { store.load(draftKey) } == "**Revisão em andamento**" }
 
+            closeSoftKeyboard() // o teclado abrindo no CI faz o clique errar o botão
             compose.onNodeWithTag("pr_review_input_preview").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("pr_review_input_rendered").fetchSemanticsNodes().isNotEmpty() &&
@@ -349,7 +355,7 @@ class SubmitPullRequestReviewUiTest {
     private class ReviewMockServer(
         private val postStatus: Int = 200,
         private val reviewState: String = "APPROVED",
-        private val postDelayMillis: Long = 0,
+        private val postGate: CountDownLatch? = null,
     ) : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -442,7 +448,7 @@ class SubmitPullRequestReviewUiTest {
                                 }
 
                                 firstLine.startsWith("POST /repos/owner/project/pulls/27/reviews") -> {
-                                    if (postDelayMillis > 0) Thread.sleep(postDelayMillis)
+                                    postGate?.await(30, TimeUnit.SECONDS)
                                     status = postStatus
                                     statusText = if (postStatus == 200) "OK" else "Unprocessable Entity"
                                     responseBody =
