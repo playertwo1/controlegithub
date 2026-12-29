@@ -808,10 +808,10 @@
       "depends_on": [
         "C33.2"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Ordem por repositório e base, do mais antigo ao mais novo entre os elegíveis; a ordem se mantém ao reabrir e cada PR pulado mostra o motivo.",
       "contract": "plan/contracts/C34.1.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C34.1.md",
       "blocked_reason": null
     },
     {

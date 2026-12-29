@@ -56,12 +56,7 @@ internal fun PullDashboardFilters(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PullDashboardPicker(
-                selected = filter.repository,
-                options = listOf(null) + overview.repositories.map(PullDashboardRepository::fullName),
-                label = { it?.substringAfter('/') ?: ALL_REPOSITORIES_LABEL },
-                tag = "pull_dashboard_repository_picker",
-            ) { onFilterChange(filter.copy(repository = it)) }
+            PullDashboardRepositoryPicker(overview, filter, onFilterChange)
             PullDashboardPicker(
                 selected = filter.sort,
                 options = PullDashboardSort.entries,
@@ -90,6 +85,19 @@ internal fun PullDashboardFilters(
     }
 }
 
+/** O mesmo filtro vale para os dois lados do painel. */
+@Composable
+internal fun PullDashboardRepositoryPicker(
+    overview: PullDashboardOverview,
+    filter: PullDashboardFilter,
+    onFilterChange: (PullDashboardFilter) -> Unit,
+) = PullDashboardPicker(
+    selected = filter.repository,
+    options = listOf(null) + overview.repositories.map(PullDashboardRepository::fullName),
+    label = { it?.substringAfter('/') ?: ALL_REPOSITORIES_LABEL },
+    tag = "pull_dashboard_repository_picker",
+) { onFilterChange(filter.copy(repository = it)) }
+
 @Composable
 private fun PullDashboardSearch(
     query: String,
@@ -115,7 +123,7 @@ private fun PullDashboardSearch(
 }
 
 @Composable
-private fun <T> PullDashboardPicker(
+internal fun <T> PullDashboardPicker(
     selected: T,
     options: List<T>,
     label: (T) -> String,

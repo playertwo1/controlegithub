@@ -234,18 +234,20 @@ internal class MergeReadinessLoader(
                 result
             } catch (_: JSONException) {
                 MergeReadinessResult.Failed(GitHubHttpError.UNEXPECTED)
-            } catch (_: ExpiredSessionException) {
-                MergeReadinessResult.Failed(GitHubHttpError.UNAUTHORIZED)
+            } catch (stopped: StoppedReadingException) {
+                stopped.failure
             }
         }
 
-    private class ExpiredSessionException : Exception()
+    private class StoppedReadingException(
+        val failure: MergeReadinessResult.Failed,
+    ) : Exception()
 
     private fun MergeReadinessResult.isCalculating() =
         this is MergeReadinessResult.Loaded &&
             snapshot.verdict.problems.any { it.reason == MergeReason.CONFLICT_UNKNOWN }
 
-    /** Leitura complementar: falhar só deixa o dado desconhecido, menos quando a sessão acabou. */
+    /** Leitura complementar: falhar só deixa o dado desconhecido, menos sem sessão ou sem cota. */
     private suspend fun readOptional(
         accessToken: String,
         path: String,
@@ -256,7 +258,10 @@ internal class MergeReadinessLoader(
             }
 
             is GitHubHttpResult.Failure -> {
-                if (response.error == GitHubHttpError.UNAUTHORIZED) throw ExpiredSessionException()
+                if (response.error in setOf(GitHubHttpError.UNAUTHORIZED, GitHubHttpError.RATE_LIMITED)) {
+                    val failure = MergeReadinessResult.Failed(response.error, response.retryAtEpochMillis)
+                    throw StoppedReadingException(failure)
+                }
                 null
             }
         }

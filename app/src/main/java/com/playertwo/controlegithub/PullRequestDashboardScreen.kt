@@ -126,8 +126,14 @@ internal fun PullRequestDashboardScreen(
         state.refresh(loader, session) { onSessionExpired(session) }
     }
     BackHandler(enabled = isActive, onBack = onBack)
+    val readings =
+        remember(client, cacheStore, session) {
+            AutopilotReadings(MergeReadinessLoader(client, cacheStore), session) { onSessionExpired(session) }
+        }
     PullRequestDashboardContent(
         modifier = modifier,
+        readings = readings,
+        isActive = isActive,
         login = session.user.login,
         state = state,
         isOffline = session.isOffline,
@@ -187,6 +193,7 @@ private fun pullDashboardSections(
         }
     }
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 internal fun PullRequestDashboardContent(
     modifier: Modifier,
@@ -194,7 +201,10 @@ internal fun PullRequestDashboardContent(
     state: PullDashboardState,
     isOffline: Boolean,
     actions: PullDashboardActions,
+    readings: AutopilotReadings? = null,
+    isActive: Boolean = true,
 ) {
+    var side by rememberSaveable(login) { mutableStateOf(PullDashboardSide.PANEL) }
     var filter by rememberSaveable(login, stateSaver = PullDashboardFilterSaver) {
         mutableStateOf(PullDashboardFilter())
     }
@@ -207,7 +217,15 @@ internal fun PullRequestDashboardContent(
     val categoryCounts =
         remember(snapshot, filter) { pullDashboardCategoryCounts(snapshot?.items.orEmpty(), filter) }
     val visible = remember(snapshot, filter) { snapshot?.let { filterPullDashboard(it.items, filter) }.orEmpty() }
-    val sections = pullDashboardSections(overview, showStatus = isOffline || state.hasNotice)
+    val showAutopilot = side == PullDashboardSide.AUTOPILOT
+    val autopilot =
+        if (showAutopilot) {
+            rememberAutopilotView(state, filter.repository, readings, isOffline, isActive)
+        } else {
+            null
+        }
+    val sections =
+        pullDashboardSections(overview.takeUnless { showAutopilot }, showStatus = isOffline || state.hasNotice)
     val filterAndShowList: (PullDashboardFilter) -> Unit = { updated ->
         filter = updated
         scope.launch { listState.animateScrollToItem(sections.indexOf(PullDashboardSection.FILTERS).coerceAtLeast(0)) }
@@ -222,7 +240,7 @@ internal fun PullRequestDashboardContent(
         items(sections, key = { it.name }) { section ->
             when (section) {
                 PullDashboardSection.HEADER -> {
-                    PullDashboardHeader(login, state.loading || isOffline, actions)
+                    PullDashboardHeader(login, state.loading || isOffline, actions, side) { side = it }
                 }
 
                 PullDashboardSection.STATUS -> {
@@ -245,6 +263,9 @@ internal fun PullRequestDashboardContent(
                     PullDashboardFilters(overview!!, categoryCounts, filter, visible.size) { filter = it }
                 }
             }
+        }
+        if (autopilot != null) {
+            autopilotQueues(autopilot, actions) { PullDashboardRepositoryPicker(overview!!, filter) { filter = it } }
         }
         if (PullDashboardSection.FILTERS in sections) {
             pullDashboardList(visible, now, actions) {
@@ -289,6 +310,8 @@ private fun PullDashboardHeader(
     login: String,
     refreshBlocked: Boolean,
     actions: PullDashboardActions,
+    side: PullDashboardSide,
+    onSideChange: (PullDashboardSide) -> Unit,
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,6 +329,8 @@ private fun PullDashboardHeader(
         Spacer(Modifier.height(8.dp))
         Text("Painel de PRs", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.accessibleHeading())
         Text("Repositórios de @$login", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        PullDashboardSidePicker(side, onSideChange)
     }
 }
 

@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Fila do Autopilot em observação (C34.1, 2026-12-29)
+
+- Aba Autopilot no Painel de PRs com a ordem por repositório e base, o próximo de cada fila e o motivo de cada PR parado. A aba só lê; nada é integrado por ela. Detalhes e limites em `docs/evidence/C34.1.md`.
+- Fila contra o GitHub real e TalkBack em aparelho: **NOT_RUN**.
+
 ## Não publicado — Motivo do bloqueio de cada PR (C33.2, 2026-12-29)
 
 - Folha "Por que parou" no Painel de PRs e no detalhe, e aviso antes de merge arriscado com a marcação "Entendo o risco". A decisão é uma função pura, para o worker do PC reutilizar. Detalhes e limites em `docs/evidence/C33.2.md`.
@@ -10,7 +15,7 @@
 - Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.3`.
 - O app e o workflow do Stitch só fazem merge do commit cujos dados foram lidos. O workflow segue desligado manualmente no GitHub desde 2026-12-22.
 - C33.1 está `DONE`: a regra da `main` exige `build` e `instrumented` (verificado pela API em 2026-12-29) e o estado final passou por auditoria independente.
-- Material para execução: contratos de C33.2, C34.1, C34.2 e C41.1 a C41.6, desenho técnico em `docs/AUTOPILOT.md`, prompt em `docs/prompts/EXECUTAR_ROADMAP.md` e 33 animações de referência em `docs/design/movimento/`. São maquetes: nenhuma dessas telas ou animações foi implementada no app.
+- Material para execução: contratos de C33.2, C34.1, C34.2 e C41.1 a C41.6, desenho técnico em `docs/AUTOPILOT.md`, prompt em `docs/prompts/EXECUTAR_ROADMAP.md` e 33 animações de referência em `docs/design/movimento/`. São maquetes; o que já existe no app está nas seções de cada fatia.
 - Testes instáveis do `instrumented` (4 de 22 execuções de PR recentes falhavam): causas reproduzidas na CI e corrigidas nos testes, sem mudar o app — teclado abrindo sobre o botão, servidor falso que morria com conexão cortada, espera por texto que já estava na tela e respostas atrasadas por relógio. Medição em 6 emuladores, só dos testes afetados: antes, 36 de 78 rodadas falharam (run 52590817310); uma versão intermediária falhou em 27 de 45 por um fechamento de teclado a mais, já removido (run 52594559315); depois, 0 de 37 (run 52598176421), com lista maior de testes e uma pausa de diagnóstico de 3 s em um deles, que não está no código final. A falha antiga de `workflowDispatchSupportsCustomRefAndTypedInputsValidation` não se repetiu, então a causa dela não foi provada.
 - Pendências abertas: `test_stitch_automerge.py` não passa neste Windows (`jq` ausente no bash Cygwin); testes instrumentados locais e execução real do workflow: **NOT_RUN**. Detalhes em `docs/evidence/C33.1.md`.
 
