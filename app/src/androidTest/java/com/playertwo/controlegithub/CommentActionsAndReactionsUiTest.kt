@@ -381,7 +381,7 @@ class CommentActionsAndReactionsUiTest {
             )
 
         private fun handle(client: java.net.Socket) {
-            client.use { conn ->
+            client.serve { conn ->
                 val input = conn.getInputStream()
                 val firstLine = readLine(input) ?: return
                 var contentLength = 0

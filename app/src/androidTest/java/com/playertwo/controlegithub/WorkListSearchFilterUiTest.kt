@@ -221,9 +221,9 @@ class WorkListSearchFilterUiTest {
                         } catch (_: Exception) {
                             break
                         }
-                    socket.use { client ->
+                    socket.serve { client ->
                         val reader = BufferedReader(InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8))
-                        val requestLine = reader.readLine() ?: return@use
+                        val requestLine = reader.readLine() ?: return@serve
                         requests.add(requestLine)
                         while (true) {
                             val header = reader.readLine()
