@@ -9,6 +9,14 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [2.15.1] — 2026-12-30
+
+Esta versão também inclui o conteúdo preparado na 2.15.0 (#109), que não chegou a receber tag.
+
+### Corrigido
+
+- Leitores de tela (TalkBack) passam a anunciar sozinhos os avisos assíncronos de sessão, carregamento e favoritos em Início e Repositórios, sem mudar o layout (#110).
+
 ## [2.15.0] — 2026-12-30
 
 ### Adicionado
