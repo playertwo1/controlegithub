@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ControleGitHub"
 include(":app")
+include(":merge-core")

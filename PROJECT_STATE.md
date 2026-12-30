@@ -5,8 +5,20 @@
 - Release: https://github.com/playertwo1/controlegithub/releases/tag/v2.15.1. Commit `3e34ca9`, tag `v2.15.1`, `versionCode` 124, workflow Release no run 52748116340. A versão consta como latest.
 - APK baixado da release e conferido: 2.561.639 bytes, SHA-256 `2c2579da9a154b7bfc80ebaa12e4a40866d8ffee1f7b6245784df6291c05e82b` igual ao `SHA256SUMS.txt`, pacote e versão corretos, certificado de produção esperado: **PASS**.
 - Inclui C33.1, C33.2, C34.1, C34.2, C41.1 a C41.6 e a correção de acessibilidade do #110.
-- A 2.15.0 não tem APK: a tag `v2.15.0` foi criada sobre o commit da 2.15.1 e o workflow a recusou (run 52747068360).
+- A 2.15.0 não tem APK: a tag `v2.15.0` foi criada sobre o commit da 2.15.1 e o workflow a recusou (run 52747068360). A release e a tag foram apagadas em 2026-12-30.
 - Instalação por cima da versão anterior em aparelho: **NOT_RUN**.
+
+## Em andamento — núcleo de merge compartilhado (C35.1, 2026-12-30)
+
+- Primeira parte: o módulo `:merge-core` guarda a regra, a fila e a leitura da resposta do GitHub, e o app passou a usá-lo sem mudar de comportamento. O `:worker` ainda não foi iniciado; C35.1 continua `IN_PROGRESS`.
+- Testes unitários locais: app 569 (568 aprovados, 1 ignorado) e núcleo 20 de 20; antes da mudança eram 586 no total. `org.json` não entrou no APK debug.
+- Testes instrumentados locais: **NOT_RUN**; rodam na CI do pull request.
+
+## Chave de assinatura atrás de aprovação (2026-12-30)
+
+- O #114 (`224aafe`) faz o job de assinatura usar o ambiente `release`, com o proprietário como aprovador obrigatório. Os quatro segredos existem só nesse ambiente; os do repositório foram apagados.
+- Ensaios sem publicação no commit `224aafe`: run 52832134952, antes de apagar os segredos do repositório, e run 52833289955, depois. Os dois assinaram com o certificado de produção: **PASS**. As duas aprovações foram registradas pelo agente, a pedido do proprietário.
+- Limite: administradores ainda podem pular a aprovação (`can_admins_bypass`).
 
 ## Publicado na v2.15.1 — Movimento em avisos, Actions e tema (C41.6, 2026-12-30)
 

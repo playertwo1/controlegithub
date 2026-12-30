@@ -1,0 +1,77 @@
+{
+  "name": "leitura-parcial",
+  "payload": {
+    "pullRequest": {
+      "state": "OPEN",
+      "isDraft": false,
+      "mergeable": "MERGEABLE",
+      "mergeStateStatus": "CLEAN",
+      "reviewDecision": "APPROVED",
+      "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "baseRefName": "main",
+      "baseRef": {
+        "refUpdateRule": {
+          "requiredStatusCheckContexts": []
+        }
+      }
+    },
+    "repository": {
+      "mergeCommitAllowed": true,
+      "squashMergeAllowed": true,
+      "rebaseMergeAllowed": false,
+      "viewerDefaultMergeMethod": "SQUASH"
+    },
+    "contexts": [
+      {
+        "__typename": "CheckRun",
+        "name": "build",
+        "status": "COMPLETED",
+        "conclusion": "SUCCESS",
+        "isRequired": true,
+        "checkSuite": {
+          "app": {
+            "databaseId": 1
+          }
+        }
+      }
+    ],
+    "complete": false,
+    "rules": [
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "required_status_checks": [
+            {
+              "context": "build",
+              "integration_id": 1
+            }
+          ]
+        }
+      }
+    ],
+    "behindBy": 0
+  },
+  "candidates": [
+    {
+      "number": 1,
+      "createdAtEpochDay": 1,
+      "baseBranch": "main",
+      "stackBranch": "feature-1"
+    }
+  ],
+  "expected": {
+    "conclusion": "UNCONFIRMED",
+    "reasonCodes": [
+      "incomplete",
+      "incomplete",
+      "incomplete",
+      "incomplete"
+    ],
+    "queueOrder": [
+      1
+    ],
+    "queuePositions": [
+      "STOPPED"
+    ]
+  }
+}
