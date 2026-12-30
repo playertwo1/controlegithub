@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Movimento na navegação (C41.1, 2026-12-29)
+
+- Durações e curvas em `AppMotion.kt`. O indicador do menu desliza, o detalhe entra pela direita e Voltar faz o caminho inverso. Com a escala de animação em 0, tudo vai direto ao fim. Detalhes e limites em `docs/evidence/C41.1.md`.
+- Comparação com as referências e TalkBack em aparelho: **NOT_RUN**.
+
 ## Não publicado — Fila do Autopilot em observação (C34.1, 2026-12-29)
 
 - Aba Autopilot no Painel de PRs com a ordem por repositório e base, o próximo de cada fila e o motivo de cada PR parado. A aba só lê; nada é integrado por ela. Detalhes e limites em `docs/evidence/C34.1.md`.

@@ -12,6 +12,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 ### Adicionado
 
 - Aba Autopilot no Painel de PRs, em modo observação: mostra a ordem em que os PRs de cada repositório e base entrariam, quem é o próximo e por que cada um está parado. Um PR parado não trava os seguintes, e um PR empilhado espera o anterior. Nada é integrado por essa aba.
+- Movimento na navegação: o indicador do menu desliza entre as abas, o detalhe entra pela direita e Voltar faz o caminho inverso. Com as animações do Android desligadas, tudo vai direto ao fim.
 - "Por que parou": o Painel de PRs e o detalhe do pull request mostram, regra por regra, o que falta para integrar (rascunho, revisão, conflito, base atrasada, checks obrigatórios e demais checks).
 - Aviso antes de um merge arriscado, como sem checks ou com a branch atrasada. O merge continua permitido, mas só depois de marcar "Entendo o risco".
 
