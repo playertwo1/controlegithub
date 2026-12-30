@@ -1019,10 +1019,10 @@
         "C33.2",
         "C41.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Resumo, checks, diff e motivo do bloqueio animam sem antecipar veredito nem travar diff grande.",
       "contract": "plan/contracts/C41.5.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C41.5.md",
       "blocked_reason": null
     },
     {

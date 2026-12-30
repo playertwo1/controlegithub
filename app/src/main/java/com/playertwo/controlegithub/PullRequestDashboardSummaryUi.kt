@@ -25,12 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,10 +147,11 @@ private fun PullDashboardTile(
     onClick: () -> Unit,
 ) {
     val tileShape = RoundedCornerShape(20.dp)
+    val outline = followed(if (isSelected) 1f else 0f)
     Surface(
         shape = tileShape,
         color = MaterialTheme.colorScheme.surface,
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = outline)).takeIf { outline > 0f },
         modifier =
             modifier
                 .clip(tileShape)
@@ -225,6 +229,7 @@ internal fun PullDashboardRepositories(
     overview: PullDashboardOverview,
     filter: PullDashboardFilter,
     onFilter: (PullDashboardFilter) -> Unit,
+    growth: () -> Float = { 1f },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AccessibleSectionHeading("Por repositório")
@@ -236,7 +241,7 @@ internal fun PullDashboardRepositories(
             Column {
                 overview.repositories.forEachIndexed { index, repository ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    PullDashboardRepositoryRow(repository) {
+                    PullDashboardRepositoryRow(repository, growth) {
                         onFilter(PullDashboardFilter(repository = repository.fullName, sort = filter.sort))
                     }
                 }
@@ -259,6 +264,7 @@ internal fun PullDashboardRepositories(
 @Composable
 private fun PullDashboardRepositoryRow(
     repository: PullDashboardRepository,
+    growth: () -> Float,
     onClick: () -> Unit,
 ) {
     val present = PullDashboardStatus.entries.filter { repository.count(it) > 0 }
@@ -288,7 +294,10 @@ private fun PullDashboardRepositoryRow(
                 .fillMaxWidth()
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .clearAndSetSemantics { },
+                .graphicsLayer {
+                    scaleX = growth()
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }.clearAndSetSemantics { testTag = "pull_dashboard_bar_${repository.fullName}" },
         ) {
             present.forEach { status ->
                 Box(Modifier.weight(repository.count(status).toFloat()).fillMaxHeight().background(status.color()))

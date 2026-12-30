@@ -226,42 +226,55 @@ internal fun rememberListStuckToTop(firstKey: Any?): LazyListState {
     return state
 }
 
+/** Ritmo de uma cascata: do item [items] em diante, todos entram juntos. */
+internal data class CascadePace(
+    val items: Int = AppMotion.CASCADE_ITEMS,
+    val stepMillis: Int = AppMotion.CASCADE_MILLIS,
+) {
+    val totalMillis: Int get() = AppMotion.CONTENT_MILLIS + (items - 1) * stepMillis
+}
+
 /** Entrada da primeira carga de uma lista: um relógio só, com cada item um pouco depois do anterior. */
 @Stable
 internal class Cascade(
     private val clock: Animatable<Float, AnimationVector1D>,
     private val isOff: Boolean,
+    private val pace: CascadePace,
 ) {
     fun shown(order: Int): Float {
         if (isOff) return 1f
-        val start = order.coerceIn(0, AppMotion.CASCADE_ITEMS - 1) * AppMotion.CASCADE_MILLIS
-        val elapsed = clock.value * TOTAL_MILLIS - start
+        val start = order.coerceIn(0, pace.items - 1) * pace.stepMillis
+        val elapsed = clock.value * pace.totalMillis - start
         return AppMotion.standard.transform((elapsed / AppMotion.CONTENT_MILLIS).coerceIn(0f, 1f))
     }
 
     suspend fun play() {
-        clock.animateTo(1f, tween(TOTAL_MILLIS, easing = LinearEasing))
-    }
-
-    private companion object {
-        const val TOTAL_MILLIS = AppMotion.CONTENT_MILLIS + (AppMotion.CASCADE_ITEMS - 1) * AppMotion.CASCADE_MILLIS
+        clock.animateTo(1f, tween(pace.totalMillis, easing = LinearEasing))
     }
 }
 
-/** Uma entrada para cada [load]. Lista que já estava pronta na primeira composição aparece direto. */
+/**
+ * Uma entrada para cada [load]. O que já estava pronto na primeira composição aparece direto, a não ser que
+ * [playsWhenReady] peça a entrada mesmo assim.
+ */
 @Composable
 internal fun rememberCascade(
     load: Any,
     isReady: Boolean,
+    pace: CascadePace = CascadePace(),
+    playsWhenReady: Boolean = false,
 ): Cascade {
     val isOff = isMotionOff()
-    val clock = remember(load) { Animatable(if (isReady) 1f else 0f) }
-    val cascade = remember(clock, isOff) { Cascade(clock, isOff) }
+    val clock = remember(load) { Animatable(if (isReady && !playsWhenReady) 1f else 0f) }
+    val cascade = remember(clock, isOff, pace) { Cascade(clock, isOff, pace) }
     LaunchedEffect(cascade, isReady) { if (isReady) cascade.play() }
     return cascade
 }
 
 private val arriveDistance = 12.dp
+
+/** Com opacidade 0 o leitor de tela trata o item como invisível; isto não se vê e já pode ser lido. */
+private const val UNSEEN_ALPHA = 0.01f
 
 internal fun Modifier.arriving(
     cascade: Cascade,
@@ -269,6 +282,6 @@ internal fun Modifier.arriving(
 ): Modifier =
     graphicsLayer {
         val shown = cascade.shown(order)
-        alpha = shown
+        alpha = shown.coerceAtLeast(UNSEEN_ALPHA)
         translationY = (1f - shown) * arriveDistance.toPx()
     }

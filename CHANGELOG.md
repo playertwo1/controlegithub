@@ -17,6 +17,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Início: na primeira carga, blocos vazios guardam o lugar do perfil, das contagens e do resumo, e o dado real entra sem deslocar a página. Avisos de falha e de leitura salva abrem e recolhem empurrando a lista.
 - Repositórios, código e releases: a estrela do favorito enche ao tocar, a lista desliza ao filtrar, a contagem de estrelas rola depois da confirmação do GitHub, as pastas entram e saem pelo lado certo e o download mostra uma barra com os bytes recebidos.
 - Issues e Kanban: os itens deslizam ao filtrar, o cartão movido entra depois que a coluna abre espaço, o comentário enviado abre o próprio lugar depois da confirmação do GitHub e a reação confirma com uma mola curta.
+- Pull requests: as barras do painel crescem uma vez, a situação da CI troca no próprio lugar, o arquivo do diff abre a partir do cabeçalho, a linha comentada sobe para ficar visível acima da folha e as regras de "Por que parou" entram em ordem.
 - "Por que parou": o Painel de PRs e o detalhe do pull request mostram, regra por regra, o que falta para integrar (rascunho, revisão, conflito, base atrasada, checks obrigatórios e demais checks).
 - Aviso antes de um merge arriscado, como sem checks ou com a branch atrasada. O merge continua permitido, mas só depois de marcar "Entendo o risco".
 

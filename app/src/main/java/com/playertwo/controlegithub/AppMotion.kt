@@ -21,12 +21,18 @@ internal object AppMotion {
     const val CONTENT_MILLIS = 200
     const val TAB_MILLIS = 300
     const val ENTER_MILLIS = 350
+
+    /** Barra que cresce e rolagem até um alvo. */
+    const val REACH_MILLIS = 500
     const val EXIT_MILLIS = 200
     const val CASCADE_MILLIS = 40
 
     /** Leitura mais rápida que isto não mostra espera nenhuma: o conteúdo aparece direto. */
     const val SHOW_WAIT_AFTER_MILLIS = 120L
     const val CASCADE_ITEMS = 6
+
+    /** "Por que parou": uma regra de cada vez, na ordem em que são avaliadas. */
+    const val RULE_MILLIS = 120
 
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val enter = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
@@ -39,6 +45,8 @@ internal object AppMotion {
     fun <T> content(): FiniteAnimationSpec<T> = tween(CONTENT_MILLIS, easing = standard)
 
     fun <T> tab(): FiniteAnimationSpec<T> = tween(TAB_MILLIS, easing = standard)
+
+    fun <T> reach(): FiniteAnimationSpec<T> = tween(REACH_MILLIS, easing = standard)
 
     fun <T> enter(): FiniteAnimationSpec<T> = tween(ENTER_MILLIS, easing = enter)
 

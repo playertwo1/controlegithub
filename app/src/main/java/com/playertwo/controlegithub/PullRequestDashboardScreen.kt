@@ -261,8 +261,9 @@ internal fun PullRequestDashboardContent(
         } else {
             null
         }
-    val sections =
-        pullDashboardSections(overview.takeUnless { showAutopilot }, showStatus = isOffline || state.hasNotice)
+    val status = rememberNotice(state.status(isOffline))
+    var hasGrownBars by rememberSaveable(login) { mutableStateOf(false) }
+    val sections = pullDashboardSections(overview.takeUnless { showAutopilot }, showStatus = status.isPresent)
     val filterAndShowList: (PullDashboardFilter) -> Unit = { updated ->
         filter = updated
         scope.launch { listState.animateScrollToItem(sections.indexOf(PullDashboardSection.FILTERS).coerceAtLeast(0)) }
@@ -281,7 +282,7 @@ internal fun PullRequestDashboardContent(
                 }
 
                 PullDashboardSection.STATUS -> {
-                    PullDashboardStatusArea(state, isOffline, actions.onRefresh)
+                    NoticeSlot(status) { PullDashboardStatusArea(it, actions.onRefresh) }
                 }
 
                 PullDashboardSection.SUMMARY -> {
@@ -293,7 +294,8 @@ internal fun PullRequestDashboardContent(
                 }
 
                 PullDashboardSection.REPOSITORIES -> {
-                    PullDashboardRepositories(overview!!, filter, filterAndShowList)
+                    val growth = grownOnce(hasGrownBars) { hasGrownBars = true }
+                    PullDashboardRepositories(overview!!, filter, filterAndShowList, growth)
                 }
 
                 PullDashboardSection.FILTERS -> {
@@ -386,24 +388,48 @@ private fun PullDashboardSnapshot.partialMessage(): String? =
         }
     }
 
+/** O que a área de situação mostra, copiado para não mudar enquanto ela recolhe. */
+private data class PullDashboardStatusView(
+    val isOffline: Boolean,
+    val isLoading: Boolean,
+    val progress: Pair<Int, Int>?,
+    val isFromCache: Boolean,
+    val fetchedAt: Instant?,
+    val partialMessage: String?,
+    val failure: PullDashboardLoadResult.Failed?,
+)
+
+private fun PullDashboardState.status(isOffline: Boolean): PullDashboardStatusView? =
+    if (isOffline || hasNotice) {
+        PullDashboardStatusView(
+            isOffline = isOffline,
+            isLoading = loading,
+            progress = progress,
+            isFromCache = fromCache,
+            fetchedAt = snapshot?.fetchedAt,
+            partialMessage = snapshot?.partialMessage(),
+            failure = failure,
+        )
+    } else {
+        null
+    }
+
 @Composable
 private fun PullDashboardStatusArea(
-    state: PullDashboardState,
-    isOffline: Boolean,
+    status: PullDashboardStatusView,
     onRetry: () -> Unit,
 ) {
-    val snapshot = state.snapshot
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
-            state.loading -> {
-                PullDashboardProgress(state.progress)
+            status.isLoading -> {
+                PullDashboardProgress(status.progress)
             }
 
-            isOffline && snapshot != null -> {
-                OfflineCacheBadge(snapshot.fetchedAt.toEpochMilli())
+            status.isOffline && status.fetchedAt != null -> {
+                OfflineCacheBadge(status.fetchedAt.toEpochMilli())
             }
 
-            state.fromCache && snapshot != null -> {
+            status.isFromCache && status.fetchedAt != null -> {
                 Text(
                     "Não foi possível atualizar. Mostrando a última leitura salva.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -411,7 +437,7 @@ private fun PullDashboardStatusArea(
                 )
             }
 
-            isOffline -> {
+            status.isOffline -> {
                 Text(
                     "Sem conexão e nenhum painel salvo neste aparelho.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -419,7 +445,7 @@ private fun PullDashboardStatusArea(
                 )
             }
         }
-        snapshot?.partialMessage()?.let { message ->
+        status.partialMessage?.let { message ->
             Text(
                 message,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -427,11 +453,11 @@ private fun PullDashboardStatusArea(
                 modifier = Modifier.politeLiveRegion(),
             )
         }
-        state.failure?.let { failure ->
+        status.failure?.let { failure ->
             GitHubErrorBanner(
                 message = failure.error.userMessage,
                 retryAtEpochMillis = failure.retryAtEpochMillis,
-                retryEnabled = !state.loading && !isOffline,
+                retryEnabled = !status.isLoading && !status.isOffline,
                 onRetry = onRetry,
                 retryButtonTag = "pull_dashboard_retry",
             )
