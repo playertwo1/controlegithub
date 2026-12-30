@@ -1,6 +1,6 @@
 # Worker de observação
 
-O worker lê PRs públicos autorizados e grava uma fila local. Ele não envia mudanças ao GitHub.
+O worker lê PRs públicos autorizados e grava fila e histórico locais. Ele não envia mudanças ao GitHub.
 
 ## Instalar e configurar
 
@@ -17,7 +17,7 @@ Crie `%LOCALAPPDATA%/ControleGitHubWorker/config.json` com a lista exata de repo
 {"repositories":[{"repository":"playertwo1/controlegithub","bases":["main"]}]}
 ```
 
-Uma lista vazia não faz chamadas de rede. Bases e repositórios fora dessa lista são ignorados.
+Uma lista vazia não faz chamadas de rede. PRs empilhados entram na fila da base final autorizada; filas cuja base final não está na lista são ignoradas.
 
 ## Token
 
@@ -27,6 +27,8 @@ Abra um terminal interativo e rode `worker/build/install/worker/bin/worker.bat t
 
 ## Usar e apagar os dados
 
-Rode `worker/build/install/worker/bin/worker.bat observar --uma-vez` para um ciclo ou `worker/build/install/worker/bin/worker.bat observar` para atualizar a cada minuto. `worker/build/install/worker/bin/worker.bat fila` mostra a última fila salva e a identifica como antiga depois que o processo reinicia.
+- `worker.bat observar --uma-vez`: executa um ciclo de leitura.
+- `worker.bat observar`: executa continuamente a cada 5 minutos; em falhas transitórias registra código e próximo horário, marca a fila salva como antiga e tenta no próximo ciclo (encerra apenas em HTTP 401, configuração inválida ou segunda instância).
+- `worker.bat fila`: apenas lê e exibe a última fila na ordem real, com base autorizada, horário da leitura e indicação `(antiga)` quando aplicável; funciona mesmo com `observar` ativo.
 
 Para apagar tudo, rode `worker.bat token apagar` e remova a pasta `%LOCALAPPDATA%/ControleGitHubWorker`. Essa pasta contém a configuração e o banco local.

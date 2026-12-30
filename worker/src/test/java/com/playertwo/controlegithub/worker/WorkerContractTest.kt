@@ -1,11 +1,8 @@
-@file:Suppress("MagicNumber", "MaxLineLength")
-
 package com.playertwo.controlegithub.worker
 
 import com.playertwo.controlegithub.MERGE_READINESS_QUERY
-import com.playertwo.controlegithub.MergeReason
+import com.playertwo.controlegithub.MergeQueue
 import com.playertwo.controlegithub.QueueCandidate
-import com.playertwo.controlegithub.QueuePosition
 import com.playertwo.controlegithub.buildMergeQueues
 import com.playertwo.controlegithub.parseMergeReadiness
 import com.playertwo.controlegithub.queueReading
@@ -16,167 +13,92 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.net.InetSocketAddress
-import java.net.URI
 import java.nio.file.Files
+import java.sql.DriverManager
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class WorkerContractTest {
     @Test fun `1 pagina e checks multiplos entram e push no meio nao e integravel`() {
         val pages = AtomicInteger()
-        val server =
-            server { exchange ->
-                val path = exchange.requestURI.toString()
-                val body = exchange.requestBody.readBytes().decodeToString()
-                val result =
-                    when {
-                        path == "/repos/acme/app" -> {
-                            """{"private":false}"""
-                        }
-
-                        path.startsWith("/repos/acme/app/pulls?") -> {
-                            """[{"number":1,"created_at":"2026-01-01T00:00:00Z","base":{"ref":"main"},"head":{"ref":"feature"}}]"""
-                        }
-
-                        path.startsWith("/repos/acme/app/rules/") -> {
-                            "[]"
-                        }
-
-                        path.startsWith("/repos/acme/app/compare/") -> {
-                            """{"behind_by":0}"""
-                        }
-
-                        path == "/graphql" -> {
-                            val afterIsNull = JSONObject(body).getJSONObject("variables").isNull("after")
-                            pages.incrementAndGet()
-                            val head = if (pages.get() >= 3) "b".repeat(40) else "a".repeat(40)
-                            val cursor = if (afterIsNull) "c1" else "c2"
-                            """{"data":{"repository":{"pullRequest":{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null,"headRefOid":"$head","baseRefName":"main","commits":{"nodes":[{"commit":{"oid":"$head","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":$afterIsNull,"endCursor":"$cursor"},"nodes":[{"__typename":"CheckRun","name":"safe","status":"COMPLETED","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":1}}}]}}}}]}}}}}"""
-                        }
-
-                        else -> {
-                            "[]"
-                        }
-                    }
-                exchange.respond(200, result)
-            }
+        val server = pushMidCheckServer(pages)
         server.use {
             val directory = Files.createTempDirectory("worker-partial")
             WorkerDatabase(directory.resolve("queue.db")).use { database ->
-                val previous = StoredRow("acme/app", 99, "f".repeat(40), "NEXT", "READY", "INTEGRARIA")
+                val previous =
+                    StoredRow("acme/app", "main", 0, 99, "f".repeat(40), "NEXT", "READY", "INTEGRARIA")
                 database.replaceComplete(listOf(previous), Instant.EPOCH.toString())
-                val result = runCatching { Observer(transport(server)).read(listOf(RepositoryConfig("acme/app", setOf("main"))), "not-real") }
+                val result =
+                    runCatching {
+                        Observer(transport(server))
+                            .read(listOf(RepositoryConfig("acme/app", setOf("main"))), "not-real")
+                    }
                 assertTrue("push durante checks torna a leitura incompleta", result.isFailure)
-                assertEquals(listOf(previous), database.rows())
+                assertEquals(listOf(previous.copy(observedAt = Instant.EPOCH.toString())), database.rows())
             }
             assertTrue("páginas consultadas=${pages.get()}", pages.get() >= 3)
         }
     }
 
-    @Test fun `2 rate limit respeita espera calculada sem sleep real`() {
-        val waits = mutableListOf<Long>()
-        var now = 10_000L
-        val calls = AtomicInteger()
-        val server =
-            server { exchange ->
-                val call = calls.incrementAndGet()
-                when (call) {
-                    1 -> {
-                        exchange.responseHeaders.add("X-RateLimit-Remaining", "0")
-                        exchange.responseHeaders.add("X-RateLimit-Reset", "18")
-                    }
-
-                    2 -> {
-                        exchange.responseHeaders.add("Retry-After", "3")
-                    }
-
-                    3 -> {
-                        exchange.responseHeaders.add("X-RateLimit-Reset", "26")
-                    }
-                }
-                exchange.respond(
-                    when (call) {
-                        1 -> 403
-                        2 -> 429
-                        3 -> 503
-                        else -> 200
-                    },
-                    "[]",
-                )
-            }
+    @Test fun `1b le segunda pagina de pull requests e grava apenas GET e POST graphql`() {
+        val recorded = CopyOnWriteArrayList<RecordedRequest>()
+        val server = pagedPullsServer(recorded)
         server.use {
-            val transport =
-                SafeGitHubTransport(setOf("acme/app"), { now }, {
-                    waits += it
-                    now += it
-                }, localUri(server))
-            assertEquals(200, transport.get("/repos/acme/app", "fake").status)
-            assertEquals(listOf(8_000L, 3_000L, 5_000L), waits)
-        }
-    }
-
-    @Test fun `1b le segunda pagina de pull requests`() {
-        val receivedMethods = mutableListOf<String>()
-        val server =
-            server { exchange ->
-                val path = exchange.requestURI.toString()
-                receivedMethods += "${exchange.requestMethod} ${exchange.requestURI.path}"
-                val response =
-                    when {
-                        path == "/repos/acme/app" -> {
-                            """{"private":false}"""
-                        }
-
-                        path.contains("/pulls?") && path.endsWith("page=1") -> {
-                            JSONArray()
-                                .apply {
-                                    repeat(100) { index ->
-                                        put(
-                                            JSONObject()
-                                                .put("number", index + 1)
-                                                .put("created_at", "2026-01-01T00:00:00Z")
-                                                .put("base", JSONObject().put("ref", "dev"))
-                                                .put("head", JSONObject().put("ref", "feature-$index")),
-                                        )
-                                    }
-                                }.toString()
-                        }
-
-                        path.contains("/pulls?") -> {
-                            """[{"number":101,"created_at":"2026-02-01T00:00:00Z","base":{"ref":"main"},"head":{"ref":"feature-101"}}]"""
-                        }
-
-                        path.startsWith("/repos/acme/app/rules/") -> {
-                            "[]"
-                        }
-
-                        path.startsWith("/repos/acme/app/compare/") -> {
-                            """{"behind_by":0}"""
-                        }
-
-                        path == "/graphql" -> {
-                            readinessBody()
-                        }
-
-                        else -> {
-                            "{}"
-                        }
-                    }
-                exchange.respond(200, response)
-            }
-        server.use {
-            val rows = Observer(transport(server)).read(listOf(RepositoryConfig("acme/app", setOf("main"))), "fake")
+            val rows =
+                Observer(transport(server))
+                    .read(listOf(RepositoryConfig("acme/app", setOf("main"))), "fake")
             assertEquals(listOf(101), rows.map { it.number })
             val directory = Files.createTempDirectory("worker-complete")
             WorkerDatabase(directory.resolve("queue.db")).use { database ->
                 database.replaceComplete(rows, Instant.EPOCH.toString())
-                assertEquals(rows, database.rows())
+                assertEquals(rows.map { it.copy(observedAt = Instant.EPOCH.toString()) }, database.rows())
                 assertEquals(1, database.historyCount())
             }
-            assertTrue(receivedMethods.none { it.startsWith("PUT ") || it.startsWith("PATCH ") || it.startsWith("DELETE ") })
-            assertTrue(receivedMethods.contains("POST /graphql"))
+            assertTrue(recorded.isNotEmpty())
+            assertTrue(recorded.all { it.method == "GET" || (it.method == "POST" && it.path == "/graphql") })
+            recorded.filter { it.method == "POST" }.forEach { req ->
+                assertEquals(MERGE_READINESS_QUERY, JSONObject(req.body).getString("query"))
+                assertFalse(req.body.contains("mutation"))
+            }
+        }
+    }
+
+    @Test fun `2 rate limit respeita espera calculada sem sleep real e 5xx ignora reset sem remaining zero`() {
+        val events = mutableListOf<String>()
+        val waits = mutableListOf<Long>()
+        var now = START_CLOCK
+        val server = rateLimitSequenceServer()
+        server.use {
+            val transport =
+                SafeGitHubTransport(
+                    allowedRepositories = setOf("acme/app"),
+                    clockMillis = { now },
+                    wait = { ms ->
+                        events += "wait:$ms"
+                        waits += ms
+                        now += ms
+                    },
+                    baseUri = localUri(server),
+                    onRetryWait = { code, retryAt -> events += "record:$code@$retryAt" },
+                )
+            assertEquals(STATUS_OK, transport.get("/repos/acme/app", "fake").status)
+            assertEquals(listOf(8_000L, 3_000L, 4_000L), waits)
+            assertEquals(
+                listOf(
+                    "record:http_403@18000",
+                    "wait:8000",
+                    "record:http_429@21000",
+                    "wait:3000",
+                    "record:http_503@25000",
+                    "wait:4000",
+                ),
+                events,
+            )
         }
     }
 
@@ -185,80 +107,229 @@ class WorkerContractTest {
         val server =
             server {
                 received.incrementAndGet()
-                it.respond(200, "{}")
+                it.respond(STATUS_OK, "{}")
             }
         server.use {
             val transport = transport(server)
-            assertTrue(runCatching { transport.get("/repos/other/app/pulls?state=open&sort=created&direction=desc&per_page=100&page=1", "fake") }.isFailure)
+            val path = "/repos/other/app/pulls?state=open&sort=created&direction=desc&per_page=100&page=1"
+            assertTrue(runCatching { transport.get(path, "fake") }.isFailure)
             assertEquals(0, received.get())
         }
     }
 
     @Test fun `3b base fora da lista nao consulta regras nem checks`() {
-        val paths = mutableListOf<String>()
+        val paths = CopyOnWriteArrayList<String>()
         val server =
             server { exchange ->
                 val path = exchange.requestURI.toString()
                 paths += path
                 val body =
-                    if (path == "/repos/acme/app") {
-                        """{"private":false}"""
-                    } else if (path.contains("/pulls?")) {
-                        """[{"number":7,"created_at":"2026-01-01T00:00:00Z","base":{"ref":"release"},"head":{"ref":"feature"}}]"""
-                    } else {
-                        "[]"
+                    when {
+                        path == "/repos/acme/app" -> {
+                            """{"private":false,"default_branch":"main"}"""
+                        }
+
+                        path.contains("/pulls?") -> {
+                            val pull = pullJson(PullSpec(7, "2026-01-01T00:00:00Z", "release", "feat", "a".repeat(40)))
+                            "[$pull]"
+                        }
+
+                        else -> {
+                            "[]"
+                        }
                     }
-                exchange.respond(200, body)
+                exchange.respond(STATUS_OK, body)
             }
         server.use {
-            val result = Observer(transport(server)).read(listOf(RepositoryConfig("acme/app", setOf("main"))), "fake")
+            val result =
+                Observer(transport(server))
+                    .read(listOf(RepositoryConfig("acme/app", setOf("main"))), "fake")
             assertTrue(result.isEmpty())
             assertTrue(paths.none { it.contains("/rules/") || it == "/graphql" || it.contains("/compare/") })
         }
     }
 
-    @Test fun `4 leitura velha resolve sem proximo e falha mantem ultima fila`() {
-        val dir = Files.createTempDirectory("worker-db")
-        WorkerDatabase(dir.resolve("queue.db")).use { db ->
-            val row = StoredRow("acme/app", 3, "a".repeat(40), QueuePosition.NEXT.name, "READY", "INTEGRARIA")
-            db.replaceComplete(listOf(row), Instant.EPOCH.toString())
-            db.markOld()
-            assertTrue(db.isOld())
-            assertEquals(listOf(row), db.rows())
-            // Um ciclo incompleto nunca chama replaceComplete.
-            assertEquals(listOf(row), db.rows())
+    @Test fun `4 ciclo incompleto apos completo preserva fila e marca como antiga`() {
+        val dir = Files.createTempDirectory("worker-incomplete-cycle")
+        writeConfig(dir.resolve("config.json"), "acme/app", listOf("main"))
+        val sha = "a".repeat(40)
+        val failSecondCycle = AtomicInteger()
+        val server =
+            server { exchange ->
+                val path = exchange.requestURI.toString()
+                val body =
+                    when {
+                        path == "/repos/acme/app" -> {
+                            """{"private":false,"default_branch":"main"}"""
+                        }
+
+                        path.startsWith("/repos/acme/app/pulls?") -> {
+                            val pull = pullJson(PullSpec(3, "2026-01-01T00:00:00Z", "main", "feat-3", sha))
+                            "[$pull]"
+                        }
+
+                        path.startsWith("/repos/acme/app/rules/") -> {
+                            "[]"
+                        }
+
+                        path.startsWith("/repos/acme/app/compare/") -> {
+                            """{"behind_by":0}"""
+                        }
+
+                        path == "/graphql" && failSecondCycle.get() == 1 -> {
+                            """{"data":{"repository":{"pullRequest":null}}}"""
+                        }
+
+                        path == "/graphql" -> {
+                            readinessBody(sha, "main")
+                        }
+
+                        else -> {
+                            "{}"
+                        }
+                    }
+                exchange.respond(STATUS_OK, body)
+            }
+        server.use {
+            val env = WorkerEnvironment(dir, localUri(server), staticVault("fake"))
+            assertEquals(0, runWorker(arrayOf("observar", "--uma-vez"), env))
+            failSecondCycle.set(1)
+            val (_, err) = captureStreams { assertEquals(2, runWorker(arrayOf("observar", "--uma-vez"), env)) }
+            assertTrue(err.contains("[incomplete_reading]"))
+
+            val (filaOut, _) = captureStreams { assertEquals(0, runWorker(arrayOf("fila"), env)) }
+            assertTrue(filaOut.contains("antiga"))
+            assertTrue(filaOut.contains("acme/app [main] #3 $sha NEXT READY INTEGRARIA"))
         }
     }
 
-    @Test fun `5 reinicio marca banco antigo e preserva dados`() {
-        val path = Files.createTempDirectory("worker-restart").resolve("queue.db")
-        WorkerDatabase(path).use { it.replaceComplete(emptyList(), Instant.EPOCH.toString()) }
-        WorkerDatabase(path).use {
-            it.markOld()
-            assertTrue(it.isOld())
+    @Test fun `5 processo filho morto no meio da leitura preserva fila e marca antiga`() {
+        val dir = Files.createTempDirectory("worker-kill-mid-read")
+        writeConfig(dir.resolve("config.json"), "acme/app", listOf("main"))
+        val sha1 = "a".repeat(40)
+        val sha2 = "b".repeat(40)
+        val holdInFlight = CountDownLatch(1)
+        val enteredGraphQl = CountDownLatch(1)
+        val mode = AtomicInteger(1)
+        val server = killMidReadServer(mode, enteredGraphQl, holdInFlight, sha1, sha2)
+        server.use {
+            val firstProc = startWorkerProcess(dir, localUri(server), "fake", "observar", "--uma-vez")
+            assertTrue(firstProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+            assertEquals(0, firstProc.exitValue())
+
+            mode.set(2)
+            val killedProc = startWorkerProcess(dir, localUri(server), "fake", "observar", "--uma-vez")
+            assertTrue(enteredGraphQl.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS))
+            killedProc.destroyForcibly()
+            assertTrue(killedProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+            holdInFlight.countDown()
+
+            val filaProc = startWorkerProcess(dir, localUri(server), "fake", "fila")
+            assertTrue(filaProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+            val filaOut = filaProc.inputStream.bufferedReader().readText()
+            assertTrue(filaOut.contains("antiga") && filaOut.contains("acme/app [main] #1 $sha1 NEXT READY INTEGRARIA"))
+
+            mode.set(3)
+            val restartProc = startWorkerProcess(dir, localUri(server), "fake", "observar", "--uma-vez")
+            assertTrue(restartProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+            assertEquals(0, restartProc.exitValue())
+            WorkerDatabase(dir.resolve("worker.sqlite"), readOnly = true).use { db ->
+                assertFalse(db.isOld())
+                assertEquals(sha2, db.rows().single().commit)
+            }
         }
     }
 
-    @Test fun `6 segunda instancia falha no lock`() {
-        val path = Files.createTempDirectory("worker-lock").resolve("worker.lock")
-        InstanceLock(path).use { assertTrue(runCatching { InstanceLock(path) }.isFailure) }
-        InstanceLock(path).use { assertTrue(true) }
+    @Test fun `6 dois processos no mesmo diretorio segundo falha sem rede e fila funciona`() {
+        val dir = Files.createTempDirectory("worker-two-procs")
+        writeConfig(dir.resolve("config.json"), "acme/app", listOf("main"))
+        val sha = "a".repeat(40)
+        WorkerDatabase(dir.resolve("worker.sqlite")).use { db ->
+            db.replaceComplete(
+                listOf(StoredRow("acme/app", "main", 0, 9, sha, "NEXT", "READY", "INTEGRARIA")),
+                Instant.EPOCH.toString(),
+            )
+        }
+        val startedFirst = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val totalCalls = AtomicInteger()
+        val server = lockingProcessServer(totalCalls, startedFirst, releaseFirst, sha)
+        server.use {
+            val firstProc = startWorkerProcess(dir, localUri(server), "fake", "observar", "--uma-vez")
+            try {
+                assertTrue(startedFirst.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS))
+                val callsBeforeSecond = totalCalls.get()
+
+                val secondProc = startWorkerProcess(dir, localUri(server), "fake", "observar", "--uma-vez")
+                assertTrue(secondProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+                assertTrue(secondProc.exitValue() != 0)
+                assertTrue(
+                    secondProc.errorStream
+                        .bufferedReader()
+                        .readText()
+                        .contains("[instance_locked]"),
+                )
+                assertEquals(callsBeforeSecond, totalCalls.get())
+
+                val filaProc = startWorkerProcess(dir, localUri(server), "fake", "fila")
+                assertTrue(filaProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS))
+                assertEquals(0, filaProc.exitValue())
+                assertTrue(
+                    filaProc.inputStream
+                        .bufferedReader()
+                        .readText()
+                        .contains("acme/app [main] #9 "),
+                )
+            } finally {
+                releaseFirst.countDown()
+                firstProc.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS)
+            }
+        }
     }
 
-    @Test fun `7 texto hostil nao entra no resultado de log`() {
-        val hostile = "x\n\u001b[31mPOST /\u001b[0m"
-        val row = StoredRow("acme/app", 5, "f".repeat(40), QueuePosition.STOPPED.name, MergeReason.INCOMPLETE.code, "PARADO:${MergeReason.INCOMPLETE.code}")
-        assertFalse(row.toString().contains(hostile))
-        assertFalse(row.action.contains("\n"))
-        assertFalse(row.action.contains('\u001b'))
+    @Test fun `7 texto hostil vindo do servidor falso nao vaza em saida nem no banco`() {
+        val hostileTitle = "Titulo\n\u001b[31m; rm -rf /\u001b[0m \"aspas\" 'simples'"
+        val hostileBody = "Corpo\r\n; rm -rf /tmp \"body\" \u001b[2J"
+        val hostileBranch = "feat/\n; rm \"branch\"\u001b[0m"
+        val hostileCheck = "check\n; rm \"ci\"\u001b[33m"
+        val sha = "f".repeat(40)
+        val server = hostileServer(hostileTitle, hostileBody, hostileBranch, hostileCheck, sha)
+        server.use {
+            val dir = Files.createTempDirectory("worker-hostile")
+            writeConfig(dir.resolve("config.json"), "acme/app", listOf("main"))
+            val env = WorkerEnvironment(dir, localUri(server), staticVault("fake"))
+            val (obsOut, obsErr) = captureStreams { assertEquals(0, runWorker(arrayOf("observar", "--uma-vez"), env)) }
+            val (filaOut, filaErr) = captureStreams { assertEquals(0, runWorker(arrayOf("fila"), env)) }
+
+            val forbiddenTokens =
+                listOf(
+                    "; rm",
+                    "\u001b",
+                    hostileTitle,
+                    hostileBody,
+                    hostileBranch,
+                    hostileCheck,
+                    "\"aspas\"",
+                    "\"body\"",
+                )
+            val allOutput = obsOut + obsErr + filaOut + filaErr
+            forbiddenTokens.forEach { assertFalse("vazou $it", allOutput.contains(it)) }
+            assertTrue(filaOut.contains("PARADO:required_check_failed"))
+            assertDatabaseClean(dir.resolve("worker.sqlite"), forbiddenTokens + listOf("\"", "'"))
+        }
     }
 
     @Test fun `8 metodo rota consulta host e redirect nao passam pela barreira`() {
-        val seen = mutableListOf<String>()
+        val seen = CopyOnWriteArrayList<RecordedRequest>()
         val server =
             server { exchange ->
-                seen += "${exchange.requestMethod} ${exchange.requestURI} ${exchange.requestBody.readBytes().decodeToString()}"
-                exchange.respond(302, "")
+                seen +=
+                    RecordedRequest(
+                        exchange.requestMethod,
+                        exchange.requestURI.toString(),
+                        exchange.requestBody.readBytes().decodeToString(),
+                    )
+                exchange.respond(STATUS_REDIRECT, "")
             }
         server.use {
             val safe = transport(server)
@@ -266,39 +337,66 @@ class WorkerContractTest {
             val mutation = JSONObject().put("query", "mutation { deleteSomething }").put("variables", JSONObject())
             assertTrue(runCatching { safe.graphql(mutation.toString(), "fake") }.isFailure)
             val altered =
-                JSONObject().put("query", "$MERGE_READINESS_QUERY ").put(
-                    "variables",
-                    JSONObject()
-                        .put("owner", "acme")
-                        .put("name", "app")
-                        .put("number", 1)
-                        .put("after", JSONObject.NULL),
-                )
+                JSONObject()
+                    .put("query", "$MERGE_READINESS_QUERY ")
+                    .put(
+                        "variables",
+                        JSONObject()
+                            .put("owner", "acme")
+                            .put("name", "app")
+                            .put("number", 1)
+                            .put("after", JSONObject.NULL),
+                    )
             assertTrue(runCatching { safe.graphql(altered.toString(), "fake") }.isFailure)
             listOf("PUT", "PATCH", "DELETE", "HEAD", "TRACE").forEach { method ->
                 assertTrue(runCatching { safe.guardedRequest(method, "/repos/acme/app", null, "fake") }.isFailure)
             }
             assertTrue(runCatching { safe.guardedRequest("POST", "/repos/acme/app/issues", "{}", "fake") }.isFailure)
             assertTrue(runCatching { safe.get("//evil.example/repos/acme/app", "fake") }.isFailure)
-            assertTrue(runCatching { safe.get("/repos/acme/app", "fake").also { assertEquals(302, it.status) } }.isSuccess)
+            assertEquals(STATUS_REDIRECT, safe.get("/repos/acme/app", "fake").status)
             assertEquals(1, seen.size)
-            assertTrue(seen.single().startsWith("GET /repos/acme/app "))
+            assertEquals(RecordedRequest("GET", "/repos/acme/app", ""), seen.single())
         }
     }
 
     @Test fun `9 fixtures compartilhadas estao presentes para decisao canonica`() {
-        listOf("pronto", "check-pendente", "falha-obrigatoria", "conflito", "atrasado", "leitura-parcial", "ciclo-e-pilha").forEach {
-            val fixture = javaClass.getResourceAsStream("/$it.json")!!.bufferedReader().use { JSONObject(it.readText()) }
+        val fixtures =
+            listOf(
+                "pronto",
+                "check-pendente",
+                "falha-obrigatoria",
+                "conflito",
+                "atrasado",
+                "leitura-parcial",
+                "ciclo-e-pilha",
+            )
+        fixtures.forEach { fixtureName ->
+            val fixture =
+                javaClass
+                    .getResourceAsStream("/$fixtureName.json")!!
+                    .bufferedReader()
+                    .use { JSONObject(it.readText()) }
             val expected = fixture.getJSONObject("expected")
             val snapshot = parseMergeReadiness(fixture.getJSONObject("payload").toString(), Instant.EPOCH)!!
-            assertEquals(it, expected.getString("conclusion"), snapshot.verdict.conclusion.name)
-            assertEquals(it, expected.getJSONArray("reasonCodes").strings(), snapshot.verdict.problems.mapNotNull { problem -> problem.reason?.code })
+            assertEquals(fixtureName, expected.getString("conclusion"), snapshot.verdict.conclusion.name)
+            assertEquals(
+                fixtureName,
+                expected.getJSONArray("reasonCodes").strings(),
+                snapshot.verdict.problems.mapNotNull { problem -> problem.reason?.code },
+            )
             val candidates = fixture.getJSONArray("candidates").candidates()
-            val queues = buildMergeQueues(candidates)
-            assertEquals(it, expected.getJSONArray("queueOrder").ints(), queues.flatMap { queue -> queue.slots.map { slot -> slot.candidate.number } })
+            val queues: List<MergeQueue> = buildMergeQueues(candidates)
+            assertEquals(
+                fixtureName,
+                expected.getJSONArray("queueOrder").ints(),
+                queues.flatMap { queue -> queue.slots.map { slot -> slot.candidate.number } },
+            )
             val readings = candidates.associate { candidate -> candidate.id to queueReading(snapshot) }
-            val positions = queues.flatMap { queue -> resolveMergeQueue(queue, readings, true) }.map { item -> item.position.name }
-            assertEquals(it, expected.getJSONArray("queuePositions").strings(), positions)
+            val positions =
+                queues
+                    .flatMap { queue -> resolveMergeQueue(queue, readings, true) }
+                    .map { item -> item.position.name }
+            assertEquals(fixtureName, expected.getJSONArray("queuePositions").strings(), positions)
         }
     }
 
@@ -310,15 +408,16 @@ class WorkerContractTest {
         assertEquals(1, vault.deletes)
     }
 
-    @Test fun `11 credencial real so roda com opt in explicito`() {
-        org.junit.Assume.assumeTrue(System.getenv("RUN_WINDOWS_CREDENTIAL_TEST") == "true")
-        org.junit.Assume.assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+    @Test fun `11 credencial real usa nome de teste e nao apaga producao`() {
+        assumeTrue(System.getenv("RUN_WINDOWS_CREDENTIAL_TEST") == "true")
+        assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val testVault = WindowsTokenVault(targetName = "ControleGitHubWorker.Test")
         val token = "synthetic-c35-worker-test".toCharArray()
         try {
-            WindowsTokenVault.save(token)
-            assertEquals("synthetic-c35-worker-test", WindowsTokenVault.read())
+            testVault.save(token)
+            assertEquals("synthetic-c35-worker-test", testVault.read())
         } finally {
-            WindowsTokenVault.delete()
+            testVault.delete()
             token.fill('\u0000')
         }
     }
@@ -339,55 +438,321 @@ class WorkerContractTest {
             deletes++
         }
     }
+}
 
-    private fun transport(server: HttpServer) = SafeGitHubTransport(setOf("acme/app"), baseUri = localUri(server))
+private fun pushMidCheckServer(pages: AtomicInteger): HttpServer =
+    server { exchange ->
+        val path = exchange.requestURI.toString()
+        val body = exchange.requestBody.readBytes().decodeToString()
+        val result =
+            when {
+                path == "/repos/acme/app" -> {
+                    """{"private":false,"default_branch":"main"}"""
+                }
 
-    private fun readinessBody(): String {
-        val head = "c".repeat(40)
-        val pull =
-            JSONObject()
-                .put("state", "OPEN")
-                .put("isDraft", false)
-                .put("mergeable", "MERGEABLE")
-                .put("mergeStateStatus", "CLEAN")
-                .put("reviewDecision", JSONObject.NULL)
-                .put("headRefOid", head)
-                .put("baseRefName", "main")
-                .put("commits", JSONObject().put("nodes", JSONArray().put(JSONObject().put("commit", JSONObject().put("oid", head).put("statusCheckRollup", JSONObject().put("contexts", JSONObject().put("pageInfo", JSONObject().put("hasNextPage", false)).put("nodes", JSONArray())))))))
-        return JSONObject().put("data", JSONObject().put("repository", JSONObject().put("pullRequest", pull))).toString()
+                path.startsWith("/repos/acme/app/pulls?") -> {
+                    val pull = pullJson(PullSpec(1, "2026-01-01T00:00:00Z", "main", "feature", "a".repeat(40)))
+                    "[$pull]"
+                }
+
+                path.startsWith("/repos/acme/app/rules/") -> {
+                    "[]"
+                }
+
+                path.startsWith("/repos/acme/app/compare/") -> {
+                    """{"behind_by":0}"""
+                }
+
+                path == "/graphql" -> {
+                    val afterIsNull = JSONObject(body).getJSONObject("variables").isNull("after")
+                    pages.incrementAndGet()
+                    val head = if (pages.get() >= 3) "b".repeat(40) else "a".repeat(40)
+                    val cursor = if (afterIsNull) "c1" else "c2"
+                    val nodes = JSONArray().put(JSONObject(checkRunJson("safe", "COMPLETED", "SUCCESS", 1)))
+                    graphQlCheckBody(head, "main", afterIsNull, cursor, nodes)
+                }
+
+                else -> {
+                    "[]"
+                }
+            }
+        exchange.respond(STATUS_OK, result)
     }
 
-    private fun org.json.JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+private fun pagedPullsServer(recorded: MutableList<RecordedRequest>): HttpServer =
+    server { exchange ->
+        val path = exchange.requestURI.toString()
+        val body = exchange.requestBody.readBytes().decodeToString()
+        recorded += RecordedRequest(exchange.requestMethod, path, body)
+        val response =
+            when {
+                path == "/repos/acme/app" -> {
+                    """{"private":false,"default_branch":"main"}"""
+                }
 
-    private fun org.json.JSONArray.ints(): List<Int> = (0 until length()).map { getInt(it) }
+                path.contains("/pulls?") && path.endsWith("page=1") -> {
+                    JSONArray()
+                        .apply {
+                            repeat(DEFAULT_PAGE_SIZE) { index ->
+                                val spec =
+                                    PullSpec(
+                                        number = index + 1,
+                                        createdAt = "2026-01-01T00:00:00Z",
+                                        base = "dev",
+                                        head = "feature-$index",
+                                        headSha = "d".repeat(40),
+                                    )
+                                put(pullJsonObject(spec))
+                            }
+                        }.toString()
+                }
 
-    private fun org.json.JSONArray.candidates(): List<QueueCandidate> =
-        (0 until length()).map { index ->
-            val candidate = getJSONObject(index)
-            QueueCandidate("acme/app", candidate.getInt("number"), Instant.EPOCH.plusSeconds(candidate.getLong("createdAtEpochDay") * 86_400L), candidate.getString("baseBranch"), candidate.getString("stackBranch"))
+                path.contains("/pulls?") -> {
+                    "[" + pullJson(PullSpec(101, "2026-02-01T00:00:00Z", "main", "feature-101", "c".repeat(40))) + "]"
+                }
+
+                path.startsWith("/repos/acme/app/rules/") -> {
+                    "[]"
+                }
+
+                path.startsWith("/repos/acme/app/compare/") -> {
+                    """{"behind_by":0}"""
+                }
+
+                path == "/graphql" -> {
+                    readinessBody("c".repeat(40), "main")
+                }
+
+                else -> {
+                    "{}"
+                }
+            }
+        exchange.respond(STATUS_OK, response)
+    }
+
+private fun rateLimitSequenceServer(): HttpServer {
+    val calls = AtomicInteger()
+    return server { exchange ->
+        val call = calls.incrementAndGet()
+        when (call) {
+            1 -> {
+                exchange.responseHeaders.add("X-RateLimit-Remaining", "0")
+                exchange.responseHeaders.add("X-RateLimit-Reset", "18")
+            }
+
+            2 -> {
+                exchange.responseHeaders.add("Retry-After", "3")
+            }
+
+            3 -> {
+                exchange.responseHeaders.add("X-RateLimit-Remaining", "4999")
+                exchange.responseHeaders.add("X-RateLimit-Reset", "3600")
+            }
         }
-
-    private inline fun <R> HttpServer.use(block: (HttpServer) -> R): R =
-        try {
-            block(this)
-        } finally {
-            stop(0)
-        }
-
-    private fun localUri(server: HttpServer) = URI("http://127.0.0.1:${server.address.port}")
-
-    private fun server(handler: (com.sun.net.httpserver.HttpExchange) -> Unit): HttpServer =
-        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/") { handler(it) }
-            start()
-        }
-
-    private fun com.sun.net.httpserver.HttpExchange.respond(
-        status: Int,
-        body: String,
-    ) {
-        val bytes = body.toByteArray()
-        sendResponseHeaders(status, bytes.size.toLong())
-        responseBody.use { it.write(bytes) }
+        val status =
+            when (call) {
+                1 -> STATUS_FORBIDDEN
+                2 -> STATUS_TOO_MANY
+                3 -> STATUS_UNAVAILABLE
+                else -> STATUS_OK
+            }
+        exchange.respond(status, "[]")
     }
 }
+
+private fun killMidReadServer(
+    mode: AtomicInteger,
+    enteredGraphQl: CountDownLatch,
+    holdInFlight: CountDownLatch,
+    sha1: String,
+    sha2: String,
+): HttpServer =
+    server { exchange ->
+        val path = exchange.requestURI.toString()
+        if (path == "/graphql" && mode.get() == 2) {
+            enteredGraphQl.countDown()
+            holdInFlight.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS)
+        }
+        val currentSha = if (mode.get() == 3) sha2 else sha1
+        val response =
+            when {
+                path == "/repos/acme/app" -> {
+                    """{"private":false,"default_branch":"main"}"""
+                }
+
+                path.startsWith("/repos/acme/app/pulls?") -> {
+                    "[" + pullJson(PullSpec(1, "2026-01-01T00:00:00Z", "main", "feat", currentSha)) + "]"
+                }
+
+                path.startsWith("/repos/acme/app/rules/") -> {
+                    "[]"
+                }
+
+                path.startsWith("/repos/acme/app/compare/") -> {
+                    """{"behind_by":0}"""
+                }
+
+                path == "/graphql" -> {
+                    readinessBody(currentSha, "main")
+                }
+
+                else -> {
+                    "{}"
+                }
+            }
+        exchange.respond(STATUS_OK, response)
+    }
+
+private fun lockingProcessServer(
+    totalCalls: AtomicInteger,
+    startedFirst: CountDownLatch,
+    releaseFirst: CountDownLatch,
+    sha: String,
+): HttpServer =
+    server { exchange ->
+        totalCalls.incrementAndGet()
+        val path = exchange.requestURI.toString()
+        if (path == "/repos/acme/app") {
+            startedFirst.countDown()
+            releaseFirst.await(LATCH_TIMEOUT_SEC, TimeUnit.SECONDS)
+        }
+        val response =
+            when {
+                path == "/repos/acme/app" -> {
+                    """{"private":false,"default_branch":"main"}"""
+                }
+
+                path.startsWith("/repos/acme/app/pulls?") -> {
+                    "[" + pullJson(PullSpec(9, "2026-01-01T00:00:00Z", "main", "feat", sha)) + "]"
+                }
+
+                path.startsWith("/repos/acme/app/rules/") -> {
+                    "[]"
+                }
+
+                path.startsWith("/repos/acme/app/compare/") -> {
+                    """{"behind_by":0}"""
+                }
+
+                path == "/graphql" -> {
+                    readinessBody(sha, "main")
+                }
+
+                else -> {
+                    "{}"
+                }
+            }
+        exchange.respond(STATUS_OK, response)
+    }
+
+private fun hostileServer(
+    hostileTitle: String,
+    hostileBody: String,
+    hostileBranch: String,
+    hostileCheck: String,
+    sha: String,
+): HttpServer =
+    server { exchange ->
+        val path = exchange.requestURI.toString()
+        val response =
+            when {
+                path == "/repos/acme/app" -> {
+                    """{"private":false,"default_branch":"main"}"""
+                }
+
+                path.startsWith("/repos/acme/app/pulls?") -> {
+                    JSONArray()
+                        .put(
+                            pullJsonObject(PullSpec(5, "2026-01-01T00:00:00Z", "main", hostileBranch, sha))
+                                .put("title", hostileTitle)
+                                .put("body", hostileBody),
+                        ).toString()
+                }
+
+                path.startsWith("/repos/acme/app/rules/") -> {
+                    JSONArray()
+                        .put(
+                            JSONObject()
+                                .put("type", "required_status_checks")
+                                .put(
+                                    "parameters",
+                                    JSONObject().put(
+                                        "required_status_checks",
+                                        JSONArray().put(
+                                            JSONObject().put("context", hostileCheck).put("integration_id", 1),
+                                        ),
+                                    ),
+                                ),
+                        ).toString()
+                }
+
+                path.startsWith("/repos/acme/app/compare/") -> {
+                    """{"behind_by":0}"""
+                }
+
+                path == "/graphql" -> {
+                    graphQlCheckBody(
+                        sha,
+                        "main",
+                        false,
+                        null,
+                        JSONArray().put(JSONObject(checkRunJson(hostileCheck, "COMPLETED", "FAILURE", 1))),
+                    )
+                }
+
+                else -> {
+                    "{}"
+                }
+            }
+        exchange.respond(STATUS_OK, response)
+    }
+
+private fun assertDatabaseClean(
+    dbPath: java.nio.file.Path,
+    forbiddenTokens: List<String>,
+) {
+    DriverManager.getConnection("jdbc:sqlite:$dbPath").use { conn ->
+        listOf("current_queue", "history", "metadata").forEach { table ->
+            assertTableClean(conn, table, forbiddenTokens)
+        }
+    }
+}
+
+private fun assertTableClean(
+    conn: java.sql.Connection,
+    table: String,
+    forbiddenTokens: List<String>,
+) {
+    val allValues =
+        conn.createStatement().use { stmt ->
+            stmt.executeQuery("SELECT * FROM $table").use { rs ->
+                val cols = rs.metaData.columnCount
+                buildList {
+                    while (rs.next()) {
+                        addAll((1..cols).map { rs.getString(it).orEmpty() })
+                    }
+                }
+            }
+        }
+    allValues.forEach { value ->
+        forbiddenTokens.forEach { token ->
+            assertFalse("SQLite $table vazou $token", value.contains(token))
+        }
+    }
+}
+
+private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+private fun JSONArray.ints(): List<Int> = (0 until length()).map { getInt(it) }
+
+private fun JSONArray.candidates(): List<QueueCandidate> =
+    (0 until length()).map { index ->
+        val candidate = getJSONObject(index)
+        QueueCandidate(
+            repository = "acme/app",
+            number = candidate.getInt("number"),
+            createdAt = Instant.EPOCH.plusSeconds(candidate.getLong("createdAtEpochDay") * EPOCH_DAY_SECONDS),
+            baseBranch = candidate.getString("baseBranch"),
+            stackBranch = candidate.opt("stackBranch") as? String,
+        )
+    }
