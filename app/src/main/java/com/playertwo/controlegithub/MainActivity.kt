@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
             val draftStore = appRuntime.draftStore
             val sessions = appRuntime.sessions
             val coordinator = appRuntime.coordinator
-            val themeMode by preferences.themeMode.collectAsState(initial = AppThemeMode.SYSTEM)
+            val savedThemeMode by preferences.themeMode.collectAsState(initial = null as AppThemeMode?)
+            val themeMode = savedThemeMode ?: AppThemeMode.SYSTEM
             val scope = rememberCoroutineScope()
             var preferenceError by remember { mutableStateOf(false) }
             var session by remember { mutableStateOf<GitHubSession?>(null) }
@@ -262,7 +263,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            ControleTheme(themeMode) {
+            ControleTheme(themeMode, isModeKnown = savedThemeMode != null) {
                 val triggerOfflineReconnect: () -> Unit =
                     remember(scope, sessionRevalidator) {
                         {

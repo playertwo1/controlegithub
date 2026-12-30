@@ -1,6 +1,9 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
@@ -162,6 +166,18 @@ internal fun GitHubNotificationsScreen(
     val isOffline = isOfflineCache || session?.isOffline == true
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val isMotionless = isMotionOff()
+    var justReadIds by remember(token) { mutableStateOf(emptySet<String>()) }
+
+    // Em "Não lidas", o aviso já aparece lido e só depois sai da lista: dá tempo de ver qual foi.
+    fun keepInSight(ids: Set<String>) {
+        if (isMotionless) return
+        justReadIds = justReadIds + ids
+        scope.launch {
+            delay(AppMotion.CONTENT_MILLIS.toLong() + AppMotion.TAB_MILLIS)
+            justReadIds = justReadIds - ids
+        }
+    }
 
     fun reportUnauthorizedIfNeeded(error: GitHubHttpError) {
         if (error == GitHubHttpError.UNAUTHORIZED && session != null && !sessionExpiryReported) {
@@ -176,6 +192,7 @@ internal fun GitHubNotificationsScreen(
         if (isOffline || !notification.unread || isBusy) return
         pendingTriageIds = pendingTriageIds + notification.id
         triageError = null
+        keepInSight(setOf(notification.id))
         notificationsState.updateItems { current ->
             current.map { item -> if (item.id == notification.id) item.copy(unread = false) else item }
         }
@@ -240,6 +257,7 @@ internal fun GitHubNotificationsScreen(
             notificationsState.items.filter { it.unread }.mapTo(mutableSetOf()) { it.id }
         markingAllRead = true
         triageError = null
+        keepInSight(previousUnreadIds)
         notificationsState.updateItems { current ->
             current.map { item -> if (item.unread) item.copy(unread = false) else item }
         }
@@ -599,6 +617,8 @@ internal fun GitHubNotificationsScreen(
             NotificationsOffline(isOfflineCache, cachedAtMillis, isOffline).takeIf { isOfflineCache || isOffline },
         )
     val errorNotice = rememberNotice(retryNotice(errorMessage, retryAt))
+    val triageNotice = rememberNotice(triageError)
+    val canCardsSlide = !offlineNotice.isMoving && !errorNotice.isMoving && !triageNotice.isMoving
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
@@ -650,13 +670,15 @@ internal fun GitHubNotificationsScreen(
                 )
             }
         }
-        triageError?.let { message ->
-            item {
-                AccessibleStatusBanner(
-                    text = message,
-                    isError = true,
-                    modifier = Modifier.testTag("notifications-triage-error"),
-                )
+        if (triageNotice.isPresent) {
+            item(key = "notifications-triage") {
+                NoticeSlot(triageNotice) { message ->
+                    AccessibleStatusBanner(
+                        text = message,
+                        isError = true,
+                        modifier = Modifier.testTag("notifications-triage-error"),
+                    )
+                }
             }
         }
         item {
@@ -713,6 +735,7 @@ internal fun GitHubNotificationsScreen(
                 readFilter = readFilter,
                 typeFilter = typeFilter,
                 reasonFilter = reasonFilter,
+                justReadIds = justReadIds,
             )
         if (loaded && filtered.isEmpty() && errorMessage == null) {
             item {
@@ -809,6 +832,7 @@ internal fun GitHubNotificationsScreen(
                 actions = cardActions,
                 isOffline = isOffline,
                 isBusy = notification.id in pendingTriageIds || markingAllRead,
+                modifier = itemMotion(canSlide = canCardsSlide),
             )
         }
         if (hasNext) {
@@ -850,15 +874,29 @@ private fun FilterRow(
     }
 }
 
+/** Encolhe na hora ao marcar e volta se o GitHub recusar. O texto do cartão já diz se foi lida. */
+@Composable
+internal fun UnreadDot(
+    isUnread: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shown = followed(if (isUnread) 1f else 0f)
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.size(10.dp).testTag("notification-unread-dot")) {
+        drawCircle(color, radius = size.minDimension / 2 * shown)
+    }
+}
+
 @Composable
 private fun NotificationCard(
     notification: GitHubNotification,
     actions: NotificationCardActions,
     isOffline: Boolean,
     isBusy: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -873,7 +911,15 @@ private fun NotificationCard(
                         .testTag("notification-card-${notification.id}"),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Text(notification.title ?: "Título indisponível", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = notification.title ?: "Título indisponível",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    UnreadDot(notification.unread, Modifier.padding(top = 7.dp))
+                }
                 Text(
                     "${notification.repositoryFullName} · ${notificationTypeLabel(notification.subjectType)}",
                     color = MaterialTheme.colorScheme.primary,

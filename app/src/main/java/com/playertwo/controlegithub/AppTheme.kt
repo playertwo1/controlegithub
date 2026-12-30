@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.edit
@@ -116,11 +117,12 @@ internal val LocalDiffColors = staticCompositionLocalOf { LightDiffColors }
 @Composable
 internal fun ControleTheme(
     mode: AppThemeMode,
+    isModeKnown: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val isDark = appIsDark(mode, isSystemInDarkTheme())
-    val colors = if (isDark) DarkColors else LightColors
-    val diffColors = if (isDark) DarkDiffColors else LightDiffColors
+    val darkness = followedDarkness(appIsDark(mode, isSystemInDarkTheme()), isModeKnown)
+    val colors = remember(darkness) { schemeAt(darkness) }
+    val diffColors = remember(darkness) { diffColorsAt(darkness) }
     CompositionLocalProvider(LocalDiffColors provides diffColors) {
         MaterialTheme(colorScheme = colors, content = content)
     }

@@ -1032,10 +1032,10 @@
       "depends_on": [
         "C41.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Aviso lido, jobs da execução e troca de tema animam sem perder posição nem informação.",
       "contract": "plan/contracts/C41.6.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C41.6.md",
       "blocked_reason": null
     }
   ]

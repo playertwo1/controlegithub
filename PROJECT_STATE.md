@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Movimento em avisos, Actions e tema (C41.6, 2026-12-30)
+
+- O aviso marcado muda na hora e só depois sai de "Não lidas", os jobs ficam na tela durante a atualização e o tema muda numa transição só. Detalhes e limites em `docs/evidence/C41.6.md`.
+- Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
+
 ## Não publicado — Movimento nos pull requests (C41.5, 2026-12-30)
 
 - As barras do painel crescem uma vez, a situação da CI troca no lugar, o diff abre a partir do cabeçalho, a linha comentada sobe acima da folha e as regras de "Por que parou" entram em ordem. Detalhes e limites em `docs/evidence/C41.5.md`.

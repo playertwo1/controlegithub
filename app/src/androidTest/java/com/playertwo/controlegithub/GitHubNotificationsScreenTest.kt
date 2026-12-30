@@ -22,6 +22,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class GitHubNotificationsScreenTest {
@@ -1150,7 +1151,7 @@ private class MemoryCacheStoreForNotificationsTest : GitHubCacheStore {
     override fun clearAll(): Boolean = true
 }
 
-private class NotificationsScreenApi(
+internal class NotificationsScreenApi(
     private val initialStatus: Int = 200,
     private val notificationsJson: String,
     private val originResponses: Map<String, String> = emptyMap(),
@@ -1163,6 +1164,7 @@ private class NotificationsScreenApi(
     private val dropAllRequests: Boolean = false,
     private val secondPageJson: String? = null,
     private val nextReleasePagePath: String? = null,
+    private val patchGate: CountDownLatch? = null,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     val baseUri = java.net.URI.create("http://127.0.0.1:${server.localPort}/")
@@ -1214,6 +1216,7 @@ private class NotificationsScreenApi(
                                     429 -> "Too Many Requests"
                                     else -> "Server Error"
                                 }
+                            if (request.startsWith("PATCH ")) patchGate?.await(20, TimeUnit.SECONDS)
                             val body = if (status == 200) "{}" else ""
                             socket.getOutputStream().apply {
                                 write(
