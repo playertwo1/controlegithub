@@ -124,7 +124,7 @@ A publicação oficial de novas versões é automatizada pelo workflow `.github/
 
 ### Pré-requisitos de segurança e segredos
 
-Configure os segredos do repositório abaixo (sem nunca versionar keystores ou senhas no Git):
+Configure os quatro segredos abaixo em **Settings → Environments → release → Environment secrets** (sem nunca versionar keystores ou senhas no Git). Não os mantenha também em **Settings → Secrets and variables → Actions**: lá, qualquer workflow do repositório pode lê-los, sem aprovação.
 
 - `RELEASE_KEYSTORE_BASE64`: conteúdo do keystore de produção v2.x codificado em Base64 (decodificado apenas em `$RUNNER_TEMP/release.keystore` e removido ao final do job).
 - `RELEASE_STORE_PASSWORD`: senha do keystore.
@@ -132,13 +132,15 @@ Configure os segredos do repositório abaixo (sem nunca versionar keystores ou s
 - `RELEASE_KEY_PASSWORD`: senha da chave.
 - Variable `OAUTH_CLIENT_ID` (em **Settings → Secrets and variables → Actions → Variables**): Client ID público do OAuth App, que o workflow passa ao Gradle como `GITHUB_OAUTH_CLIENT_ID` para habilitar o Device Flow. O GitHub não aceita nomes de secret ou variable começando com `GITHUB_`; sem esta variable o APK sai com o login indisponível.
 
-Configure também o ambiente protegido `release` em **Settings → Environments** (com aprovadores obrigatórios e política de tags `v*.*.*`). O job `build-and-attest` executa com permissão mínima (`contents: read`, `id-token: write`, `attestations: write`), valida a tag contra `versionName`, executa testes/lint, compila e verifica o APK (`apksigner` e `aapt`), gera `SHA256SUMS.txt` e cria atestações de proveniência com `actions/attest-build-provenance`. Somente após aprovação do ambiente `release`, o job `publish-release` (`contents: write`) publica os artefatos em [GitHub Releases](https://github.com/playertwo1/controlegithub/releases).
+Configure também o ambiente protegido `release` em **Settings → Environments**, com aprovadores obrigatórios (**Required reviewers**). Quem mantém o projeto sozinho deve ser o aprovador e deixar **Prevent self-review** desligado. Se restringir **Deployment branches and tags**, libere a branch `main` (ensaio) e as tags `v*.*.*`; só essa restrição não basta, porque quem envia uma tag escolhe o nome dela.
+
+Os dois jobs usam o ambiente. O job `build-and-attest` executa com permissão mínima (`contents: read`, `id-token: write`, `attestations: write`), valida a tag contra `versionName`, executa testes/lint, compila e verifica o APK (`apksigner` e `aapt`), gera `SHA256SUMS.txt` e cria atestações de proveniência com `actions/attest-build-provenance`. Ele só começa depois da aprovação do ambiente `release`. Com uma segunda aprovação, o job `publish-release` (`contents: write`) publica os artefatos em [GitHub Releases](https://github.com/playertwo1/controlegithub/releases).
 
 ### Fluxo de publicação e dry-run
 
 1. Atualize `versionCode` e `versionName` em `app/build.gradle.kts` e crie `docs/RELEASE_NOTES_v<versao>.md`. Leve a mudança à `main` por pull request: com `build` e `instrumented` obrigatórios, o push direto é recusado.
-2. (Opcional) Execute `.github/workflows/release.yml` manualmente via **Actions → Release → Run workflow** com `dry_run = true` para validar build, assinatura, verificação e atestação sem publicar uma release pública.
-3. Crie e envie a tag `v<versao>` (`git tag v<versao> && git push origin v<versao>`) e aprove o ambiente `release` quando solicitado.
+2. (Opcional) Execute `.github/workflows/release.yml` manualmente via **Actions → Release → Run workflow** com `dry_run = true` para validar build, assinatura, verificação e atestação sem publicar uma release pública. O ensaio também pede uma aprovação.
+3. Crie e envie a tag `v<versao>` (`git tag v<versao> && git push origin v<versao>`) e aprove o ambiente `release` duas vezes: antes da assinatura e antes da publicação. Confira o commit da tag antes da primeira.
 
 ## Verificar proveniência e integridade (usuários finais)
 
