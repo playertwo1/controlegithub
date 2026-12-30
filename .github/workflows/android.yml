@@ -37,7 +37,7 @@ jobs:
       - run: chmod +x gradlew
       - name: Verify formatting (Spotless)
         run: ./gradlew spotlessCheck --build-cache --console=plain
-      - run: ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest :merge-core:test lintDebug detekt --continue --build-cache --console=plain
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest :merge-core:test :worker:test lintDebug detekt --continue --build-cache --console=plain
       - uses: actions/upload-artifact@v7
         with:
           name: controlegithub-debug
@@ -52,6 +52,9 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
             merge-core/build/test-results/test/
             merge-core/build/reports/tests/test/
+            worker/build/test-results/test/
+            worker/build/reports/tests/test/
+            worker/build/reports/detekt/
             app/build/reports/lint-results-debug.*
             app/build/reports/detekt/
           if-no-files-found: ignore
