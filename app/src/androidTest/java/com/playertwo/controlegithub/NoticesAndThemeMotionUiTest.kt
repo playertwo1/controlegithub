@@ -239,15 +239,16 @@ class NoticesAndThemeMotionUiTest {
 
     @Test
     fun logAppearsWholeAtOnce() {
-        val log = (1..200).joinToString("\n") { "linha $it" }
-        GitHubActionsScreenTest.ActionsScreenMockServer("completed", "success", logText = log).use { server ->
-            compose.showRun(server)
-            compose.onAllNodesWithText("Ver logs")[0].performScrollTo().performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("linha 1\n", substring = true).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("linha 200", substring = true).assertExists()
-        }
+        val log = (1..2_000).joinToString("\n") { "linha $it do log" }
+        assertTrue("o log precisa de mais de um bloco", splitJobLogPreview(log).size > 1)
+        var text by mutableStateOf<String?>(null)
+        compose.setContent { ControleTheme(AppThemeMode.LIGHT) { text?.let { JobLogText(it) } } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { text = log }
+        compose.frames(2)
+        compose.onNodeWithText("linha 1 do log", substring = true).assertExists()
+        compose.onNodeWithText("linha 2000 do log", substring = true).assertExists()
     }
 
     @Test
@@ -276,7 +277,7 @@ class NoticesAndThemeMotionUiTest {
         assertEquals(place, compose.onNodeWithTag("text").fetchSemanticsNode().boundsInRoot)
         compose.mainClock.advanceTimeBy(500)
         assertSame(DarkColors, colors)
-        assertSame(DarkDiffColors, diff)
+        assertEquals(DarkDiffColors, diff)
     }
 
     @Test

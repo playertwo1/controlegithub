@@ -271,7 +271,6 @@ class GitHubActionsScreenTest {
         private val postMutationStatus: String = initialStatus,
         private val postMutationConclusion: String? = initialConclusion,
         private val mutationHttpStatus: Int? = null,
-        private val logText: String = "Step 1: OK\n",
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 
@@ -336,7 +335,7 @@ class GitHubActionsScreenTest {
                     }
 
                     firstLine.contains("/logs") -> {
-                        Triple(200, "text/plain", logText)
+                        Triple(200, "text/plain", "Step 1: OK\n")
                     }
 
                     firstLine.contains("/jobs") -> {

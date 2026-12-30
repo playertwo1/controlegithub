@@ -1481,32 +1481,38 @@ private fun JobLogsContent(
                     }
                 }
                 item {
-                    val chunks = remember(current.text) { splitJobLogPreview(current.text) }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        SelectionContainer {
-                            Column(
-                                modifier =
-                                    Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(12.dp),
-                            ) {
-                                chunks.forEach { chunk ->
-                                    Text(
-                                        text = chunk,
-                                        style =
-                                            MaterialTheme.typography.bodySmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    JobLogText(current.text)
+                }
+            }
+        }
+    }
+}
+
+/** O log aparece inteiro, de uma vez: nenhuma linha entra animada. */
+@Composable
+internal fun JobLogText(text: String) {
+    val chunks = remember(text) { splitJobLogPreview(text) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        SelectionContainer {
+            Column(
+                modifier =
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp),
+            ) {
+                chunks.forEach { chunk ->
+                    Text(
+                        text = chunk,
+                        style =
+                            MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        softWrap = false,
+                    )
                 }
             }
         }
