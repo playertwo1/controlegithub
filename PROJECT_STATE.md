@@ -1,53 +1,61 @@
 # Estado do projeto
 
-## Não publicado — Movimento em avisos, Actions e tema (C41.6, 2026-12-30)
+## Release v2.15.1 — PUBLICADA (2026-12-30)
+
+- Release: https://github.com/playertwo1/controlegithub/releases/tag/v2.15.1. Commit `3e34ca9`, tag `v2.15.1`, `versionCode` 124, workflow Release no run 52748116340. A versão consta como latest.
+- APK baixado da release e conferido: 2.561.639 bytes, SHA-256 `2c2579da9a154b7bfc80ebaa12e4a40866d8ffee1f7b6245784df6291c05e82b` igual ao `SHA256SUMS.txt`, pacote e versão corretos, certificado de produção esperado: **PASS**.
+- Inclui C33.1, C33.2, C34.1, C34.2, C41.1 a C41.6 e a correção de acessibilidade do #110.
+- A 2.15.0 não tem APK: a tag `v2.15.0` foi criada sobre o commit da 2.15.1 e o workflow a recusou (run 52747068360).
+- Instalação por cima da versão anterior em aparelho: **NOT_RUN**.
+
+## Publicado na v2.15.1 — Movimento em avisos, Actions e tema (C41.6, 2026-12-30)
 
 - O aviso marcado muda na hora e só depois sai de "Não lidas", os jobs ficam na tela durante a atualização e o tema muda numa transição só. Detalhes e limites em `docs/evidence/C41.6.md`.
 - Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Movimento nos pull requests (C41.5, 2026-12-30)
+## Publicado na v2.15.1 — Movimento nos pull requests (C41.5, 2026-12-30)
 
 - As barras do painel crescem uma vez, a situação da CI troca no lugar, o diff abre a partir do cabeçalho, a linha comentada sobe acima da folha e as regras de "Por que parou" entram em ordem. Detalhes e limites em `docs/evidence/C41.5.md`.
 - Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Movimento em issues e Kanban (C41.4, 2026-12-30)
+## Publicado na v2.15.1 — Movimento em issues e Kanban (C41.4, 2026-12-30)
 
 - Itens deslizam ao filtrar, o cartão movido entra depois que a coluna abre espaço, e comentário e reação confirmam depois da resposta do GitHub. Detalhes e limites em `docs/evidence/C41.4.md`.
 - Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Movimento em repositórios, código e releases (C41.3, 2026-12-30)
+## Publicado na v2.15.1 — Movimento em repositórios, código e releases (C41.3, 2026-12-30)
 
 - A estrela enche ao tocar, a lista desliza ao filtrar, a contagem rola depois da confirmação do GitHub, as pastas entram pelo lado certo e o download mostra os bytes recebidos. Detalhes e limites em `docs/evidence/C41.3.md`.
 - Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Movimento no Início e nos avisos (C41.2, 2026-12-30)
+## Publicado na v2.15.1 — Movimento no Início e nos avisos (C41.2, 2026-12-30)
 
 - Na primeira carga, blocos vazios guardam o lugar e o dado real entra sem deslocar a página. Avisos de falha e de leitura salva abrem e recolhem empurrando a lista. Detalhes e limites em `docs/evidence/C41.2.md`.
 - Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Integrar pela fila (C34.2, 2026-12-29)
+## Publicado na v2.15.1 — Integrar pela fila (C34.2, 2026-12-29)
 
 - Botão de segurar no próximo PR da fila, com nova leitura antes do envio, commit preso e "Integrado" só depois da resposta do GitHub. "Atualizar branch" traz a base para um PR atrasado. Detalhes e limites em `docs/evidence/C34.2.md`.
 - Merge e atualização de branch em repositório real, TalkBack em aparelho e vibração: **NOT_RUN**.
 
-## Não publicado — Movimento na navegação (C41.1, 2026-12-29)
+## Publicado na v2.15.1 — Movimento na navegação (C41.1, 2026-12-29)
 
 - Durações e curvas em `AppMotion.kt`. O indicador do menu desliza, o detalhe entra pela direita e Voltar faz o caminho inverso. Com a escala de animação em 0, tudo vai direto ao fim. Detalhes e limites em `docs/evidence/C41.1.md`.
 - Comparação com as referências e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Fila do Autopilot em observação (C34.1, 2026-12-29)
+## Publicado na v2.15.1 — Fila do Autopilot em observação (C34.1, 2026-12-29)
 
 - Aba Autopilot no Painel de PRs com a ordem por repositório e base, o próximo de cada fila e o motivo de cada PR parado. A aba só lê; nada é integrado por ela. Detalhes e limites em `docs/evidence/C34.1.md`.
 - Fila contra o GitHub real e TalkBack em aparelho: **NOT_RUN**.
 
-## Não publicado — Motivo do bloqueio de cada PR (C33.2, 2026-12-29)
+## Publicado na v2.15.1 — Motivo do bloqueio de cada PR (C33.2, 2026-12-29)
 
 - Folha "Por que parou" no Painel de PRs e no detalhe, e aviso antes de merge arriscado com a marcação "Entendo o risco". A decisão é uma função pura, para o worker do PC reutilizar. Detalhes e limites em `docs/evidence/C33.2.md`.
 - Consulta GraphQL nova contra o GitHub real, TalkBack em aparelho e repositório privado real: **NOT_RUN**.
 
-## Não publicado — Trava do merge (C33.1, 2026-12-29)
+## Publicado na v2.15.1 — Trava do merge (C33.1, 2026-12-29)
 
-- Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog. Release atual publicada: `v2.14.3`.
+- Roadmap do Autopilot (C33–C40) aprovado pelo proprietário e registrado no backlog.
 - O app e o workflow do Stitch só fazem merge do commit cujos dados foram lidos. O workflow segue desligado manualmente no GitHub desde 2026-12-22.
 - C33.1 está `DONE`: a regra da `main` exige `build` e `instrumented` (verificado pela API em 2026-12-29) e o estado final passou por auditoria independente.
 - Material para execução: contratos de C33.2, C34.1, C34.2 e C41.1 a C41.6, desenho técnico em `docs/AUTOPILOT.md`, prompt em `docs/prompts/EXECUTAR_ROADMAP.md` e 33 animações de referência em `docs/design/movimento/`. São maquetes; o que já existe no app está nas seções de cada fatia.
