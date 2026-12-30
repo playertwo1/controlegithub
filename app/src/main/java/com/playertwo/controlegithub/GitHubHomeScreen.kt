@@ -3,13 +3,13 @@ package com.playertwo.controlegithub
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +85,14 @@ internal class GitHubProfileLoader(
                 throw cancelled
             } catch (_: Exception) {
                 GitHubProfileLoadResult.Failed(INVALID_PROFILE_MESSAGE)
+            }
+        }
+
+    /** Última leitura guardada, para mostrar enquanto a atual não chega. */
+    suspend fun cached(session: GitHubSession): GitHubAccountProfile? =
+        withContext(Dispatchers.IO) {
+            cacheStore?.get(session.user.login, USER_PROFILE_PATH)?.let { entry ->
+                runCatching { GitHubAccountProfile.parse(entry.payload, session.user.login) }.getOrNull()
             }
         }
 
@@ -175,6 +182,7 @@ internal class GitHubHomeState(
     var profileErrorRetryAt: Long? by mutableStateOf(null)
     var summary: DailySummary? by mutableStateOf(null)
     var summaryLoaded: Boolean by mutableStateOf(false)
+    var summaryUnavailable: Boolean by mutableStateOf(false)
     var recentRepositories: List<RecentRepositoryEntry> by mutableStateOf(emptyList())
     var recentRepositoriesLoaded: Boolean by mutableStateOf(false)
     var unauthorized: Boolean by mutableStateOf(false)
@@ -224,6 +232,7 @@ internal class GitHubHomeState(
         profileErrorRetryAt = null
         summary = null
         summaryLoaded = false
+        summaryUnavailable = false
         recentRepositories = emptyList()
         recentRepositoriesLoaded = false
         unauthorized = false
@@ -235,6 +244,13 @@ internal class GitHubHomeState(
         handledSummaryRetryVersion = 0
         sessionExpiryReported = AtomicBoolean(false)
     }
+
+    /** Primeira leitura ainda sem nada para mostrar, nem guardado nem falha. */
+    val isWaitingForProfile: Boolean
+        get() = profile == null && profileError == null && !unauthorized
+
+    val isWaitingForSummary: Boolean
+        get() = summary == null && !summaryUnavailable && !unauthorized
 
     fun shouldLoadProfile(): Boolean = !profileLoaded || refreshVersion != handledProfileRefreshVersion
 
@@ -325,6 +341,8 @@ internal fun GitHubHomeScreen(
         homeState.profileErrorRetryAt = null
         try {
             val loader = GitHubProfileLoader(client = client, cacheStore = cacheStore)
+            val savedProfile = if (homeState.profile == null) loader.cached(session) else null
+            if (savedProfile != null) homeState.profile = savedProfile
             when (val result = loader.load(session)) {
                 is GitHubProfileLoadResult.Loaded -> {
                     homeState.profile = result.profile
@@ -346,6 +364,7 @@ internal fun GitHubHomeScreen(
                 }
 
                 is GitHubProfileLoadResult.Failed -> {
+                    if (savedProfile != null) homeState.profileOfflineCache = true
                     homeState.profileError = result.message
                     homeState.profileErrorRetryAt = result.retryAtEpochMillis
                     homeState.handledProfileRefreshVersion = targetRefresh
@@ -382,12 +401,14 @@ internal fun GitHubHomeScreen(
                 cacheStore = cacheStore,
                 recentRepositoriesStore = recentStore,
             )
+        if (homeState.summary == null) homeState.summary = loader.cached(session)
         val result = loader.load(session, forceRefresh = forceRefresh)
         if (result.unauthorized) {
             homeState.handledSummaryRefreshVersion = targetRefresh
             homeState.handledSummaryRetryVersion = targetSummaryRetry
             notifySessionExpiredOnce()
         } else {
+            homeState.summaryUnavailable = result.summary == null
             if (result.summary != null) {
                 homeState.summary = result.summary
                 homeState.summaryLoaded = true
@@ -428,89 +449,62 @@ internal fun GitHubHomeScreen(
                 Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar perfil")
             }
         }
-        Text("Sessão: @${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         val offlineReconnect = LocalOfflineReconnect.current
-        if (session.isOffline || homeState.profileOfflineCache) {
-            OfflineCacheBadge(
-                cachedAtMillis = homeState.profileCachedAtMillis,
-                onReconnect = {
-                    offlineReconnect?.invoke()
-                    homeState.refreshVersion++
-                },
-            )
-        }
-
-        if (sessionRestoring || (loading && profile == null)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Carregando perfil do GitHub…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val offlineSince =
+            OfflineSince(homeState.profileCachedAtMillis).takeIf { session.isOffline || homeState.profileOfflineCache }
+        Column {
+            Text("Sessão: @${session.user.login}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            ExpandingNotice(offlineSince) { since ->
+                OfflineCacheBadge(
+                    cachedAtMillis = since.cachedAtMillis,
+                    modifier = Modifier.padding(top = homeSpacing),
+                    onReconnect = {
+                        offlineReconnect?.invoke()
+                        homeState.refreshVersion++
+                    },
+                )
             }
         }
 
-        if (profile != null) {
-            val loadedProfile = profile
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("PERFIL DO GITHUB", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
-                    Text(loadedProfile.displayName ?: "@${loadedProfile.login}", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("@${loadedProfile.login}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { openExternalUriSafely(context, loadedProfile.profileUrl) }, contentPadding = PaddingValues(0.dp)) {
-                        Text("Abrir perfil no GitHub")
-                    }
-                    Text("Origem: Perfil do GitHub", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = onLogout, contentPadding = PaddingValues(0.dp)) { Text("Sair da conta") }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AccountMetric(loadedProfile.publicRepositories, "Repositórios públicos", Modifier.weight(1f))
-                AccountMetric(loadedProfile.ownedPrivateRepositories, "Repositórios privados próprios", Modifier.weight(1f))
-            }
-            AccountMetric(loadedProfile.followers, "Seguidores", Modifier.fillMaxWidth())
-            Text(
-                "As contagens refletem o resumo da sua conta no GitHub. Repositórios compartilhados por colaboração ou organização podem não estar incluídos.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+        val waitingForProfile = homeState.isWaitingForProfile
+        if (profile != null || waitingForProfile) {
+            HomeProfile(
+                profile = profile ?: blankProfile(session.user.login),
+                isLoading = waitingForProfile,
+                onLogout = onLogout,
             )
         }
 
-        summary?.let { currentSummary ->
-            DailySummaryCard(
-                summary = currentSummary,
-                onRetry = { homeState.summaryRefreshVersion++ },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        if (loading && profile != null) Text("Atualizando perfil…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        error?.let { message ->
-            GitHubErrorBanner(
-                message = message,
-                retryAtEpochMillis = errorRetryAt,
-                retryEnabled = !loading,
-                retryButtonTag = "home_profile_retry_button",
-                onRetry = { homeState.refreshVersion++ },
-            )
-        }
-
-        Surface(
-            onClick = onOpenRepositories,
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text("Seus repositórios", fontWeight = FontWeight.SemiBold)
-                    Text("Abrir a lista real da conta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                }
-                Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+        val waitingForSummary = summary == null && homeState.isWaitingForSummary
+        if (summary != null || waitingForSummary) {
+            LoadingBlock(isLoading = waitingForSummary, order = HOME_SUMMARY_ORDER) {
+                DailySummaryCard(
+                    summary = summary ?: remember { blankSummary() },
+                    onRetry = { homeState.summaryRefreshVersion++ },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
+        }
+
+        Column {
+            ExpandingNotice("Atualizando perfil…".takeIf { loading && profile != null }) {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = homeSpacing),
+                )
+            }
+            ExpandingNotice(retryNotice(error, errorRetryAt)) { failure ->
+                GitHubErrorBanner(
+                    message = failure.message,
+                    retryAtEpochMillis = failure.retryAtEpochMillis,
+                    retryEnabled = !loading,
+                    retryButtonTag = "home_profile_retry_button",
+                    onRetry = { homeState.refreshVersion++ },
+                    modifier = Modifier.padding(bottom = homeSpacing),
+                )
+            }
+            HomeRepositoriesCard(onOpenRepositories)
         }
         val appNavigator = LocalAppNavigator.current
         if (appNavigator != null) {
@@ -548,6 +542,106 @@ internal fun GitHubHomeScreen(
             )
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun HomeRepositoriesCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Seus repositórios", fontWeight = FontWeight.SemiBold)
+                Text("Abrir a lista real da conta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+            Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+private val homeSpacing = 18.dp
+
+/** Perfil, duas contagens e seguidores entram antes do resumo. */
+private const val HOME_SUMMARY_ORDER = 4
+
+/** Dados neutros, só para medir o espaço: nunca são desenhados nem lidos. */
+private fun blankProfile(login: String) = GitHubAccountProfile(login, "", null, 0, 0, 0)
+
+private fun blankSummary() =
+    buildDailySummary(
+        windowStart = Instant.EPOCH,
+        windowEnd = Instant.EPOCH,
+        workflowsStatus = DailySummarySourceStatus.NO_REPOSITORIES,
+    )
+
+@Composable
+private fun ColumnScope.HomeProfile(
+    profile: GitHubAccountProfile,
+    isLoading: Boolean,
+    onLogout: () -> Unit,
+) {
+    LoadingBlock(isLoading, order = 0, announcement = "Carregando perfil do GitHub…") {
+        HomeProfileCard(profile, onLogout)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LoadingBlock(isLoading, order = 1, modifier = Modifier.weight(1f)) {
+            AccountMetric(profile.publicRepositories, "Repositórios públicos", Modifier.fillMaxWidth())
+        }
+        LoadingBlock(isLoading, order = 2, modifier = Modifier.weight(1f)) {
+            AccountMetric(
+                profile.ownedPrivateRepositories,
+                "Repositórios privados próprios",
+                Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    LoadingBlock(isLoading, order = HOME_SUMMARY_ORDER - 1) {
+        AccountMetric(profile.followers, "Seguidores", Modifier.fillMaxWidth())
+    }
+    Text(
+        "As contagens refletem o resumo da sua conta no GitHub. Repositórios compartilhados por colaboração ou " +
+            "organização podem não estar incluídos.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+    )
+}
+
+@Composable
+private fun HomeProfileCard(
+    profile: GitHubAccountProfile,
+    onLogout: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "PERFIL DO GITHUB",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 11.sp,
+                letterSpacing = 1.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(profile.displayName ?: "@${profile.login}", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("@${profile.login}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(
+                onClick = { openExternalUriSafely(context, profile.profileUrl) },
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text("Abrir perfil no GitHub")
+            }
+            Text("Origem: Perfil do GitHub", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onLogout, contentPadding = PaddingValues(0.dp)) { Text("Sair da conta") }
+        }
     }
 }
 

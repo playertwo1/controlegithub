@@ -309,6 +309,9 @@ internal fun GitHubRepositoryWorkScreen(
             RepositoryWorkTab.PULL_REQUESTS -> pullsRetryAt
         }
 
+    val offlineNotice = rememberOfflineNotice(activeOfflineCache, activeCachedAtMillis)
+    val errorNotice = rememberNotice(retryNotice(activeError, activeRetryAt))
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         state = listState,
@@ -442,27 +445,29 @@ internal fun GitHubRepositoryWorkScreen(
             }
         }
 
-        if (activeOfflineCache) {
+        if (offlineNotice.isPresent) {
             item(key = "repo-work-offline-cache") {
-                OfflineCacheBadge(activeCachedAtMillis)
+                NoticeSlot(offlineNotice) { OfflineCacheBadge(it.cachedAtMillis) }
             }
         }
 
-        if (activeError != null) {
+        if (errorNotice.isPresent) {
             item(key = "repo-work-error") {
-                GitHubErrorBanner(
-                    message = activeError,
-                    retryAtEpochMillis = activeRetryAt,
-                    retryEnabled = !activeLoading,
-                    onRetry = {
-                        scope.launch {
-                            when (selectedTab) {
-                                RepositoryWorkTab.ISSUES -> issuesState.loadNext()
-                                RepositoryWorkTab.PULL_REQUESTS -> pullsState.loadNext()
+                NoticeSlot(errorNotice) { failure ->
+                    GitHubErrorBanner(
+                        message = failure.message,
+                        retryAtEpochMillis = failure.retryAtEpochMillis,
+                        retryEnabled = !activeLoading,
+                        onRetry = {
+                            scope.launch {
+                                when (selectedTab) {
+                                    RepositoryWorkTab.ISSUES -> issuesState.loadNext()
+                                    RepositoryWorkTab.PULL_REQUESTS -> pullsState.loadNext()
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
 

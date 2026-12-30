@@ -433,6 +433,24 @@ internal fun formatOfflineCacheSummary(
     return "Modo offline · Dados salvos $ageLabel · Reconecta automaticamente"
 }
 
+/** O selo de leitura salva, abrindo e recolhendo com a lista. */
+@Composable
+internal fun OfflineCacheNotice(
+    isOffline: Boolean,
+    cachedAtMillis: Long?,
+) = NoticeSlot(rememberOfflineNotice(isOffline, cachedAtMillis)) { OfflineCacheBadge(it.cachedAtMillis) }
+
+/** Quando a leitura mostrada foi salva; nulo se não há registro. */
+internal data class OfflineSince(
+    val cachedAtMillis: Long?,
+)
+
+@Composable
+internal fun rememberOfflineNotice(
+    isOffline: Boolean,
+    cachedAtMillis: Long?,
+): NoticeState<OfflineSince> = rememberNotice(OfflineSince(cachedAtMillis).takeIf { isOffline })
+
 @Composable
 internal fun OfflineCacheBadge(
     cachedAtMillis: Long?,

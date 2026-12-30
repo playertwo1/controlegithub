@@ -979,10 +979,10 @@
       "depends_on": [
         "C41.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Primeira carga sem salto de layout; erro e falta de conexão abrem e recolhem sem cobrir a última leitura.",
       "contract": "plan/contracts/C41.2.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C41.2.md",
       "blocked_reason": null
     },
     {

@@ -20,6 +20,11 @@ internal object AppMotion {
     const val TAB_MILLIS = 300
     const val ENTER_MILLIS = 350
     const val EXIT_MILLIS = 200
+    const val CASCADE_MILLIS = 40
+
+    /** Leitura mais rápida que isto não mostra espera nenhuma: o conteúdo aparece direto. */
+    const val SHOW_WAIT_AFTER_MILLIS = 120L
+    const val CASCADE_ITEMS = 6
 
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val enter = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
@@ -34,6 +39,12 @@ internal object AppMotion {
     fun <T> tab(): FiniteAnimationSpec<T> = tween(TAB_MILLIS, easing = standard)
 
     fun <T> enter(): FiniteAnimationSpec<T> = tween(ENTER_MILLIS, easing = enter)
+
+    /** Entrada em cascata: cada item começa um pouco depois do anterior, até o sexto. */
+    fun <T> arrive(order: Int): FiniteAnimationSpec<T> {
+        val delayMillis = order.coerceIn(0, CASCADE_ITEMS - 1) * CASCADE_MILLIS
+        return tween(CONTENT_MILLIS, delayMillis, standard)
+    }
 
     fun <T> exit(): FiniteAnimationSpec<T> = tween(EXIT_MILLIS, easing = exit)
 }

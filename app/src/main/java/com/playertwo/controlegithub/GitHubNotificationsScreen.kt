@@ -594,6 +594,11 @@ internal fun GitHubNotificationsScreen(
         )
     }
 
+    val offlineNotice =
+        rememberNotice(
+            NotificationsOffline(isOfflineCache, cachedAtMillis, isOffline).takeIf { isOfflineCache || isOffline },
+        )
+    val errorNotice = rememberNotice(retryNotice(errorMessage, retryAt))
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
@@ -671,33 +676,35 @@ internal fun GitHubNotificationsScreen(
                 )
             }
         }
-        if (isOfflineCache || isOffline) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isOfflineCache) {
-                        OfflineCacheBadge(cachedAtMillis)
-                    }
-                    if (isOffline) {
-                        AccessibleStatusBanner(
-                            text = "Ações de triagem online ficam indisponíveis no modo offline.",
-                            isError = false,
-                            modifier = Modifier.testTag("notifications-offline-triage-hint"),
-                        )
+        if (offlineNotice.isPresent) {
+            item(key = "notifications-offline") {
+                NoticeSlot(offlineNotice) { offline ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (offline.isCache) OfflineCacheBadge(offline.cachedAtMillis)
+                        if (offline.isSession) {
+                            AccessibleStatusBanner(
+                                text = "Ações de triagem online ficam indisponíveis no modo offline.",
+                                isError = false,
+                                modifier = Modifier.testTag("notifications-offline-triage-hint"),
+                            )
+                        }
                     }
                 }
             }
         }
         if (sessionRestoring) item { Text("Restaurando sessão…") }
         if (loading && notifications.isEmpty()) item { CircularProgressIndicator() }
-        errorMessage?.let { message ->
-            item {
-                GitHubErrorBanner(
-                    message = message,
-                    retryAtEpochMillis = retryAt,
-                    retryEnabled = !loading,
-                    retryButtonTag = "notifications-retry",
-                    onRetry = { scope.launch { notificationsState.loadNext() } },
-                )
+        if (errorNotice.isPresent) {
+            item(key = "notifications-error") {
+                NoticeSlot(errorNotice) { failure ->
+                    GitHubErrorBanner(
+                        message = failure.message,
+                        retryAtEpochMillis = failure.retryAtEpochMillis,
+                        retryEnabled = !loading,
+                        retryButtonTag = "notifications-retry",
+                        onRetry = { scope.launch { notificationsState.loadNext() } },
+                    )
+                }
             }
         }
         val filtered =
@@ -815,6 +822,12 @@ internal fun GitHubNotificationsScreen(
         }
     }
 }
+
+private data class NotificationsOffline(
+    val isCache: Boolean,
+    val cachedAtMillis: Long?,
+    val isSession: Boolean,
+)
 
 @Composable
 private fun FilterRow(
