@@ -73,8 +73,8 @@ class ReleaseEndToEndAcceptanceTest {
 
         val buildGradle = File(root, "app/build.gradle.kts")
         val gradleText = buildGradle.readText(Charsets.UTF_8)
-        assertTrue("versionCode deve ser 122", gradleText.contains("versionCode = 122"))
-        assertTrue("versionName deve ser 2.14.3", gradleText.contains("versionName = \"2.14.3\""))
+        assertTrue("versionCode deve ser 123", gradleText.contains("versionCode = 123"))
+        assertTrue("versionName deve ser 2.15.0", gradleText.contains("versionName = \"2.15.0\""))
 
         val manifest = File(root, "app/src/main/AndroidManifest.xml")
         val manifestText = manifest.readText(Charsets.UTF_8)

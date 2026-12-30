@@ -9,6 +9,8 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [2.15.0] — 2026-12-30
+
 ### Adicionado
 
 - Aba Autopilot no Painel de PRs: mostra a ordem de integração de cada repositório e base, quem é o próximo e por que cada um está parado. Um PR parado não trava os seguintes, e um PR empilhado espera o anterior.
