@@ -475,55 +475,35 @@ private fun ReleaseDetail(
                 color = if (asset.isApk) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(asset.name, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${formatByteSize(asset.sizeBytes)} · ${asset.downloadCount} download(s)" +
-                                if (asset.isChecksum) " · verificação de integridade" else "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (asset.isApk) {
-                        Spacer(Modifier.padding(4.dp))
-                        val info = workInfoByAsset[asset.id]
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            when (info?.state) {
-                                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED, WorkInfo.State.RUNNING -> {
-                                    Button(onClick = { cancelReleaseAssetDownload(context, repository.id, asset.id, info) }) {
-                                        Text("Cancelar")
-                                    }
-                                    Text(downloadProgressLabel(info), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-
-                                WorkInfo.State.SUCCEEDED -> {
-                                    Text(downloadHashLabel(info), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Button(onClick = { install(info) }) { Text("Instalar") }
-                                }
-
-                                WorkInfo.State.FAILED -> {
-                                    Text(
-                                        downloadFailureLabel(info),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.politeLiveRegion(),
-                                    )
-                                    if (info.outputData.getString(ReleaseDownloadKeys.ERROR) != "hash_mismatch") {
-                                        Button(onClick = { requestDownload(asset) }) { Text("Tentar novamente") }
-                                    }
-                                }
-
-                                else -> {
-                                    Button(onClick = { requestDownload(asset) }) { Text("Baixar") }
-                                }
+                val info = workInfoByAsset[asset.id].takeIf { asset.isApk }
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(asset.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${formatByteSize(asset.sizeBytes)} · ${asset.downloadCount} download(s)" +
+                                    if (asset.isChecksum) " · verificação de integridade" else "",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (asset.isApk) {
+                            Spacer(Modifier.padding(4.dp))
+                            ReleaseDownloadActions(
+                                view = releaseDownloadView(info),
+                                onDownload = { requestDownload(asset) },
+                                onCancel = {
+                                    info?.let { cancelReleaseAssetDownload(context, repository.id, asset.id, it) }
+                                },
+                                onInstall = { info?.let(::install) },
+                            )
+                        } else {
+                            asset.browserDownloadUrl?.let { url ->
+                                TextButton(onClick = { open(url) }) { Text("Abrir") }
                             }
                         }
-                    } else {
-                        asset.browserDownloadUrl?.let { url ->
-                            TextButton(onClick = { open(url) }) { Text("Abrir") }
-                        }
                     }
+                    ReleaseDownloadBar(releaseDownloadView(info).progress)
                 }
             }
         }
@@ -569,36 +549,6 @@ internal fun resolveReleaseAssetById(
     assets: List<GitHubReleaseAsset>,
     assetId: Long?,
 ): GitHubReleaseAsset? = assetId?.let { id -> assets.firstOrNull { it.id == id } }
-
-private fun downloadProgressLabel(info: WorkInfo): String {
-    val downloaded = info.progress.getLong(ReleaseDownloadKeys.DOWNLOADED, 0)
-    val total = info.progress.getLong(ReleaseDownloadKeys.TOTAL, -1)
-    return if (total > 0) {
-        "${(downloaded * 100 / total).coerceIn(0, 100)}% · ${formatByteSize(downloaded)} de ${formatByteSize(total)}"
-    } else if (downloaded > 0) {
-        "${formatByteSize(downloaded)} baixados"
-    } else {
-        "Preparando download…"
-    }
-}
-
-private fun downloadHashLabel(info: WorkInfo): String =
-    when (info.outputData.getString(ReleaseDownloadKeys.HASH_STATUS)) {
-        "verified" -> "Baixado · SHA-256 confere (${info.outputData.getString(ReleaseDownloadKeys.HASH_SOURCE)})"
-        else -> "Baixado · sem hash publicado"
-    }
-
-private fun downloadFailureLabel(info: WorkInfo): String =
-    when (info.outputData.getString(ReleaseDownloadKeys.ERROR)) {
-        "hash_mismatch" -> "Hash não confere com ${info.outputData.getString(ReleaseDownloadKeys.HASH_SOURCE)?.takeIf(String::isNotBlank) ?: "a fonte publicada"}; arquivo descartado."
-        "no_space" -> "Espaço insuficiente para baixar o APK."
-        "session" -> "Conecte-se ao GitHub para baixar este asset."
-        "storage_permission" -> "Não foi possível acessar o local escolhido."
-        "http_401", "http_403" -> "Sua sessão não tem acesso a este asset."
-        "http_404" -> "Este asset não está mais disponível."
-        "size_mismatch" -> "O tamanho recebido não confere; arquivo descartado."
-        else -> "Falha no download ou na gravação. Verifique a conexão e o espaço disponível."
-    }
 
 private fun openApkInstaller(
     context: android.content.Context,

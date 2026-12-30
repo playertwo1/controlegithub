@@ -63,6 +63,9 @@ internal class NoticeState<T : Any>(
     /** Em listas, o item só existe enquanto isto for verdadeiro. Fora da tela, ele sai sem esperar o movimento. */
     val isPresent: Boolean get() = hasValue || (isComposed && (transition.currentState || !transition.isIdle))
 
+    /** Abrindo ou recolhendo agora. */
+    val isMoving: Boolean get() = isComposed && !transition.isIdle
+
     internal fun update(value: T?) {
         if (value != null) shown = value
         hasValue = value != null

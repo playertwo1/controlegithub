@@ -2,6 +2,8 @@ package com.playertwo.controlegithub
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -45,6 +47,9 @@ internal object AppMotion {
         val delayMillis = order.coerceIn(0, CASCADE_ITEMS - 1) * CASCADE_MILLIS
         return tween(CONTENT_MILLIS, delayMillis, standard)
     }
+
+    /** Mola curta, só para confirmar um toque. */
+    fun <T> pop(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
 
     fun <T> exit(): FiniteAnimationSpec<T> = tween(EXIT_MILLIS, easing = exit)
 }

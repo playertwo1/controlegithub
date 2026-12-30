@@ -7,6 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +80,42 @@ import kotlinx.coroutines.withContext
 private const val COPY_FEEDBACK_DURATION_MS = 2_500L
 
 private enum class CodeSearchMode { FILES, CODE }
+
+internal enum class CodePaneKind { OFFLINE, NO_REF, LOADING, ERROR, DIRECTORY, FILE, NONE }
+
+/** O que o painel mostra. Quem sai de cena guarda os próprios dados até terminar o movimento. */
+internal data class CodePane(
+    val path: String,
+    val ref: String?,
+    val step: Int,
+    val listing: CodeListing?,
+    val error: String?,
+    val kind: CodePaneKind = CodePaneKind.NONE,
+) {
+    val key: String get() = "$kind:$ref:$path"
+    val isPlace: Boolean
+        get() = kind != CodePaneKind.OFFLINE && kind != CodePaneKind.NO_REF && kind != CodePaneKind.NONE
+}
+
+internal fun codePane(
+    content: CodePane,
+    isOffline: Boolean,
+    isLoading: Boolean,
+): CodePane =
+    content.copy(
+        kind =
+            when {
+                isOffline -> CodePaneKind.OFFLINE
+                content.ref.isNullOrBlank() -> CodePaneKind.NO_REF
+                isLoading && content.listing == null -> CodePaneKind.LOADING
+                content.error != null -> CodePaneKind.ERROR
+                content.listing is CodeListing.Directory -> CodePaneKind.DIRECTORY
+                content.listing is CodeListing.File -> CodePaneKind.FILE
+                else -> CodePaneKind.NONE
+            },
+    )
+
+internal fun codePathDepth(path: String): Int = path.split('/').count(String::isNotEmpty)
 
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
@@ -97,6 +141,9 @@ internal fun GitHubCodeBrowserScreen(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    // Direção da última mudança de pasta: 1 entra, -1 volta, 0 só troca.
+    var paneStep by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isOffline) { if (isOffline) paneStep = 0 }
     var refs by remember(owner, name) { mutableStateOf(listOfNotNull(defaultBranch)) }
     var refLoadFailed by remember(owner, name, defaultBranch) { mutableStateOf(false) }
     var refRetry by remember(owner, name, defaultBranch) { mutableIntStateOf(0) }
@@ -130,6 +177,7 @@ internal fun GitHubCodeBrowserScreen(
     var codeSearchRetry by remember(owner, name) { mutableIntStateOf(0) }
     var loadedCodeSearchKey by remember(owner, name) { mutableStateOf<String?>(null) }
     var codeSearchVersion by rememberSaveable(owner, name) { mutableIntStateOf(0) }
+    val resultsCascade = rememberCascade(codeSearchVersion, isReady = codeSearchResults != null)
     var branchSwitchNotice by remember(owner, name, defaultBranch) { mutableStateOf<String?>(null) }
     var feedbackMessage by remember(owner, name, activeRef, path) { mutableStateOf<String?>(null) }
     var feedbackVersion by remember(owner, name, activeRef, path) { mutableIntStateOf(0) }
@@ -181,6 +229,7 @@ internal fun GitHubCodeBrowserScreen(
 
     fun navigateToPath(target: String) {
         if (target != path) {
+            paneStep = codePathDepth(target).compareTo(codePathDepth(path))
             listing = null
             error = null
             if (!isOffline && !activeRef.isNullOrBlank()) {
@@ -393,6 +442,7 @@ internal fun GitHubCodeBrowserScreen(
                 treeLoading = treeLoading,
                 treeError = treeError,
                 codeSearchResults = codeSearchResults,
+                resultsCascade = resultsCascade,
                 codeSearchSubmittedQuery = codeSearchSubmittedQuery,
                 codeSearchLoading = codeSearchLoading,
                 codeSearchLoadingMore = codeSearchLoadingMore,
@@ -432,6 +482,7 @@ internal fun GitHubCodeBrowserScreen(
                     } else {
                         branchSwitchNotice = null
                     }
+                    paneStep = 0
                     navigateToPath(targetPath)
                 },
             )
@@ -468,77 +519,103 @@ internal fun GitHubCodeBrowserScreen(
                 modifier = Modifier.testTag("code_refs_error_banner"),
             )
         }
-        when {
-            isOffline -> {
-                AccessibleStatusBanner(
-                    text = "Modo offline: conexão necessária para ler o código.",
-                    isError = true,
-                    actionLabel = if (offlineReconnect != null) "Reconectar" else null,
-                    actionTestTag = "offline_reconnect_button",
-                    onAction = offlineReconnect,
-                    modifier = Modifier.testTag("code_offline_banner"),
-                )
-            }
-
-            activeRef.isNullOrBlank() -> {
-                AccessibleStatusBanner(
-                    text = "Branch padrão indisponível.",
-                    isError = true,
-                )
-            }
-
-            loading && listing == null -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator()
-                    Text("Carregando código…")
-                }
-            }
-
-            error != null -> {
-                AccessibleErrorBanner(
-                    message = error.orEmpty(),
-                    onRetry = { retry++ },
-                )
-            }
-
-            listing is CodeListing.Directory -> {
-                DirectoryList(listing as CodeListing.Directory) { entry ->
-                    navigateToPath(entry.path)
-                }
-            }
-
-            listing is CodeListing.File -> {
-                val fileBody = (listing as CodeListing.File).body
-                if (fileBody is CodeFileBody.Text) {
-                    val validHtmlUrl = validateCodeHtmlUrl(fileBody.htmlUrl)
-                    CodeFileActionBar(
-                        htmlUrl = validHtmlUrl,
-                        onCopyContent = { copyWithFeedback(path.ifBlank { name }, fileBody.text, "Conteúdo copiado") },
-                        onCopyLink =
-                            validHtmlUrl?.let { url ->
-                                { copyWithFeedback("Link do GitHub", url, "Link copiado") }
-                            },
-                        onShareLink = validHtmlUrl?.let { url -> { shareFileUrl(url) } },
-                        onOpenInGitHub = validHtmlUrl?.let { url -> { openFileInGitHub(url) } },
-                    )
-                    feedbackMessage?.let { message ->
+        val pane =
+            codePane(
+                CodePane(path = path, ref = activeRef, step = paneStep, listing = listing, error = error),
+                isOffline = isOffline,
+                isLoading = loading,
+            )
+        CodePaneMotion(pane, Modifier.weight(1f).fillMaxWidth()) { pane ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (pane.kind) {
+                    CodePaneKind.OFFLINE -> {
                         AccessibleStatusBanner(
-                            text = message,
-                            isError = false,
-                            leadingIcon = AppIcons.CheckCircle,
-                            modifier = Modifier.testTag("code_file_feedback_banner"),
+                            text = "Modo offline: conexão necessária para ler o código.",
+                            isError = true,
+                            actionLabel = if (offlineReconnect != null) "Reconectar" else null,
+                            actionTestTag = "offline_reconnect_button",
+                            onAction = offlineReconnect,
+                            modifier = Modifier.testTag("code_offline_banner"),
                         )
                     }
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    FileBody(
-                        body = fileBody,
-                        scrollResetKey = "$activeRef:$path",
-                        repositoryImages = GitHubMarkdownRepositoryImages(owner, name, activeRef, parentCodePath(path)),
-                        onOpenLink = { url ->
-                            pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
-                        },
-                    )
+
+                    CodePaneKind.NO_REF -> {
+                        AccessibleStatusBanner(
+                            text = "Branch padrão indisponível.",
+                            isError = true,
+                        )
+                    }
+
+                    CodePaneKind.LOADING -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator()
+                            Text("Carregando código…")
+                        }
+                    }
+
+                    CodePaneKind.ERROR -> {
+                        AccessibleErrorBanner(
+                            message = pane.error.orEmpty(),
+                            onRetry = {
+                                paneStep = 0
+                                retry++
+                            },
+                        )
+                    }
+
+                    CodePaneKind.DIRECTORY -> {
+                        DirectoryList(pane.listing as CodeListing.Directory) { entry ->
+                            navigateToPath(entry.path)
+                        }
+                    }
+
+                    CodePaneKind.FILE -> {
+                        val fileBody = (pane.listing as CodeListing.File).body
+                        if (fileBody is CodeFileBody.Text) {
+                            val validHtmlUrl = validateCodeHtmlUrl(fileBody.htmlUrl)
+                            CodeFileActionBar(
+                                htmlUrl = validHtmlUrl,
+                                onCopyContent = {
+                                    val label = pane.path.ifBlank { name }
+                                    copyWithFeedback(label, fileBody.text, "Conteúdo copiado")
+                                },
+                                onCopyLink =
+                                    validHtmlUrl?.let { url ->
+                                        { copyWithFeedback("Link do GitHub", url, "Link copiado") }
+                                    },
+                                onShareLink = validHtmlUrl?.let { url -> { shareFileUrl(url) } },
+                                onOpenInGitHub = validHtmlUrl?.let { url -> { openFileInGitHub(url) } },
+                            )
+                            feedbackMessage?.let { message ->
+                                AccessibleStatusBanner(
+                                    text = message,
+                                    isError = false,
+                                    leadingIcon = AppIcons.CheckCircle,
+                                    modifier = Modifier.testTag("code_file_feedback_banner"),
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            FileBody(
+                                body = fileBody,
+                                scrollResetKey = "${pane.ref}:${pane.path}",
+                                repositoryImages =
+                                    GitHubMarkdownRepositoryImages(
+                                        owner,
+                                        name,
+                                        pane.ref.orEmpty(),
+                                        parentCodePath(pane.path),
+                                    ),
+                                onOpenLink = { url ->
+                                    pendingLink = classifyGitHubMarkdownLink(url) as? GitHubMarkdownLinkTarget.External
+                                },
+                            )
+                        }
+                    }
+
+                    CodePaneKind.NONE -> {
+                        Unit
+                    }
                 }
             }
         }
@@ -554,6 +631,7 @@ internal fun GitHubCodeBrowserScreen(
                             choosingRef = false
                             if (item != ref) {
                                 branchSwitchNotice = null
+                                paneStep = 0
                                 path = ""
                                 listing = null
                                 ref = item
@@ -592,6 +670,34 @@ internal fun GitHubCodeBrowserScreen(
             confirmButton = { TextButton(onClick = { browserUnavailable = false }) { Text("Fechar") } },
         )
     }
+}
+
+/** Entrar numa pasta traz o conteúdo da direita; voltar, da esquerda. */
+@Composable
+internal fun CodePaneMotion(
+    pane: CodePane,
+    modifier: Modifier,
+    content: @Composable (CodePane) -> Unit,
+) {
+    val density = LocalDensity.current
+    val enterDistance = with(density) { AppMotion.enterDistance.roundToPx() }
+    val leaveDistance = with(density) { AppMotion.recedeDistance.roundToPx() }
+    SwapContent(
+        target = pane,
+        modifier = modifier,
+        contentKey = CodePane::key,
+        movement = {
+            // O aviso de espera não anda: só o conteúdo que ele separa tem direção.
+            // Perder ou recuperar a conexão também não é navegar.
+            val step = if (initialState.isPlace && targetState.isPlace) targetState.step else 0
+            val arriving = if (targetState.kind == CodePaneKind.LOADING) 0 else step * enterDistance
+            val leaving = if (initialState.kind == CodePaneKind.LOADING) 0 else step * -leaveDistance
+            (slideInHorizontally(AppMotion.enter()) { arriving } + fadeIn(AppMotion.enter())) togetherWith
+                (slideOutHorizontally(AppMotion.exit()) { leaving } + fadeOut(AppMotion.exit())) using
+                SizeTransform(clip = false)
+        },
+        content = content,
+    )
 }
 
 @Composable
@@ -784,6 +890,7 @@ private fun CodeSearchPanel(
     treeLoading: Boolean,
     treeError: String?,
     codeSearchResults: CodeSearchPage?,
+    resultsCascade: Cascade,
     codeSearchSubmittedQuery: String,
     codeSearchLoading: Boolean,
     codeSearchLoadingMore: Boolean,
@@ -894,6 +1001,7 @@ private fun CodeSearchPanel(
         } else {
             CodeSearchResultsList(
                 results = codeSearchResults,
+                cascade = resultsCascade,
                 submittedQuery = codeSearchSubmittedQuery,
                 loading = codeSearchLoading,
                 loadingMore = codeSearchLoadingMore,
@@ -989,6 +1097,7 @@ private fun FileFinderResults(
 @Composable
 private fun CodeSearchResultsList(
     results: CodeSearchPage?,
+    cascade: Cascade,
     submittedQuery: String,
     loading: Boolean,
     loadingMore: Boolean,
@@ -1051,13 +1160,13 @@ private fun CodeSearchResultsList(
                         .testTag("code_search_results_summary"),
             )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(results.items, key = { it.path }) { match ->
+                itemsIndexed(results.items, key = { _, match -> match.path }) { index, match ->
                     AccessibleClickableCard(
                         onClick = { onOpenCodeMatch(match.path) },
                         shape = RoundedCornerShape(14.dp),
                         tonalElevation = 1.dp,
                         contentPadding = PaddingValues(12.dp),
-                        modifier = Modifier.testTag("code_search_result_${match.path}"),
+                        modifier = Modifier.arriving(cascade, index).testTag("code_search_result_${match.path}"),
                     ) {
                         Text(match.name, fontWeight = FontWeight.SemiBold)
                         Text(
