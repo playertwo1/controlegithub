@@ -91,7 +91,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+android.sourceSets
+    .getByName("test")
+    .resources.directories
+    .add(rootProject.file("test-fixtures/c35.1").path)
+
 dependencies {
+    implementation(project(":merge-core"))
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")

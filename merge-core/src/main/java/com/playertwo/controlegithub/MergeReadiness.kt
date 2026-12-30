@@ -7,29 +7,29 @@ package com.playertwo.controlegithub
  * exatamente este código. Dado ausente ou desconhecido nunca vira "Pronto".
  */
 
-internal enum class MergeCheckState { PASSED, SKIPPED, PENDING, FAILED }
+enum class MergeCheckState { PASSED, SKIPPED, PENDING, FAILED }
 
-internal data class MergeCheck(
+data class MergeCheck(
     val name: String,
     val state: MergeCheckState,
     val appId: Long? = null,
 )
 
 /** Check exigido pela base. [appId] nulo aceita qualquer emissor. */
-internal data class RequiredMergeCheck(
+data class RequiredMergeCheck(
     val name: String,
     val appId: Long? = null,
 )
 
-internal enum class MergeConflictState { NONE, CONFLICTING, UNKNOWN }
+enum class MergeConflictState { NONE, CONFLICTING, UNKNOWN }
 
-internal enum class MergeReviewState { NOT_REQUIRED, APPROVED, REQUIRED, CHANGES_REQUESTED }
+enum class MergeReviewState { NOT_REQUIRED, APPROVED, REQUIRED, CHANGES_REQUESTED }
 
 /** Resposta do próprio GitHub sobre o merge (`mergeStateStatus`). */
-internal enum class GitHubMergeState { CLEAN, HAS_HOOKS, UNSTABLE, BEHIND, BLOCKED, DIRTY, DRAFT, UNKNOWN }
+enum class GitHubMergeState { CLEAN, HAS_HOOKS, UNSTABLE, BEHIND, BLOCKED, DIRTY, DRAFT, UNKNOWN }
 
 /** O que foi lido de um PR em um commit. Campo nulo significa que a leitura falhou ou veio incompleta. */
-internal data class MergeReading(
+data class MergeReading(
     val isOpen: Boolean,
     val isDraft: Boolean,
     val conflict: MergeConflictState,
@@ -40,7 +40,7 @@ internal data class MergeReading(
     val behindBy: Int?,
 )
 
-internal enum class MergeRule(
+enum class MergeRule(
     val label: String,
 ) {
     OPEN("PR aberto"),
@@ -53,10 +53,10 @@ internal enum class MergeRule(
     OTHER_CHECKS("Demais checks"),
 }
 
-internal enum class MergeRuleOutcome { PASSED, FAILED, WAITING, UNKNOWN }
+enum class MergeRuleOutcome { PASSED, FAILED, WAITING, UNKNOWN }
 
 /** Códigos estáveis: servem de contrato com o worker e não mudam com o texto da tela. */
-internal enum class MergeReason(
+enum class MergeReason(
     val code: String,
     val title: String,
 ) {
@@ -78,14 +78,14 @@ internal enum class MergeReason(
     CHECK_PENDING("check_pending", "Check em andamento"),
 }
 
-internal data class MergeRuleResult(
+data class MergeRuleResult(
     val rule: MergeRule,
     val outcome: MergeRuleOutcome,
     val message: String,
     val reason: MergeReason? = null,
 )
 
-internal enum class MergeConclusion(
+enum class MergeConclusion(
     val label: String,
 ) {
     READY("Pronto"),
@@ -95,7 +95,7 @@ internal enum class MergeConclusion(
     UNCONFIRMED("Não foi possível confirmar"),
 }
 
-internal data class MergeVerdict(
+data class MergeVerdict(
     val rules: List<MergeRuleResult>,
     val conclusion: MergeConclusion,
     /** O GitHub não aceita este merge agora. Fora disso, uma pessoa pode seguir depois do aviso. */
@@ -129,7 +129,7 @@ private fun unknown(
     message: String,
 ) = MergeRuleResult(rule, MergeRuleOutcome.UNKNOWN, message, reason)
 
-internal fun evaluateMergeReadiness(reading: MergeReading): MergeVerdict {
+fun evaluateMergeReadiness(reading: MergeReading): MergeVerdict {
     val details =
         listOf(
             draftRule(reading),

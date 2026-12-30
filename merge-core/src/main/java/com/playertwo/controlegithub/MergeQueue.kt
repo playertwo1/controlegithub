@@ -8,7 +8,7 @@ import java.util.Locale
  * (C35) usa o mesmo código.
  */
 
-internal data class QueueCandidate(
+data class QueueCandidate(
     val repository: String,
     val number: Int,
     val createdAt: Instant?,
@@ -20,7 +20,7 @@ internal data class QueueCandidate(
     val id: String get() = "${repository.lowercase(Locale.ROOT)}/$number"
 }
 
-internal data class QueueSlot(
+data class QueueSlot(
     val candidate: QueueCandidate,
     /** PR aberto de que este depende, quando empilhado. */
     val waitsFor: Int? = null,
@@ -29,7 +29,7 @@ internal data class QueueSlot(
 )
 
 /** Uma fila por repositório e base final. */
-internal data class MergeQueue(
+data class MergeQueue(
     val repository: String,
     val baseBranch: String,
     val slots: List<QueueSlot>,
@@ -38,7 +38,7 @@ internal data class MergeQueue(
 private val queueOrder =
     compareBy<QueueCandidate, Instant?>(nullsLast()) { it.createdAt }.thenBy(QueueCandidate::number)
 
-internal fun buildMergeQueues(candidates: List<QueueCandidate>): List<MergeQueue> =
+fun buildMergeQueues(candidates: List<QueueCandidate>): List<MergeQueue> =
     candidates
         .distinctBy(QueueCandidate::id)
         .groupBy(QueueCandidate::repository)
@@ -75,12 +75,12 @@ private fun repositoryQueues(
         .map { (base, queue) -> MergeQueue(repository, base, queue) }
 }
 
-internal const val CI_RUNNING_LABEL = "CI rodando"
+const val CI_RUNNING_LABEL = "CI rodando"
 
-internal enum class QueueReadingState { READY, STOPPED, UNKNOWN }
+enum class QueueReadingState { READY, STOPPED, UNKNOWN }
 
 /** O que a leitura das regras (C33.2) disse sobre um PR da fila. */
-internal data class QueueReading(
+data class QueueReading(
     val state: QueueReadingState,
     val label: String,
     val message: String,
@@ -100,43 +100,31 @@ private val runningReasons = setOf(MergeReason.CHECK_PENDING, MergeReason.REQUIR
 
 private fun MergeVerdict.isRunningChecks(): Boolean = main?.reason in runningReasons
 
-internal fun MergeReadingPhase.queueReading(): QueueReading? {
-    val summary = summarizeMerge(this)
-    val verdict =
-        when (this) {
-            is MergeReadingPhase.Loaded -> snapshot.verdict
-            is MergeReadingPhase.Offline -> cached?.verdict
-            else -> null
-        }
-    val hasKnownProblem =
-        verdict != null &&
-            (verdict.blockedByGitHub || verdict.problems.any { it.outcome != MergeRuleOutcome.UNKNOWN })
+fun queueReading(snapshot: MergeReadinessSnapshot): QueueReading {
+    val verdict = snapshot.verdict
+    val hasKnownProblem = verdict.blockedByGitHub || verdict.problems.any { it.outcome != MergeRuleOutcome.UNKNOWN }
     val state =
         when {
-            verdict?.isReady == true -> QueueReadingState.READY
+            verdict.isReady -> QueueReadingState.READY
             hasKnownProblem -> QueueReadingState.STOPPED
             else -> QueueReadingState.UNKNOWN
         }
-    val automation = (this as? MergeReadingPhase.Loaded)?.snapshot?.automation
+    val automation = snapshot.automation
     return when {
-        summary.conclusion == null -> {
-            null
-        }
-
         automation != null -> {
             QueueReading(QueueReadingState.STOPPED, "Com o GitHub", automation.message)
         }
 
         else -> {
-            val label = if (verdict?.isRunningChecks() == true) CI_RUNNING_LABEL else summary.conclusion.label
-            QueueReading(state, label, summary.message, verdict?.canUpdateBranch() == true)
+            val label = if (verdict.isRunningChecks()) CI_RUNNING_LABEL else verdict.conclusion.label
+            QueueReading(state, label, verdict.main?.message ?: "Todas as regras passaram.", verdict.canUpdateBranch())
         }
     }
 }
 
-internal enum class QueuePosition { NEXT, QUEUED, WAITING, STOPPED, READING }
+enum class QueuePosition { NEXT, QUEUED, WAITING, STOPPED, READING }
 
-internal data class QueueEntry(
+data class QueueEntry(
     val slot: QueueSlot,
     val position: QueuePosition,
     val label: String,
@@ -148,7 +136,7 @@ internal data class QueueEntry(
  * Situação de cada PR da fila. [readings] traz o que já foi lido; ausente quer dizer que ainda não foi.
  * Com [trusted] falso (leitura parcial, salva ou sem conexão), ninguém é "Próximo".
  */
-internal fun resolveMergeQueue(
+fun resolveMergeQueue(
     queue: MergeQueue,
     readings: Map<String, QueueReading>,
     trusted: Boolean,

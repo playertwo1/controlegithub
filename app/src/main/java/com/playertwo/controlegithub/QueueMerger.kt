@@ -69,14 +69,16 @@ internal class QueueMerger(
     private fun changeSince(
         approval: QueueApproval,
         current: MergeReadinessSnapshot,
-    ): String? =
-        when {
+    ): String? {
+        val automation = current.automation
+        return when {
             current.headSha != approval.snapshot.headSha -> "chegou um commit novo. Reveja e aprove de novo."
             current.baseBranch != approval.snapshot.baseBranch -> "o destino mudou para ${current.baseBranch}."
-            current.automation != null -> current.automation.message
+            automation != null -> automation.message
             !current.verdict.isReady -> current.verdict.main?.message ?: "o PR não está mais pronto."
             else -> null
         }
+    }
 
     private suspend fun send(approval: QueueApproval): QueueMergeOutcome {
         val pullRequest = approval.pullRequest

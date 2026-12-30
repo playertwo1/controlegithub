@@ -834,9 +834,9 @@
       "depends_on": [
         "C34.1"
       ],
-      "status": "PLANNED",
+      "status": "IN_PROGRESS",
       "acceptance": "Worker no Windows lê os repositórios autorizados e registra o que faria, sem nenhuma escrita no GitHub; reiniciar não perde a fila.",
-      "contract": null,
+      "contract": "plan/contracts/C35.1.md",
       "evidence": null,
       "blocked_reason": null
     },
