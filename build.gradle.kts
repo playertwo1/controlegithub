@@ -13,7 +13,7 @@ spotless {
     lineEndings = LineEnding.UNIX
 
     kotlinGradle {
-        target("*.gradle.kts", "merge-core/build.gradle.kts")
+        target("*.gradle.kts", "merge-core/build.gradle.kts", "worker/build.gradle.kts")
         ktlint().setEditorConfigPath(rootProject.file(".editorconfig"))
         trimTrailingWhitespace()
         endWithNewline()

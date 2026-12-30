@@ -8,10 +8,12 @@
 - A 2.15.0 não tem APK: a tag `v2.15.0` foi criada sobre o commit da 2.15.1 e o workflow a recusou (run 52747068360). A release e a tag foram apagadas em 2026-12-30.
 - Instalação por cima da versão anterior em aparelho: **NOT_RUN**.
 
-## Em andamento — núcleo de merge compartilhado (C35.1, 2026-12-30)
+## Em andamento — núcleo compartilhado e worker observador (C35.1, 2026-12-30)
 
-- Primeira parte: o módulo `:merge-core` guarda a regra, a fila e a leitura da resposta do GitHub, e o app passou a usá-lo sem mudar de comportamento. O `:worker` ainda não foi iniciado; C35.1 continua `IN_PROGRESS`.
-- Testes unitários locais: app 569 (568 aprovados, 1 ignorado) e núcleo 20 de 20; antes da mudança eram 586 no total. `org.json` não entrou no APK debug.
+- Primeira parte (`#115`, `5cd59b4`): o módulo `:merge-core` guarda a regra, a fila e a leitura da resposta do GitHub, e o app passou a usá-lo sem mudar de comportamento.
+- Segunda parte (em PR): o módulo `:worker` implementa o observador Kotlin/JVM somente leitura, com barreira de transporte, cofre de credenciais do Windows, persistência SQLite e CLI (`token`, `observar`, `fila`). Detalhes em `docs/WORKER.md` e `docs/evidence/C35.1.md`.
+- Testes unitários locais: app 569 (568 aprovados, 1 ignorado), núcleo 20 de 20, worker 30 (29 aprovados e 1 opt-in do cofre do Windows validado separadamente com alvo de teste isolado).
+- Piloto real no GitHub (`playertwo1/controlegithub`, aguardando token fine-grained): **NOT_RUN**. C35.1 continua `IN_PROGRESS`.
 - Testes instrumentados locais: **NOT_RUN**; rodam na CI do pull request.
 
 ## Chave de assinatura atrás de aprovação (2026-12-30)

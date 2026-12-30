@@ -10,7 +10,7 @@ plan/tasks.json com python scripts/check_plan.py e abra o contrato selecionado.
 - Nunca versione tokens, chaves de assinatura ou configurações da máquina.
 - Instale os hooks locais uma vez com `pre-commit install` e valide manualmente com `pre-commit run --all-files`.
 - Formate arquivos Kotlin e scripts Gradle com `./gradlew spotlessApply` e verifique com `./gradlew spotlessCheck`.
-- Rode `python3 scripts/check_plan.py` e `./gradlew spotlessCheck detekt assembleDebug assembleDebugAndroidTest testDebugUnitTest :merge-core:test lintDebug --console=plain` antes de concluir.
+- Rode `python3 scripts/check_plan.py` e `./gradlew spotlessCheck detekt assembleDebug assembleDebugAndroidTest testDebugUnitTest :merge-core:test :worker:test lintDebug --console=plain` antes de concluir.
 - Para validação pré-release local (quando as credenciais de assinatura estiverem configuradas), rode também `./gradlew clean assembleRelease --no-configuration-cache --console=plain` (sem colocar keystores fora de `.secrets/`).
 - Para navegação, rode `./gradlew connectedDebugAndroidTest` com emulador ativo.
 - Atualize `PROJECT_STATE.md` quando o estado real mudar; NOT_RUN não é PASS.
