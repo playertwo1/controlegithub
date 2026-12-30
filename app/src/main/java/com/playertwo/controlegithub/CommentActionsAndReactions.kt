@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -481,16 +482,18 @@ private fun CommentReactionsRow(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         nonZero.forEach { (type, count) ->
-            FilterChip(
-                selected = type in userReactions,
-                onClick = { onToggleReaction(type) },
-                enabled = !isOffline && !busy,
-                label = { Text("${type.emoji} $count") },
-                modifier =
-                    Modifier
-                        .testTag("comment_reaction_chip_${commentId}_${type.apiValue}")
-                        .semantics { contentDescription = "${type.label}: $count" },
-            )
+            key(type) {
+                FilterChip(
+                    selected = type in userReactions,
+                    onClick = { onToggleReaction(type) },
+                    enabled = !isOffline && !busy,
+                    label = { PoppingContent(count) { Text("${type.emoji} $it") } },
+                    modifier =
+                        Modifier
+                            .testTag("comment_reaction_chip_${commentId}_${type.apiValue}")
+                            .semantics { contentDescription = "${type.label}: $count" },
+                )
+            }
         }
         if (!isOffline) {
             Box {

@@ -1,16 +1,24 @@
+@file:Suppress("TooManyFunctions")
+
 package com.playertwo.controlegithub
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -18,7 +26,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -26,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -84,6 +95,14 @@ internal fun <T> SwapContent(
 internal fun RollingCount(
     value: Long,
     modifier: Modifier = Modifier,
+    text: @Composable (Long) -> Unit = {
+        Text(
+            text = it.toString(),
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    },
 ) = SwapContent(
     target = value,
     modifier = modifier,
@@ -93,13 +112,42 @@ internal fun RollingCount(
         (slideInVertically(AppMotion.content()) { it * from } + fadeIn(AppMotion.content())) togetherWith
             (slideOutVertically(AppMotion.content()) { it * -from } + fadeOut(AppMotion.content()))
     },
+    content = text,
+)
+
+/** Valor que troca com uma mola curta, para a confirmação de um toque. */
+@Composable
+internal fun <T> PoppingContent(
+    target: T,
+    content: @Composable (T) -> Unit,
+) = SwapContent(
+    target = target,
+    contentAlignment = Alignment.Center,
+    movement = {
+        (scaleIn(AppMotion.pop(), POP_FROM) + fadeIn(AppMotion.content())) togetherWith
+            fadeOut(AppMotion.exit()) using SizeTransform(clip = false)
+    },
+    content = content,
+)
+
+private const val POP_FROM = 0.6f
+
+/** Conteúdo que a pessoa acabou de criar: abre o próprio espaço. O que já estava na tela aparece direto. */
+@Composable
+internal fun ArrivingItem(
+    isNew: Boolean,
+    content: @Composable () -> Unit,
 ) {
-    Text(
-        text = it.toString(),
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.End,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    val entrance = remember { MutableTransitionState(!isNew).apply { targetState = true } }
+    if (isMotionOff()) {
+        content()
+        return
+    }
+    AnimatedVisibility(
+        visibleState = entrance,
+        enter = expandVertically(AppMotion.tab(), Alignment.Top) + fadeIn(AppMotion.tab()),
+        exit = ExitTransition.None,
+    ) { content() }
 }
 
 /**
@@ -152,6 +200,31 @@ internal fun LazyItemScope.itemMotion(canSlide: Boolean = true): Modifier =
     } else {
         Modifier.animateItem(AppMotion.content(), if (canSlide) AppMotion.tab() else null, AppMotion.exit())
     }
+
+/** Cartão de coluna: some no lugar ao sair. O recém-movido só entra depois que o espaço abriu. */
+@Composable
+internal fun LazyItemScope.cardMotion(isJustMoved: Boolean): Modifier =
+    if (isMotionOff()) {
+        Modifier
+    } else {
+        val arrival = if (isJustMoved) AppMotion.land<Float>() else AppMotion.content()
+        Modifier.animateItem(arrival, AppMotion.tab(), AppMotion.exit())
+    }
+
+/** Lista que está no topo continua no topo quando chega um item antes do primeiro; rolada, fica onde estava. */
+@Composable
+internal fun rememberListStuckToTop(firstKey: Any?): LazyListState {
+    val state = rememberLazyListState()
+    val known = remember { mutableListOf(firstKey) }
+    SideEffect {
+        if (known.single() != firstKey) {
+            known[0] = firstKey
+            val isAtTop = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+            if (isAtTop) state.requestScrollToItem(0)
+        }
+    }
+    return state
+}
 
 /** Entrada da primeira carga de uma lista: um relógio só, com cada item um pouco depois do anterior. */
 @Stable

@@ -2,6 +2,7 @@ package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -492,19 +493,23 @@ internal fun GitHubRepositoryWorkScreen(
                 }
                 if (issuesLoaded && visibleIssues.isEmpty() && issuesError == null) {
                     item(key = "repo-issues-empty") {
-                        WorkListEmptyState(
-                            hasActiveFilters = workFilter.hasActiveFilters,
-                            defaultMessage = "Nenhuma issue encontrada neste repositório para o filtro selecionado.",
-                            filteredMessage =
-                                "Nenhuma issue deste repositório corresponde à busca ou aos filtros ativos.",
-                            onClearFilters = { workFilter = workFilter.cleared() },
-                            tagPrefix = "repo_work_issues",
-                        )
+                        Box(itemMotion(canSlide = !offlineNotice.isMoving && !errorNotice.isMoving)) {
+                            WorkListEmptyState(
+                                hasActiveFilters = workFilter.hasActiveFilters,
+                                defaultMessage =
+                                    "Nenhuma issue encontrada neste repositório para o filtro selecionado.",
+                                filteredMessage =
+                                    "Nenhuma issue deste repositório corresponde à busca ou aos filtros ativos.",
+                                onClearFilters = { workFilter = workFilter.cleared() },
+                                tagPrefix = "repo_work_issues",
+                            )
+                        }
                     }
                 }
                 items(visibleIssues, key = GitHubIssue::identity) { issue ->
                     RepositoryIssueCard(
                         issue = issue,
+                        modifier = itemMotion(canSlide = !offlineNotice.isMoving && !errorNotice.isMoving),
                         onClick = {
                             if (appNavigator != null) {
                                 appNavigator.push(
@@ -524,7 +529,8 @@ internal fun GitHubRepositoryWorkScreen(
                         TextButton(
                             onClick = { scope.launch { issuesState.loadNext() } },
                             enabled = !issuesLoading,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier =
+                                itemMotion(canSlide = !offlineNotice.isMoving && !errorNotice.isMoving).fillMaxWidth(),
                         ) {
                             if (issuesLoading) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -608,9 +614,11 @@ internal fun GitHubRepositoryWorkScreen(
 private fun RepositoryIssueCard(
     issue: GitHubIssue,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     AccessibleClickableCard(
         onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,

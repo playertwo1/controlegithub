@@ -130,6 +130,10 @@ internal fun GitHubIssueDetailScreen(
     var userReactionsByComment by remember(issue.identity, session.accessToken, refreshVersion) {
         mutableStateOf<Map<Long, Set<ReactionType>>>(emptyMap())
     }
+    // Só o que foi enviado daqui entra com movimento; o que veio na leitura já estava na conversa.
+    var sentCommentIds by remember(issue.identity, session.accessToken, refreshVersion) {
+        mutableStateOf<Set<Long>>(emptySet())
+    }
 
     var editingIssue by rememberSaveable(issue.identity) { mutableStateOf(false) }
     var editTitle by rememberSaveable(issue.identity) { mutableStateOf("") }
@@ -743,32 +747,34 @@ internal fun GitHubIssueDetailScreen(
                     )
                 comments.forEach { comment ->
                     key(comment.id) {
-                        IssueCommentCard(
-                            comment = comment,
-                            userReactions = userReactionsByComment[comment.id].orEmpty(),
-                            actionContext = commentActionContext,
-                            onCommentUpdated = { updated ->
-                                commentsState.updateItems { items ->
-                                    items.map { item ->
-                                        if (item.id == comment.id) {
-                                            item.copy(body = updated.body, reactions = updated.reactions)
-                                        } else {
-                                            item
+                        ArrivingItem(isNew = comment.id in sentCommentIds) {
+                            IssueCommentCard(
+                                comment = comment,
+                                userReactions = userReactionsByComment[comment.id].orEmpty(),
+                                actionContext = commentActionContext,
+                                onCommentUpdated = { updated ->
+                                    commentsState.updateItems { items ->
+                                        items.map { item ->
+                                            if (item.id == comment.id) {
+                                                item.copy(body = updated.body, reactions = updated.reactions)
+                                            } else {
+                                                item
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            onCommentDeleted = {
-                                commentsState.updateItems { items -> items.filterNot { it.id == comment.id } }
-                                userReactionsByComment = userReactionsByComment - comment.id
-                            },
-                            onReactionsChanged = { reactions, userReactions ->
-                                commentsState.updateItems { items ->
-                                    items.map { if (it.id == comment.id) it.copy(reactions = reactions) else it }
-                                }
-                                userReactionsByComment = userReactionsByComment + (comment.id to userReactions)
-                            },
-                        )
+                                },
+                                onCommentDeleted = {
+                                    commentsState.updateItems { items -> items.filterNot { it.id == comment.id } }
+                                    userReactionsByComment = userReactionsByComment - comment.id
+                                },
+                                onReactionsChanged = { reactions, userReactions ->
+                                    commentsState.updateItems { items ->
+                                        items.map { if (it.id == comment.id) it.copy(reactions = reactions) else it }
+                                    }
+                                    userReactionsByComment = userReactionsByComment + (comment.id to userReactions)
+                                },
+                            )
+                        }
                     }
                 }
                 commentsError?.let { message ->
@@ -857,6 +863,7 @@ internal fun GitHubIssueDetailScreen(
                                         is CreateIssueCommentResult.Success -> {
                                             deleteMarkdownDraft(drafts, commentDraftKey)
                                             withContext(Dispatchers.Main.immediate) {
+                                                sentCommentIds = sentCommentIds + result.comment.id
                                                 commentsState.updateItems { it + result.comment }
                                                 newCommentText = ""
                                                 commentSubmitting = false

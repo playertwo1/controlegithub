@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Movimento em issues e Kanban (C41.4, 2026-12-30)
+
+- Itens deslizam ao filtrar, o cartão movido entra depois que a coluna abre espaço, e comentário e reação confirmam depois da resposta do GitHub. Detalhes e limites em `docs/evidence/C41.4.md`.
+- Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
+
 ## Não publicado — Movimento em repositórios, código e releases (C41.3, 2026-12-30)
 
 - A estrela enche ao tocar, a lista desliza ao filtrar, a contagem rola depois da confirmação do GitHub, as pastas entram pelo lado certo e o download mostra os bytes recebidos. Detalhes e limites em `docs/evidence/C41.3.md`.
