@@ -32,6 +32,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GitHubActionsScreenTest {
     @get:Rule
@@ -263,7 +265,7 @@ class GitHubActionsScreenTest {
         }
     }
 
-    private class ActionsScreenMockServer(
+    internal class ActionsScreenMockServer(
         initialStatus: String,
         initialConclusion: String?,
         private val postMutationStatus: String = initialStatus,
@@ -273,6 +275,9 @@ class GitHubActionsScreenTest {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 
         @Volatile private var closed = false
+
+        /** Segura a resposta dos jobs até o teste liberar. */
+        @Volatile var jobsGate: CountDownLatch? = null
 
         @Volatile private var currentStatus = initialStatus
 
@@ -334,6 +339,7 @@ class GitHubActionsScreenTest {
                     }
 
                     firstLine.contains("/jobs") -> {
+                        jobsGate?.await(20, TimeUnit.SECONDS)
                         Triple(
                             200,
                             "application/json",
@@ -368,6 +374,11 @@ class GitHubActionsScreenTest {
                 out.write(bytes)
                 out.flush()
             }
+        }
+
+        fun finish(conclusion: String) {
+            currentStatus = "completed"
+            currentConclusion = conclusion
         }
 
         private fun conclusionJson(value: String?): String = if (value == null) "null" else "\"$value\""

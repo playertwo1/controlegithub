@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -416,7 +421,7 @@ internal fun GitHubActionsScreen(
 
             selectedRun != null -> {
                 val run = selectedRun!!
-                val runHeader: @Composable () -> Unit = {
+                val runHeader: @Composable (Boolean) -> Unit = { isRefreshing ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -448,7 +453,22 @@ internal fun GitHubActionsScreen(
                             actionError = actionError,
                             onActionClick = { pendingDialogAction = it },
                         )
-                        AccessibleSectionHeading("Jobs", fontSize = 18.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AccessibleSectionHeading("Jobs", fontSize = 18.sp)
+                            if (isRefreshing) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier =
+                                        Modifier
+                                            .size(16.dp)
+                                            .semantics { contentDescription = "Atualizando jobs" }
+                                            .testTag("actions_jobs_refreshing"),
+                                )
+                            }
+                        }
                     }
                 }
                 if (isOffline) {
@@ -460,7 +480,7 @@ internal fun GitHubActionsScreen(
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 24.dp, vertical = 12.dp),
                     ) {
-                        runHeader()
+                        runHeader(false)
                     }
                 } else {
                     val pager = remember(actions, refreshVersion, run.id) { actions.jobs(run.id) }
@@ -472,11 +492,11 @@ internal fun GitHubActionsScreen(
                         onLoadingChange = { activeLoading = it },
                         onSessionExpired = ::reportSessionExpired,
                         headerContent = runHeader,
+                        keepWhileRefreshing = run.id,
                     ) { job ->
                         ActionsCard {
                             Text(job.name, fontWeight = FontWeight.SemiBold)
-                            Text("Status: ${actionJobStatusLabel(job.status)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Conclusão: ${workflowConclusionLabel(job.conclusion, job.status)}")
+                            ActionJobOutcome(job)
                             TextButton(onClick = { selectedJob = job }) { Text("Ver logs") }
                         }
                     }
@@ -497,9 +517,9 @@ internal fun GitHubActionsScreen(
 
             selectedWorkflow != null || allRuns -> {
                 val workflow = selectedWorkflow
-                val workflowHeader: (@Composable () -> Unit)? =
+                val workflowHeader: (@Composable (Boolean) -> Unit)? =
                     workflow?.let { currentWorkflow ->
-                        {
+                        { _ ->
                             WorkflowRunsHeader(
                                 workflow = currentWorkflow,
                                 dispatchInspection = dispatchInspection,
@@ -1220,7 +1240,44 @@ private fun RunCard(
     }
 }
 
-@Suppress("LongParameterList", "LongMethod")
+/**
+ * Espera e resultado do job ocupam o mesmo lugar. Só o que está em andamento gira. A frase lida fica no bloco, que
+ * não é trocado: por isso a mudança é anunciada uma vez, com o nome do job.
+ */
+@Composable
+internal fun ActionJobOutcome(job: GitHubActionJob) {
+    val spoken =
+        "${job.name}. Status: ${actionJobStatusLabel(job.status)}. " +
+            "Conclusão: ${workflowConclusionLabel(job.conclusion, job.status)}"
+    SwapContent(
+        target = job.status to job.conclusion,
+        modifier =
+            Modifier
+                .politeLiveRegion()
+                .semantics { contentDescription = spoken }
+                .testTag("actions_job_${job.id}"),
+    ) { (status, conclusion) ->
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Status: ${actionJobStatusLabel(status)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (status.equals("in_progress", ignoreCase = true)) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp).clearAndSetSemantics { testTag = "actions_job_running" },
+                    )
+                }
+            }
+            Text("Conclusão: ${workflowConclusionLabel(conclusion, status)}")
+        }
+    }
+}
+
+/** Itens da última leitura boa: continuam na tela enquanto a nova não chega, e somem se ela falhar. */
+private class LastRead<T> {
+    var items: List<T> = emptyList()
+}
+
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun <T> ActionsPagedList(
     modifier: Modifier,
@@ -1229,7 +1286,8 @@ private fun <T> ActionsPagedList(
     emptyMessage: String,
     onLoadingChange: (Boolean) -> Unit,
     onSessionExpired: () -> Unit,
-    headerContent: (@Composable () -> Unit)? = null,
+    headerContent: (@Composable (isRefreshing: Boolean) -> Unit)? = null,
+    keepWhileRefreshing: Any? = null,
     item: @Composable (T) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1245,16 +1303,20 @@ private fun <T> ActionsPagedList(
                     hooks = PagedListHooks(onUnauthorized = onSessionExpired),
                 ),
         )
-    val values = pagedState.items
     val hasNext = pagedState.hasNext
     val loaded = pagedState.loaded
     val loading = pagedState.loading
     val error = pagedState.errorMessage
     val retryAt = pagedState.retryAt
-    val listState = remember(pager) { LazyListState() }
+    val isReadDone = loaded && !loading && error == null
+    val listKey = keepWhileRefreshing ?: pager
+    val listState = remember(listKey) { LazyListState() }
+    val lastRead = remember(listKey) { LastRead<T>() }
+    val values = if (loaded) pagedState.items else lastRead.items
+    SideEffect { if (loaded) lastRead.items = pagedState.items }
 
     LaunchedEffect(pager) {
-        listState.scrollToItem(0)
+        if (lastRead.items.isEmpty()) listState.scrollToItem(0)
         pagedState.loadNext()
     }
     LaunchedEffect(pager, loading) {
@@ -1274,10 +1336,10 @@ private fun <T> ActionsPagedList(
     ) {
         if (headerContent != null) {
             item(key = "actions_list_header") {
-                headerContent()
+                headerContent(loading && !loaded && values.isNotEmpty())
             }
         }
-        if (loading && !loaded) {
+        if (loading && values.isEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -1285,7 +1347,7 @@ private fun <T> ActionsPagedList(
                 }
             }
         }
-        if (loaded && values.isEmpty() && error == null) {
+        if (isReadDone && values.isEmpty()) {
             item {
                 Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1419,32 +1481,38 @@ private fun JobLogsContent(
                     }
                 }
                 item {
-                    val chunks = remember(current.text) { splitJobLogPreview(current.text) }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        SelectionContainer {
-                            Column(
-                                modifier =
-                                    Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(12.dp),
-                            ) {
-                                chunks.forEach { chunk ->
-                                    Text(
-                                        text = chunk,
-                                        style =
-                                            MaterialTheme.typography.bodySmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    JobLogText(current.text)
+                }
+            }
+        }
+    }
+}
+
+/** O log aparece inteiro, de uma vez: nenhuma linha entra animada. */
+@Composable
+internal fun JobLogText(text: String) {
+    val chunks = remember(text) { splitJobLogPreview(text) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        SelectionContainer {
+            Column(
+                modifier =
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp),
+            ) {
+                chunks.forEach { chunk ->
+                    Text(
+                        text = chunk,
+                        style =
+                            MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        softWrap = false,
+                    )
                 }
             }
         }

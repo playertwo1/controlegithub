@@ -96,12 +96,13 @@ internal fun filterNotifications(
     readFilter: NotificationReadFilter,
     typeFilter: NotificationTypeFilter,
     reasonFilter: NotificationReasonFilter,
+    justReadIds: Set<String> = emptySet(),
 ): List<GitHubNotification> =
     notifications.filter { notification ->
         val matchesRead =
             when (readFilter) {
                 NotificationReadFilter.ALL -> true
-                NotificationReadFilter.UNREAD -> notification.unread
+                NotificationReadFilter.UNREAD -> notification.unread || notification.id in justReadIds
                 NotificationReadFilter.READ -> !notification.unread
             }
         val matchesType =
