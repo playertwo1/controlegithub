@@ -94,3 +94,27 @@ internal fun ResponsiveKeyValueRow(
         )
     }
 }
+
+/** Como [ResponsiveKeyValueRow], para uma contagem que muda com a pessoa olhando. */
+@Composable
+internal fun ResponsiveCountRow(
+    label: String,
+    value: Long?,
+) {
+    if (value == null) {
+        ResponsiveKeyValueRow(label, null)
+        return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.9f),
+        )
+        RollingCount(value, Modifier.weight(1.1f))
+    }
+}

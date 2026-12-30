@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -41,6 +43,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -1032,6 +1035,62 @@ class GitHubRepositoryDetailScreenTest {
         }
     }
 
+    @Test fun refusedStarKeepsThePreviousStateAndShowsTheError() {
+        DetailApi().use { api ->
+            api.refuseStar = true
+            showRepositories(api)
+            openDetail(api)
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodesWithTag("repo_star_button")
+                    .fetchSemanticsNodes()
+                    .any { !it.config.contains(SemanticsProperties.Disabled) }
+            }
+            compose.onNodeWithTag("repo_star_button").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("repo_social_error").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Estrela no GitHub").assertExists()
+            compose.onNodeWithText("Com estrela no GitHub").assertDoesNotExist()
+            compose.onNodeWithText("0").assertExists()
+            compose.onNodeWithTag("repo_star_button").assertIsEnabled().assertIsNotSelected()
+        }
+    }
+
+    @Test fun starWaitsOnItsOwnButtonAndOnlyChangesAfterTheAnswer() {
+        DetailApi().use { api ->
+            val answer = CountDownLatch(1)
+            api.starGate = answer
+            try {
+                showRepositories(api)
+                openDetail(api)
+                compose.waitUntil(10_000) {
+                    compose
+                        .onAllNodesWithTag("repo_star_button")
+                        .fetchSemanticsNodes()
+                        .any { !it.config.contains(SemanticsProperties.Disabled) }
+                }
+                compose.onNodeWithTag("repo_star_button").performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("repo_star_wait", useUnmergedTree = true).fetchSemanticsNodes().size == 1
+                }
+                compose
+                    .onNode(
+                        hasTestTag("repo_star_wait") and hasAnyAncestor(hasTestTag("repo_star_button")),
+                        useUnmergedTree = true,
+                    ).assertExists()
+                compose.onNodeWithText("Estrela no GitHub").assertExists()
+                compose.onNodeWithText("0").assertExists()
+            } finally {
+                answer.countDown()
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Com estrela no GitHub").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("repo_star_wait", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
     @Test fun globalPublicSearchFindsExternalRepositoryAndOpensDetail() {
         DetailApi().use { api ->
             showRepositories(api)
@@ -1287,6 +1346,11 @@ class GitHubRepositoryDetailScreenTest {
 
         @Volatile var starred = false
 
+        @Volatile var refuseStar = false
+
+        /** Segura a resposta do star até o teste liberar. */
+        @Volatile var starGate: CountDownLatch? = null
+
         @Volatile var watching = false
         private val readme =
             """# Intro
@@ -1377,7 +1441,12 @@ class GitHubRepositoryDetailScreenTest {
                                         if (starred) 204 to "" else 404 to "{}"
                                     }
 
+                                    refuseStar && requestLine.startsWith("PUT /user/starred/acme/Mobile ") -> {
+                                        500 to "{}"
+                                    }
+
                                     requestLine.startsWith("PUT /user/starred/acme/Mobile ") -> {
+                                        starGate?.await(10, TimeUnit.SECONDS)
                                         starred = true
                                         204 to ""
                                     }

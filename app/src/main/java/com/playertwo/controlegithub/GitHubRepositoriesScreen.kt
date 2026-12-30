@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
@@ -56,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -202,6 +202,12 @@ internal fun GitHubRepositoriesScreen(
     var healthFilter by rememberSaveable(accountLogin) { mutableStateOf<RepositoryHealthStatus?>(null) }
     var sortOrder by rememberSaveable(accountLogin) { mutableStateOf(RepositorySort.RECENT) }
     var advancedFiltersExpanded by rememberSaveable(accountLogin) { mutableStateOf(false) }
+    // O painel de filtros abre e fecha de uma vez: naquele quadro os cartões acompanham, sem deslizar por cima dele.
+    var settledFilters by remember(accountLogin) { mutableStateOf(advancedFiltersExpanded) }
+    LaunchedEffect(advancedFiltersExpanded) {
+        withFrameNanos {}
+        settledFilters = advancedFiltersExpanded
+    }
     var favoriteIds by remember(client, accountLogin) { mutableStateOf<Set<Long>?>(null) }
     var favoritesLoadError by remember(client, accountLogin) { mutableStateOf(false) }
     var favoritesWriteError by remember(client, accountLogin) { mutableStateOf(false) }
@@ -765,8 +771,9 @@ internal fun GitHubRepositoriesScreen(
 
                     items(globalResults, key = GitHubRepository::id) { repository ->
                         GitHubRepositoryCard(
+                            modifier = itemMotion(canSlide = !globalErrorNotice.isMoving),
                             repository = repository,
-                            isFavorite = repository.id in favoriteIds.orEmpty(),
+                            isFavorite = favoriteIds?.contains(repository.id),
                             favoriteEnabled = favoriteIds != null && !favoritesSaving,
                             onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
                             onClick = { openRepositoryDetail(repository) },
@@ -1031,9 +1038,11 @@ internal fun GitHubRepositoriesScreen(
                         }
                     }
 
+                    val canCardsSlide =
+                        !offlineNotice.isMoving && !errorNotice.isMoving && settledFilters == advancedFiltersExpanded
                     if (loaded && repositories.isNotEmpty() && visibleRepositories.isEmpty()) {
-                        item(span = fullSpan) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item(key = "repositories-no-match", span = fullSpan) {
+                            Column(itemMotion(canSlide = canCardsSlide), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Nenhum repositório corresponde aos critérios", fontWeight = FontWeight.SemiBold)
                                 Text("Os critérios consideram apenas os repositórios carregados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (activeFilterCount > 0 && !advancedFiltersExpanded) {
@@ -1046,8 +1055,9 @@ internal fun GitHubRepositoriesScreen(
                     items(visibleRepositories, key = GitHubRepository::id) { repository ->
                         CompositionLocalProvider(LocalRepositoryPullSummaries provides pullSummaries) {
                             GitHubRepositoryCard(
+                                modifier = itemMotion(canSlide = canCardsSlide),
                                 repository = repository,
-                                isFavorite = repository.id in favoriteIds.orEmpty(),
+                                isFavorite = favoriteIds?.contains(repository.id),
                                 favoriteEnabled = favoriteIds != null && !favoritesSaving,
                                 onFavoriteClick = { setFavorite(repository, repository.id !in favoriteIds.orEmpty()) },
                                 onClick = { openRepositoryDetail(repository) },
@@ -1058,11 +1068,11 @@ internal fun GitHubRepositoriesScreen(
                     }
 
                     if (loaded && hasNext) {
-                        item(span = fullSpan) {
+                        item(key = "repositories-load-more", span = fullSpan) {
                             Button(
                                 onClick = { scope.launch { repositoriesState.loadNext() } },
                                 enabled = !loading && !retryPending,
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                modifier = itemMotion(canSlide = canCardsSlide).fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
                             ) {
                                 if (loading) {
@@ -1177,24 +1187,25 @@ internal val LocalRepositoryPullSummaries =
 
 internal val PoorHealthBorderKey = SemanticsPropertyKey<Boolean>("PoorHealthBorder")
 
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun GitHubRepositoryCard(
     repository: GitHubRepository,
-    isFavorite: Boolean,
+    isFavorite: Boolean?,
     favoriteEnabled: Boolean,
     onFavoriteClick: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     columns: Int = DEFAULT_REPOSITORY_GRID_COLUMNS,
     showOwnerInCompact: Boolean = false,
     highlightPoorHealth: Boolean = false,
 ) {
     val favoriteDescription =
-        if (isFavorite) {
+        if (isFavorite == true) {
             "Remover ${repository.fullName} dos favoritos"
         } else {
             "Adicionar ${repository.fullName} aos favoritos"
         }
-    val favoriteIcon = if (isFavorite) Icons.Filled.Star else AppIcons.StarBorder
     val cornerRadius =
         when (columns) {
             3 -> 14.dp
@@ -1211,7 +1222,7 @@ private fun GitHubRepositoryCard(
         border = if (showsPoorHealthBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.error) else null,
         color = MaterialTheme.colorScheme.surface,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .semantics { this[PoorHealthBorderKey] = showsPoorHealthBorder }
@@ -1290,12 +1301,7 @@ private fun GitHubRepositoryCard(
                             enabled = favoriteEnabled,
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
-                            Icon(
-                                imageVector = favoriteIcon,
-                                contentDescription = favoriteDescription,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            StarIcon(isFavorite, favoriteDescription, 18.dp)
                         }
                     }
                 }
@@ -1325,12 +1331,7 @@ private fun GitHubRepositoryCard(
                             )
                         }
                         IconButton(onClick = onFavoriteClick, enabled = favoriteEnabled) {
-                            Icon(
-                                imageVector = favoriteIcon,
-                                contentDescription = favoriteDescription,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            StarIcon(isFavorite, favoriteDescription, 20.dp)
                         }
                     }
                     Text(
@@ -1376,11 +1377,7 @@ private fun GitHubRepositoryCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(repository.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         IconButton(onClick = onFavoriteClick, enabled = favoriteEnabled) {
-                            Icon(
-                                imageVector = favoriteIcon,
-                                contentDescription = favoriteDescription,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                            StarIcon(isFavorite, favoriteDescription, 24.dp)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

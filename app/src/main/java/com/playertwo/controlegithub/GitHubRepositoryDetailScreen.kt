@@ -1,7 +1,13 @@
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -19,8 +26,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,7 +45,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,6 +114,7 @@ internal fun GitHubRepositoryDetailScreen(
         mutableStateOf<GitHubRepositorySocialState?>(null)
     }
     var socialBusy by remember(repository.id, session.accessToken) { mutableStateOf(false) }
+    var starBusy by remember(repository.id, session.accessToken) { mutableStateOf(false) }
     var socialError by remember(repository.id, session.accessToken) { mutableStateOf<String?>(null) }
 
     var actionsOpen by rememberSaveable(repository.id, repository.fullName, session.user.login) { mutableStateOf(false) }
@@ -481,122 +494,124 @@ internal fun GitHubRepositoryDetailScreen(
                                 displayedDetail.description?.takeIf(String::isNotBlank) ?: "Sem descrição",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                FilterChip(
-                                    selected = socialState?.starred == true,
-                                    onClick = {
-                                        val activeSocial = socialState ?: return@FilterChip
-                                        if (socialBusy || effectiveOffline) return@FilterChip
-                                        val parts = displayedDetail.fullName.split('/')
-                                        val owner = if (parts.size == 2) parts[0] else repository.owner
-                                        val name = if (parts.size == 2) parts[1] else repository.name
-                                        val targetStarred = !activeSocial.starred
-                                        socialBusy = true
-                                        socialError = null
-                                        coroutineScope.launch {
-                                            val outcome =
-                                                withContext(Dispatchers.IO) {
-                                                    socialClient.setStarred(
-                                                        owner = owner,
-                                                        repo = name,
-                                                        targetStarred = targetStarred,
-                                                        currentWatching = activeSocial.watching,
-                                                    )
-                                                }
-                                            withContext(Dispatchers.Main.immediate) {
-                                                socialBusy = false
-                                                when (outcome) {
-                                                    is GitHubRepositorySocialResult.Loaded -> {
-                                                        socialState = outcome.state
+                            Column {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = socialState?.starred == true,
+                                        onClick = {
+                                            val activeSocial = socialState ?: return@FilterChip
+                                            if (socialBusy || effectiveOffline) return@FilterChip
+                                            val parts = displayedDetail.fullName.split('/')
+                                            val owner = if (parts.size == 2) parts[0] else repository.owner
+                                            val name = if (parts.size == 2) parts[1] else repository.name
+                                            val targetStarred = !activeSocial.starred
+                                            socialBusy = true
+                                            starBusy = true
+                                            socialError = null
+                                            coroutineScope.launch {
+                                                val outcome =
+                                                    withContext(Dispatchers.IO) {
+                                                        socialClient.setStarred(
+                                                            owner = owner,
+                                                            repo = name,
+                                                            targetStarred = targetStarred,
+                                                            currentWatching = activeSocial.watching,
+                                                        )
                                                     }
+                                                withContext(Dispatchers.Main.immediate) {
+                                                    socialBusy = false
+                                                    starBusy = false
+                                                    when (outcome) {
+                                                        is GitHubRepositorySocialResult.Loaded -> {
+                                                            socialState = outcome.state
+                                                        }
 
-                                                    is GitHubRepositorySocialResult.Failed -> {
-                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                            onSessionExpired(session)
-                                                        } else {
-                                                            socialError = outcome.message
+                                                        is GitHubRepositorySocialResult.Failed -> {
+                                                            if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                                onSessionExpired(session)
+                                                            } else {
+                                                                socialError = outcome.message
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                        }
-                                    },
-                                    enabled = !effectiveOffline && !socialBusy && socialState != null,
-                                    label = {
-                                        Text(
-                                            if (socialState?.starred == true) "Com estrela no GitHub" else "Estrela no GitHub",
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button"),
-                                )
-                                FilterChip(
-                                    selected = socialState?.watching == true,
-                                    onClick = {
-                                        val activeSocial = socialState ?: return@FilterChip
-                                        if (socialBusy || effectiveOffline) return@FilterChip
-                                        val parts = displayedDetail.fullName.split('/')
-                                        val owner = if (parts.size == 2) parts[0] else repository.owner
-                                        val name = if (parts.size == 2) parts[1] else repository.name
-                                        val targetWatching = !activeSocial.watching
-                                        socialBusy = true
-                                        socialError = null
-                                        coroutineScope.launch {
-                                            val outcome =
-                                                withContext(Dispatchers.IO) {
-                                                    socialClient.setWatching(
-                                                        owner = owner,
-                                                        repo = name,
-                                                        targetWatching = targetWatching,
-                                                        currentStarred = activeSocial.starred,
-                                                    )
-                                                }
-                                            withContext(Dispatchers.Main.immediate) {
-                                                socialBusy = false
-                                                when (outcome) {
-                                                    is GitHubRepositorySocialResult.Loaded -> {
-                                                        socialState = outcome.state
+                                        },
+                                        enabled = !effectiveOffline && !socialBusy && socialState != null,
+                                        leadingIcon = {
+                                            StarSlot(isWaiting = starBusy, isStarred = socialState?.starred)
+                                        },
+                                        label = {
+                                            StarLabel(socialState?.starred)
+                                        },
+                                        modifier = Modifier.minTouchTargetHeight().testTag("repo_star_button"),
+                                    )
+                                    FilterChip(
+                                        selected = socialState?.watching == true,
+                                        onClick = {
+                                            val activeSocial = socialState ?: return@FilterChip
+                                            if (socialBusy || effectiveOffline) return@FilterChip
+                                            val parts = displayedDetail.fullName.split('/')
+                                            val owner = if (parts.size == 2) parts[0] else repository.owner
+                                            val name = if (parts.size == 2) parts[1] else repository.name
+                                            val targetWatching = !activeSocial.watching
+                                            socialBusy = true
+                                            socialError = null
+                                            coroutineScope.launch {
+                                                val outcome =
+                                                    withContext(Dispatchers.IO) {
+                                                        socialClient.setWatching(
+                                                            owner = owner,
+                                                            repo = name,
+                                                            targetWatching = targetWatching,
+                                                            currentStarred = activeSocial.starred,
+                                                        )
                                                     }
+                                                withContext(Dispatchers.Main.immediate) {
+                                                    socialBusy = false
+                                                    when (outcome) {
+                                                        is GitHubRepositorySocialResult.Loaded -> {
+                                                            socialState = outcome.state
+                                                        }
 
-                                                    is GitHubRepositorySocialResult.Failed -> {
-                                                        if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
-                                                            onSessionExpired(session)
-                                                        } else {
-                                                            socialError = outcome.message
+                                                        is GitHubRepositorySocialResult.Failed -> {
+                                                            if (outcome.error == GitHubHttpError.UNAUTHORIZED) {
+                                                                onSessionExpired(session)
+                                                            } else {
+                                                                socialError = outcome.message
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                        }
-                                    },
-                                    enabled = !effectiveOffline && !socialBusy && socialState != null,
-                                    label = {
-                                        Text(
-                                            if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button"),
-                                )
-                            }
-                            socialError?.let { errorMessage ->
-                                AccessibleStatusBanner(
-                                    text = errorMessage,
-                                    isError = true,
-                                    modifier = Modifier.testTag("repo_social_error"),
-                                )
+                                        },
+                                        enabled = !effectiveOffline && !socialBusy && socialState != null,
+                                        label = {
+                                            Text(
+                                                if (socialState?.watching == true) "Acompanhando" else "Acompanhar",
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        modifier = Modifier.minTouchTargetHeight().testTag("repo_watch_button"),
+                                    )
+                                }
+                                ExpandingNotice(socialError) { errorMessage ->
+                                    AccessibleStatusBanner(
+                                        text = errorMessage,
+                                        isError = true,
+                                        modifier = Modifier.padding(top = 8.dp).testTag("repo_social_error"),
+                                    )
+                                }
                             }
                             ResponsiveKeyValueRow("Visibilidade", displayedDetail.visibility?.visibilityLabel())
                             ResponsiveKeyValueRow("Branch padrão", displayedDetail.defaultBranch)
-                            ResponsiveKeyValueRow("Estrelas", displayedStars?.toString())
+                            ResponsiveCountRow("Estrelas", displayedStars)
                             ResponsiveKeyValueRow("Forks", displayedDetail.forks?.toString())
                             ResponsiveKeyValueRow(
                                 "Issues + PRs abertas",
@@ -786,3 +801,49 @@ private fun formatPushTime(instant: java.time.Instant): String =
         .withLocale(Locale.forLanguageTag("pt-BR"))
         .withZone(ZoneId.systemDefault())
         .format(instant)
+
+/**
+ * Espera e estrela ocupam o mesmo lugar, para o botão não mudar de tamanho durante o envio. A estrela fica escondida, e
+ * não recriada, para a confirmação animar a partir do estado anterior.
+ */
+@Composable
+private fun StarSlot(
+    isWaiting: Boolean,
+    isStarred: Boolean?,
+) {
+    Box {
+        Box(Modifier.alpha(if (isWaiting) 0f else 1f)) {
+            StarIcon(isStarred, null, FilterChipDefaults.IconSize, LocalContentColor.current)
+        }
+        if (isWaiting) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                modifier =
+                    Modifier
+                        .size(FilterChipDefaults.IconSize)
+                        .clearAndSetSemantics { testTag = "repo_star_wait" },
+            )
+        }
+    }
+}
+
+/** O texto só troca com movimento depois de um toque; a primeira leitura aparece pronta. */
+@Composable
+private fun StarLabel(isStarred: Boolean?) =
+    SwapContent(
+        target = isStarred,
+        movement = {
+            if (initialState == null) {
+                EnterTransition.None togetherWith ExitTransition.None using null
+            } else {
+                fadeIn(AppMotion.content()) togetherWith fadeOut(AppMotion.exit())
+            }
+        },
+    ) {
+        Text(
+            if (it == true) "Com estrela no GitHub" else "Estrela no GitHub",
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
