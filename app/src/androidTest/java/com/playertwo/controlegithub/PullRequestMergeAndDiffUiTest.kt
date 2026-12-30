@@ -512,6 +512,7 @@ class PullRequestMergeAndDiffUiTest {
         private val mergeStatus: Int = 200,
         /** Responde pela consulta enviada, quando a mesma tela lê vários PRs. */
         private val graphQl: (String) -> Pair<Int, String>? = { null },
+        private val onWrite: (String) -> Unit = {},
     ) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -561,10 +562,15 @@ class PullRequestMergeAndDiffUiTest {
             }
             val body = String(bodyBytes, 0, offset, StandardCharsets.UTF_8)
             requests.add(RecordedRequest(firstLine, body))
+            if (firstLine.startsWith("PUT ")) onWrite(firstLine)
 
             if (firstLine.startsWith("POST /graphql")) readingGate?.await(30, TimeUnit.SECONDS)
             val (status, responseBody) =
                 body.takeIf { firstLine.startsWith("POST /graphql") }?.let(graphQl) ?: readiness.respond(firstLine) ?: when {
+                    firstLine.contains("/update-branch") -> {
+                        202 to """{"message":"Updating pull request branch."}"""
+                    }
+
                     firstLine.startsWith("PUT ") && firstLine.contains("/merge") -> {
                         mergeGate?.await(30, TimeUnit.SECONDS)
                         mergeStatus to """{"sha":"$sha","merged":true,"message":"Pull Request successfully merged"}"""

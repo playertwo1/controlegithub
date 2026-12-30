@@ -19,11 +19,15 @@ private val stoppingErrors =
 /** Cada PR custa pelo menos três consultas; os demais seguem como "ainda não verificadas". */
 private const val MAX_EXPLAINED = 30
 
+internal const val BRANCH_UPDATE_MESSAGE = "Atualização pedida ao GitHub. Atualize a tela para ver o commit novo."
+
 /** Leitura das regras dos PRs da fila, um de cada vez e só com a aba aberta. Não escreve no GitHub. */
 @Stable
 internal class AutopilotReadings(
     private val loader: MergeReadinessLoader,
     private val session: GitHubSession,
+    /** Branches que o GitHub aceitou atualizar: até o commit mudar, a leitura ainda é a do antigo. */
+    private val branchUpdates: Map<String, BranchUpdate> = emptyMap(),
     private val onUnauthorized: () -> Unit,
 ) {
     private val phases = mutableStateMapOf<String, MergeReadingPhase>()
@@ -33,7 +37,24 @@ internal class AutopilotReadings(
         private set
 
     val readings: Map<String, QueueReading>
-        get() = phases.mapNotNull { (id, phase) -> phase.queueReading()?.let { id to it } }.toMap()
+        get() = phases.keys.mapNotNull { id -> readingOf(id)?.let { id to it } }.toMap()
+
+    fun snapshotOf(id: String): MergeReadinessSnapshot? = (phases[id] as? MergeReadingPhase.Loaded)?.snapshot
+
+    private fun readingOf(id: String): QueueReading? {
+        val snapshot = snapshotOf(id)
+        val update = branchUpdates[id]
+        val isWaiting =
+            snapshot != null &&
+                update != null &&
+                snapshot.headSha == update.oldHeadSha &&
+                snapshot.fetchedAt < update.waitUntil
+        return if (isWaiting) {
+            QueueReading(QueueReadingState.STOPPED, CI_RUNNING_LABEL, BRANCH_UPDATE_MESSAGE)
+        } else {
+            phases[id]?.queueReading()
+        }
+    }
 
     /** As leituras guardadas são deste painel; as de um painel anterior não valem para o novo. */
     fun isFor(
@@ -78,6 +99,6 @@ internal class AutopilotReadings(
             phases[id] = state.phase
             failure = (state.phase as? MergeReadingPhase.Failed)?.takeIf { it.error in stoppingErrors }
         }
-        return phases[id]?.queueReading()?.state == QueueReadingState.STOPPED
+        return readingOf(id)?.state == QueueReadingState.STOPPED
     }
 }

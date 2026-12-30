@@ -1424,7 +1424,7 @@ internal fun mergePullRequestErrorMessage(
     error: GitHubHttpError,
     statusCode: Int?,
 ): String =
-    when (statusCode) {
+    when (statusCode.takeUnless { error == GitHubHttpError.RATE_LIMITED }) {
         HTTP_FORBIDDEN -> {
             "Você não tem permissão para mesclar este pull request."
         }

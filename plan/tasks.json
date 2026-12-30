@@ -821,10 +821,10 @@
       "depends_on": [
         "C34.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "O usuário aprova um PR por vez e pode atualizar a branch; depois de cada merge tudo é relido antes de liberar o próximo.",
       "contract": "plan/contracts/C34.2.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C34.2.md",
       "blocked_reason": null
     },
     {

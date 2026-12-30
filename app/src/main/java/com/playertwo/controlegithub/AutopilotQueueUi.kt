@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +109,7 @@ internal fun LazyListScope.autopilotQueues(
                 title = pullRequest.title,
                 entry = entry,
                 onShowReasons = { actions.onShowReasons(pullRequest) },
+                onAct = { actions.onQueueAction(pullRequest, entry) },
                 onClick = { actions.onOpenPullRequest(pullRequest) },
             )
         }
@@ -122,8 +125,14 @@ private fun AutopilotIntro(
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val readAt = queueTimeFormat.format(view.snapshot.fetchedAt.atZone(ZoneId.systemDefault()))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AccessibleSectionHeading("Modo observação", fontSize = 20.sp)
-        Text("Mostra a ordem em que os PRs entrariam. Nada é integrado por aqui.", color = secondary, fontSize = 13.sp)
+        AccessibleSectionHeading("Fila de integração", fontSize = 20.sp)
+        Text(
+            "Você aprova um PR por vez, e a fila é lida de novo depois de cada um. Os outros da mesma base " +
+                "ficam atrasados: é preciso atualizar a branch e esperar uma CI nova, o que pode levar dezenas de " +
+                "minutos.",
+            color = secondary,
+            fontSize = 13.sp,
+        )
         Text("Leitura de $readAt", color = secondary, fontSize = 13.sp, modifier = Modifier.testTag("autopilot_time"))
         if (!view.snapshot.hasAllBranches) {
             Text("Falta a branch de alguns PRs. Atualize para completar a fila.", color = secondary, fontSize = 13.sp)
@@ -176,6 +185,7 @@ private fun AutopilotQueueCard(
     title: String,
     entry: QueueEntry,
     onShowReasons: () -> Unit,
+    onAct: () -> Unit,
     onClick: () -> Unit,
 ) {
     val id = entry.slot.candidate.id
@@ -197,6 +207,13 @@ private fun AutopilotQueueCard(
             PullDashboardBadge(entry.label, entry.position.color())
         }
         Text(entry.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        if (entry.position == QueuePosition.NEXT) {
+            Button(onClick = onAct, modifier = Modifier.testTag("autopilot_merge_$id")) { Text("Integrar") }
+        } else if (entry.canUpdateBranch) {
+            OutlinedButton(onClick = onAct, modifier = Modifier.testTag("autopilot_update_$id")) {
+                Text("Atualizar branch")
+            }
+        }
         TextButton(onClick = onShowReasons, modifier = Modifier.testTag("autopilot_reasons_$id")) {
             Text(if (entry.position == QueuePosition.STOPPED) "Por que parou" else "Ver regras")
         }

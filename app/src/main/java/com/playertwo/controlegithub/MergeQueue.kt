@@ -75,6 +75,8 @@ private fun repositoryQueues(
         .map { (base, queue) -> MergeQueue(repository, base, queue) }
 }
 
+internal const val CI_RUNNING_LABEL = "CI rodando"
+
 internal enum class QueueReadingState { READY, STOPPED, UNKNOWN }
 
 /** O que a leitura das regras (C33.2) disse sobre um PR da fila. */
@@ -82,7 +84,21 @@ internal data class QueueReading(
     val state: QueueReadingState,
     val label: String,
     val message: String,
+    /** O que falta inclui trazer a base para a branch, e nada impede isso. */
+    val canUpdateBranch: Boolean = false,
 )
+
+private val updateBlockers =
+    setOf(MergeReason.CLOSED, MergeReason.CONFLICT, MergeReason.CONFLICT_UNKNOWN, MergeReason.INCOMPLETE)
+
+private fun MergeVerdict.canUpdateBranch(): Boolean {
+    val reasons = problems.mapNotNull(MergeRuleResult::reason)
+    return MergeReason.BEHIND in reasons && reasons.none(updateBlockers::contains)
+}
+
+private val runningReasons = setOf(MergeReason.CHECK_PENDING, MergeReason.REQUIRED_CHECK_PENDING)
+
+private fun MergeVerdict.isRunningChecks(): Boolean = main?.reason in runningReasons
 
 internal fun MergeReadingPhase.queueReading(): QueueReading? {
     val summary = summarizeMerge(this)
@@ -101,7 +117,21 @@ internal fun MergeReadingPhase.queueReading(): QueueReading? {
             hasKnownProblem -> QueueReadingState.STOPPED
             else -> QueueReadingState.UNKNOWN
         }
-    return summary.conclusion?.let { QueueReading(state, it.label, summary.message) }
+    val automation = (this as? MergeReadingPhase.Loaded)?.snapshot?.automation
+    return when {
+        summary.conclusion == null -> {
+            null
+        }
+
+        automation != null -> {
+            QueueReading(QueueReadingState.STOPPED, "Com o GitHub", automation.message)
+        }
+
+        else -> {
+            val label = if (verdict?.isRunningChecks() == true) CI_RUNNING_LABEL else summary.conclusion.label
+            QueueReading(state, label, summary.message, verdict?.canUpdateBranch() == true)
+        }
+    }
 }
 
 internal enum class QueuePosition { NEXT, QUEUED, WAITING, STOPPED, READING }
@@ -111,6 +141,7 @@ internal data class QueueEntry(
     val position: QueuePosition,
     val label: String,
     val message: String,
+    val canUpdateBranch: Boolean = false,
 )
 
 /**
@@ -157,7 +188,8 @@ private fun resolveSlot(
         }
 
         reading.state != QueueReadingState.READY -> {
-            QueueEntry(slot, QueuePosition.STOPPED, reading.label, reading.message)
+            val canUpdate = trusted && reading.canUpdateBranch
+            QueueEntry(slot, QueuePosition.STOPPED, reading.label, reading.message, canUpdate)
         }
 
         canBeNext -> {

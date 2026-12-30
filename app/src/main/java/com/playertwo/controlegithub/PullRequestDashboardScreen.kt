@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -105,7 +107,7 @@ internal class PullDashboardState {
 }
 
 /** Painel dos PRs abertos nos repositórios da conta: situação geral, por repositório e lista filtrável. */
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 internal fun PullRequestDashboardScreen(
     modifier: Modifier,
@@ -122,13 +124,15 @@ internal fun PullRequestDashboardScreen(
     val loader = remember(client, cacheStore) { PullRequestDashboardLoader(client, cacheStore) }
     var refreshVersion by remember { mutableIntStateOf(0) }
     var reasonsFor by rememberSaveable(session.user.login) { mutableStateOf<String?>(null) }
-    LaunchedEffect(state, loader, session.isOffline, refreshVersion) {
+    val queueMerge = rememberQueueMerge(client, cacheStore, session) { onSessionExpired(session) }
+    LaunchedEffect(state, loader, session.isOffline, refreshVersion, queueMerge.changes) {
         state.refresh(loader, session) { onSessionExpired(session) }
     }
     BackHandler(enabled = isActive, onBack = onBack)
     val readings =
         remember(client, cacheStore, session) {
-            AutopilotReadings(MergeReadinessLoader(client, cacheStore), session) { onSessionExpired(session) }
+            val loader = MergeReadinessLoader(client, cacheStore)
+            AutopilotReadings(loader, session, queueMerge.branchUpdates) { onSessionExpired(session) }
         }
     PullRequestDashboardContent(
         modifier = modifier,
@@ -144,8 +148,18 @@ internal fun PullRequestDashboardScreen(
                 onRefresh = { refreshVersion++ },
                 onOpenPullRequest = onOpenPullRequest,
                 onShowReasons = { reasonsFor = it.identity },
+                onQueueAction = { pullRequest, entry ->
+                    readings.snapshotOf(pullRequest.identity)?.let { read ->
+                        if (entry.position == QueuePosition.NEXT) {
+                            queueMerge.open(pullRequest, read)
+                        } else {
+                            queueMerge.askUpdate(pullRequest, read)
+                        }
+                    }
+                },
             ),
     )
+    QueueMergeDialogs(queueMerge)
     val explained =
         state.snapshot
             ?.items
@@ -167,12 +181,35 @@ internal fun PullRequestDashboardScreen(
     }
 }
 
+/** Liga a tela à operação da conta, que continua existindo quando a tela é recriada. */
+@Composable
+private fun rememberQueueMerge(
+    client: GitHubHttpClient,
+    cacheStore: GitHubCacheStore?,
+    session: GitHubSession,
+    onUnauthorized: () -> Unit,
+): QueueMergeState {
+    val state = remember(client, session.user.login) { QueueMergeStates.of(client, session.user.login) }
+    val merger =
+        remember(client, cacheStore, session) {
+            QueueMerger(client, MergeReadinessLoader(client, cacheStore), session)
+        }
+    val expired by rememberUpdatedState(onUnauthorized)
+    DisposableEffect(state, merger) {
+        state.attach(merger) { expired() }
+        onDispose { state.detach(merger) }
+    }
+    return state
+}
+
 internal data class PullDashboardActions(
     val onBack: () -> Unit,
     val onAppearance: () -> Unit,
     val onRefresh: () -> Unit,
     val onOpenPullRequest: (GitHubPullRequest) -> Unit,
     val onShowReasons: (GitHubPullRequest) -> Unit,
+    /** Integrar o próximo ou atualizar a branch, conforme a situação mostrada. */
+    val onQueueAction: (GitHubPullRequest, QueueEntry) -> Unit = { _, _ -> },
 )
 
 private enum class PullDashboardSection { HEADER, STATUS, SUMMARY, ATTENTION, REPOSITORIES, FILTERS }

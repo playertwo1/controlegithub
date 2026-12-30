@@ -69,6 +69,16 @@ A interface utiliza uma doca flutuante inferior para alternar de forma imediata 
 - **Gestão de Issues:** Abra novas issues com título e descrição, comente em discussões existentes, altere labels e atribua responsáveis.
 - **Revisão de Pull Requests:** Inspecione detalhes da proposta, arquivos modificados, envie comentários de revisão ou emita pareceres formais (*Aprovar*, *Comentar* ou *Solicitar alterações*).
 
+#### Aba Autopilot do Painel de PRs
+
+- Mostra a ordem de integração de cada repositório e branch de destino, quem é o próximo e por que os outros estão parados.
+- **Integrar** aparece só no próximo da fila. Segure o botão até o fim; soltar antes ou sair dele cancela. Com o TalkBack, o toque duplo abre um diálogo de confirmação.
+- Antes de enviar, o app lê o PR de novo. Se chegou um commit, o destino mudou ou um requisito falhou, nada é integrado e o motivo aparece.
+- "Integrado" só aparece depois da confirmação do GitHub. Se a resposta se perder, use **Conferir no GitHub** antes de tentar de novo.
+- **Atualizar branch** cria um commit de merge na branch do PR e faz a CI rodar de novo, o que pode levar dezenas de minutos.
+- Quando o auto-merge ou a fila de merge do GitHub está ligado, o app só avisa e não integra.
+- Se o GitHub não deixar ler as regras do repositório, nenhum PR dele aparece como pronto.
+
 ### 4.5 Notificações
 - Central de notificações com agrupamento por repositório e motivo.
 - Toque em uma notificação para navegar diretamente ao item correspondente ou marque-a como lida individualmente.
