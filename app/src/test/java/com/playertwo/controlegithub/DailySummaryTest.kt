@@ -858,6 +858,57 @@ class DailySummaryTest {
                 assertEquals(1, recovered.metrics.activeIssues)
             }
         }
+
+    @Test
+    fun savedSummaryNeedsEverySourceAndNeverTouchesTheNetwork() =
+        runBlocking {
+            val saved = now.minusSeconds(3_600).toEpochMilli()
+            val cacheStore = InMemoryTestCacheStore(nowMillis = saved)
+            val repository = RecentRepositoryEntry(1, "octocat", "novo", "octocat/novo")
+            val recentStore = InMemoryRecentRepositoriesStore(mapOf("octocat" to listOf(repository)))
+            StubDailySummaryServer(
+                responderWithHeaders = { _, _ -> error("A leitura guardada não usa a rede") },
+            ).use { server ->
+                val loader =
+                    DailySummaryLoader(
+                        client = GitHubHttpClient(server.baseUri),
+                        cacheStore = cacheStore,
+                        recentRepositoriesStore = recentStore,
+                        nowProvider = { now },
+                        zoneIdProvider = { zoneSaoPaulo },
+                    )
+                val session =
+                    GitHubSession(
+                        GitHubUser("octocat", "https://github.com/octocat"),
+                        SessionCredentials("token-123"),
+                    )
+                assertNull(loader.cached(session))
+
+                val issues = githubIssuesPath(GitHubIssueScope.ALL, GitHubIssueState.ALL)
+                listOf(GitHubNotificationPager.FIRST_PAGE_PATH, issues).forEach {
+                    cacheStore.put(
+                        accountLogin = "octocat",
+                        resourceKey = it,
+                        payload = "[]",
+                        statusCode = 200,
+                        etag = null,
+                    )
+                }
+                assertNull("falta o CI do repositório novo", loader.cached(session))
+
+                cacheStore.put(
+                    accountLogin = "octocat",
+                    resourceKey = "/repos/octocat/novo/actions/runs?per_page=20",
+                    payload = """{"workflow_runs":[]}""",
+                    statusCode = 200,
+                    etag = null,
+                )
+                val summary = loader.cached(session)
+                assertEquals(DailySummaryDataSource.CACHED, summary?.dataSource)
+                assertEquals(saved, summary?.cachedAtMillis)
+                assertTrue(server.requestedPaths.isEmpty())
+            }
+        }
 }
 
 private class InMemoryTestCacheStore(

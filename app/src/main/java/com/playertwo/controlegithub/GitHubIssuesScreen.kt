@@ -393,9 +393,7 @@ internal fun GitHubIssuesScreen(
                         }
                     }
                     item(key = "issues-offline-cache") {
-                        if (isOfflineCache) {
-                            OfflineCacheBadge(cachedAtMillis)
-                        }
+                        OfflineCacheNotice(isOfflineCache, cachedAtMillis)
                     }
                     item(key = "issues-filters") {
                         GitHubIssueFilterGroups(
@@ -428,15 +426,13 @@ internal fun GitHubIssuesScreen(
                         }
                     }
                     item(key = "issues-error") {
-                        if (errorMessage != null) {
+                        ExpandingNotice(retryNotice(errorMessage, retryAt)) { failure ->
                             GitHubErrorBanner(
-                                message = errorMessage!!,
-                                retryAtEpochMillis = retryAt,
+                                message = failure.message,
+                                retryAtEpochMillis = failure.retryAtEpochMillis,
                                 retryEnabled = !loading,
                                 onRetry = { scope.launch { issuesState.loadNext() } },
                             )
-                        } else {
-                            Spacer(Modifier.height(0.dp))
                         }
                     }
                     item(key = "issues-empty") {
@@ -781,9 +777,7 @@ private fun GitHubIssuesKanbanView(
                 onOpenFilters = { showFilterSheet = true },
             )
 
-            if (isOfflineCache) {
-                OfflineCacheBadge(cachedAtMillis)
-            }
+            OfflineCacheNotice(isOfflineCache, cachedAtMillis)
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -823,10 +817,10 @@ private fun GitHubIssuesKanbanView(
                 }
             }
 
-            if (errorMessage != null) {
+            ExpandingNotice(retryNotice(errorMessage, retryAt)) { failure ->
                 GitHubErrorBanner(
-                    message = errorMessage,
-                    retryAtEpochMillis = retryAt,
+                    message = failure.message,
+                    retryAtEpochMillis = failure.retryAtEpochMillis,
                     retryEnabled = !loading,
                     onRetry = onRetry,
                     modifier = Modifier.testTag("kanban_error_banner"),

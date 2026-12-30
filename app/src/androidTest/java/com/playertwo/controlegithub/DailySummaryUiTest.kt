@@ -481,7 +481,9 @@ private class RecordingClipboardManager : ClipboardManager {
     override fun getText(): AnnotatedString? = lastText?.let(::AnnotatedString)
 }
 
-private class UiTestMemoryCacheStore : GitHubCacheStore {
+internal class UiTestMemoryCacheStore(
+    private val ageMillis: Long = 0L,
+) : GitHubCacheStore {
     private val entries = ConcurrentHashMap<String, CachedResponse>()
 
     private fun key(
@@ -502,7 +504,7 @@ private class UiTestMemoryCacheStore : GitHubCacheStore {
         ttlMillis: Long,
         etag: String?,
     ): Boolean {
-        val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis() - ageMillis
         entries[key(accountLogin, resourceKey)] =
             CachedResponse(
                 accountLogin = accountLogin.trim().lowercase(Locale.ROOT),
@@ -529,7 +531,7 @@ private class UiTestMemoryCacheStore : GitHubCacheStore {
     override fun clearAll(): Boolean = true
 }
 
-private class DailySummaryStubServer(
+internal class DailySummaryStubServer(
     private val responder: (String) -> Pair<Int, String>,
 ) : AutoCloseable {
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))

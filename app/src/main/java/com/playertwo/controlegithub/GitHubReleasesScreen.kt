@@ -170,6 +170,8 @@ internal fun GitHubReleasesScreen(
             return@Column
         }
 
+        val savedPage = (result as? GitHubPageResult.Loaded)?.takeIf { it.isOfflineCache }
+        val offlineNotice = rememberOfflineNotice(savedPage != null, savedPage?.cachedAtMillis)
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -184,8 +186,10 @@ internal fun GitHubReleasesScreen(
                     )
                 }
             }
-            (result as? GitHubPageResult.Loaded)?.takeIf { it.isOfflineCache }?.let { page ->
-                item { OfflineCacheBadge(page.cachedAtMillis) }
+            if (offlineNotice.isPresent) {
+                item(key = "releases-offline") {
+                    NoticeSlot(offlineNotice) { OfflineCacheBadge(it.cachedAtMillis) }
+                }
             }
             if (resolvingTarget) {
                 item {

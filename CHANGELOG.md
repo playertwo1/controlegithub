@@ -14,6 +14,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 - Aba Autopilot no Painel de PRs: mostra a ordem de integração de cada repositório e base, quem é o próximo e por que cada um está parado. Um PR parado não trava os seguintes, e um PR empilhado espera o anterior.
 - Integrar pela fila, um PR por vez: segure o botão até o fim (ou confirme em um diálogo com o TalkBack). O app lê tudo de novo antes de enviar e só diz "Integrado" depois da confirmação do GitHub. "Atualizar branch" traz a base para um PR atrasado.
 - Movimento na navegação: o indicador do menu desliza entre as abas, o detalhe entra pela direita e Voltar faz o caminho inverso. Com as animações do Android desligadas, tudo vai direto ao fim.
+- Início: na primeira carga, blocos vazios guardam o lugar do perfil, das contagens e do resumo, e o dado real entra sem deslocar a página. Avisos de falha e de leitura salva abrem e recolhem empurrando a lista.
 - "Por que parou": o Painel de PRs e o detalhe do pull request mostram, regra por regra, o que falta para integrar (rascunho, revisão, conflito, base atrasada, checks obrigatórios e demais checks).
 - Aviso antes de um merge arriscado, como sem checks ou com a branch atrasada. O merge continua permitido, mas só depois de marcar "Entendo o risco".
 

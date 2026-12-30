@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Movimento no Início e nos avisos (C41.2, 2026-12-30)
+
+- Na primeira carga, blocos vazios guardam o lugar e o dado real entra sem deslocar a página. Avisos de falha e de leitura salva abrem e recolhem empurrando a lista. Detalhes e limites em `docs/evidence/C41.2.md`.
+- Comparação com as referências, vídeo e TalkBack em aparelho: **NOT_RUN**.
+
 ## Não publicado — Integrar pela fila (C34.2, 2026-12-29)
 
 - Botão de segurar no próximo PR da fila, com nova leitura antes do envio, commit preso e "Integrado" só depois da resposta do GitHub. "Atualizar branch" traz a base para um PR atrasado. Detalhes e limites em `docs/evidence/C34.2.md`.

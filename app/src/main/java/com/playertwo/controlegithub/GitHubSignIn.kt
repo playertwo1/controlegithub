@@ -82,7 +82,7 @@ internal fun GitHubSignInContent(
             Text("Conectar ao GitHub", fontWeight = FontWeight.Bold)
         }
 
-        authorization?.let { device ->
+        ExpandingNotice(authorization) { device ->
             DeviceAuthorizationSection(
                 device = device,
                 copyFeedback = copyFeedback,
@@ -156,41 +156,46 @@ private fun DeviceAuthorizationSection(
     onCopyCode: () -> Unit,
     onOpenGitHub: () -> Unit,
 ) {
-    Text("Código de autorização", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            device.userCode,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Código de autorização", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Column {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    device.userCode,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onCopyCode,
+                    modifier = Modifier.minTouchTarget().testTag("github_signin_copy_button"),
+                ) { Text("Copiar") }
+            }
+            ExpandingNotice(copyFeedback) { feedback ->
+                Text(
+                    text = feedback,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier =
+                        Modifier
+                            .padding(top = 10.dp)
+                            .politeLiveRegion()
+                            .testTag("github_signin_copy_feedback"),
+                )
+            }
+        }
         OutlinedButton(
-            onClick = onCopyCode,
-            modifier = Modifier.minTouchTarget().testTag("github_signin_copy_button"),
-        ) { Text("Copiar") }
-    }
-    copyFeedback?.let { feedback ->
-        Text(
-            text = feedback,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
+            onClick = onOpenGitHub,
             modifier =
                 Modifier
-                    .politeLiveRegion()
-                    .testTag("github_signin_copy_feedback"),
-        )
-    }
-    OutlinedButton(
-        onClick = onOpenGitHub,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .minTouchTargetHeight()
-                .testTag("github_signin_open_github_button"),
-    ) {
-        Text("Abrir GitHub")
+                    .fillMaxWidth()
+                    .minTouchTargetHeight()
+                    .testTag("github_signin_open_github_button"),
+        ) {
+            Text("Abrir GitHub")
+        }
     }
 }

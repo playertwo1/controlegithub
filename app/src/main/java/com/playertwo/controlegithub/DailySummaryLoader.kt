@@ -18,6 +18,7 @@ internal data class DailySummaryLoadResult(
     val unauthorized: Boolean = false,
 )
 
+@Suppress("LongParameterList")
 internal class DailySummaryLoader(
     private val client: GitHubHttpClient,
     private val cacheStore: GitHubCacheStore? = null,
@@ -26,7 +27,22 @@ internal class DailySummaryLoader(
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
     private val maxCiRepositories: Int = MAX_CI_REPOSITORIES,
     private val freshnessTtlMillis: Long = DEFAULT_FRESHNESS_TTL_MILLIS,
+    private val savedOnly: Boolean = false,
 ) {
+    /** Resumo montado só com as leituras guardadas, sem rede. Nulo se faltar qualquer uma. */
+    suspend fun cached(session: GitHubSession): DailySummary? {
+        val saved =
+            DailySummaryLoader(
+                client = client,
+                cacheStore = cacheStore,
+                recentRepositoriesStore = recentRepositoriesStore,
+                nowProvider = nowProvider,
+                zoneIdProvider = zoneIdProvider,
+                savedOnly = true,
+            )
+        return saved.load(session).summary?.takeIf { it.dataSource == DailySummaryDataSource.CACHED }
+    }
+
     private data class DomainFetchResult<T>(
         val items: List<T>,
         val status: DailySummarySourceStatus,
@@ -206,6 +222,7 @@ internal class DailySummaryLoader(
             return DomainFetchResult(emptyList(), DailySummarySourceStatus.UNAVAILABLE)
         }
         val cacheKeys = listOf(path) + fallbackCacheKeys
+        if (savedOnly) return readFromCache(accountLogin, cacheKeys, parse)
         val primaryCached = cacheStore?.get(accountLogin, path)
         if (!forceRefresh && primaryCached != null && isFresh(primaryCached, nowMillis)) {
             val parsed = runCatching { parse(primaryCached.payload) }.getOrNull()

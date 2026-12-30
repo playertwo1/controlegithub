@@ -540,6 +540,9 @@ internal fun GitHubRepositoriesScreen(
                 2 -> 12.dp
                 else -> 16.dp
             }
+        val offlineNotice = rememberOfflineNotice(isOfflineCache, cachedAtMillis)
+        val errorNotice = rememberNotice(retryNotice(errorMessage, retryAt))
+        val globalErrorNotice = rememberNotice(retryNotice(globalErrorMessage, globalRetryAt))
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridColumns),
             modifier = modifier.fillMaxSize(),
@@ -738,14 +741,16 @@ internal fun GitHubRepositoriesScreen(
                         }
                     }
 
-                    globalErrorMessage?.let { message ->
-                        item(span = fullSpan) {
-                            GitHubErrorBanner(
-                                message = message,
-                                retryAtEpochMillis = globalRetryAt,
-                                retryEnabled = !globalLoading,
-                                onRetry = { scope.launch { globalState.loadNext() } },
-                            )
+                    if (globalErrorNotice.isPresent) {
+                        item(key = "repositories-globalErrorNotice", span = fullSpan) {
+                            NoticeSlot(globalErrorNotice) { failure ->
+                                GitHubErrorBanner(
+                                    message = failure.message,
+                                    retryAtEpochMillis = failure.retryAtEpochMillis,
+                                    retryEnabled = !globalLoading,
+                                    onRetry = { scope.launch { globalState.loadNext() } },
+                                )
+                            }
                         }
                     }
 
@@ -787,9 +792,9 @@ internal fun GitHubRepositoriesScreen(
                         }
                     }
                 } else {
-                    if (isOfflineCache) {
-                        item(span = fullSpan) {
-                            OfflineCacheBadge(cachedAtMillis)
+                    if (offlineNotice.isPresent) {
+                        item(key = "repositories-offline", span = fullSpan) {
+                            NoticeSlot(offlineNotice) { OfflineCacheBadge(it.cachedAtMillis) }
                         }
                     }
 
@@ -987,14 +992,16 @@ internal fun GitHubRepositoriesScreen(
                         }
                     }
 
-                    errorMessage?.let { message ->
-                        item(span = fullSpan) {
-                            GitHubErrorBanner(
-                                message = message,
-                                retryAtEpochMillis = retryAt,
-                                retryEnabled = !loading,
-                                onRetry = { scope.launch { repositoriesState.loadNext() } },
-                            )
+                    if (errorNotice.isPresent) {
+                        item(key = "repositories-errorNotice", span = fullSpan) {
+                            NoticeSlot(errorNotice) { failure ->
+                                GitHubErrorBanner(
+                                    message = failure.message,
+                                    retryAtEpochMillis = failure.retryAtEpochMillis,
+                                    retryEnabled = !loading,
+                                    onRetry = { scope.launch { repositoriesState.loadNext() } },
+                                )
+                            }
                         }
                     }
 

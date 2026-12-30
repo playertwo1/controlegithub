@@ -255,9 +255,7 @@ internal fun GitHubPullRequestsScreen(
                     }
                 }
                 item(key = "pull-requests-offline-cache") {
-                    if (isOfflineCache) {
-                        OfflineCacheBadge(cachedAtMillis)
-                    }
+                    OfflineCacheNotice(isOfflineCache, cachedAtMillis)
                 }
                 item(key = "pull-requests-state-filter") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -297,10 +295,10 @@ internal fun GitHubPullRequestsScreen(
                     if (loading && visiblePullRequests.isEmpty()) LoadingPullRequests("Carregando pull requests…")
                 }
                 item(key = "pull-requests-error") {
-                    errorMessage?.let { message ->
+                    ExpandingNotice(retryNotice(errorMessage, retryAt)) { failure ->
                         GitHubErrorBanner(
-                            message = message,
-                            retryAtEpochMillis = retryAt,
+                            message = failure.message,
+                            retryAtEpochMillis = failure.retryAtEpochMillis,
                             retryEnabled = !loading,
                             onRetry = { scope.launch { pullRequestsState.loadNext() } },
                         )

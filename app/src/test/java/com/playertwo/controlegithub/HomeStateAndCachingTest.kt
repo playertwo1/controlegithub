@@ -19,6 +19,28 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class HomeStateAndCachingTest {
     @Test
+    fun blocksOnlyAppearWhileNothingIsKnown() {
+        val profile = GitHubAccountProfile("octocat", "https://github.com/octocat", null, 1, 1, 1)
+        val state = GitHubHomeState(initialLogin = "octocat")
+        assertTrue(state.isWaitingForProfile)
+        assertTrue(state.isWaitingForSummary)
+
+        state.profileError = "Falhou"
+        assertFalse(state.isWaitingForProfile)
+        state.profileError = null
+        state.profile = profile
+        assertFalse(state.isWaitingForProfile)
+        state.summaryUnavailable = true
+        assertFalse(state.isWaitingForSummary)
+
+        state.reset()
+        assertTrue(state.isWaitingForSummary)
+        state.unauthorized = true
+        assertFalse(state.isWaitingForProfile)
+        assertFalse(state.isWaitingForSummary)
+    }
+
+    @Test
     fun homeStateReusesStartupProfileAndSkipsNetworkOnTabReturn() {
         val initialProfile =
             GitHubAccountProfile(
