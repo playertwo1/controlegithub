@@ -838,15 +838,31 @@ internal fun GitHubRepositoriesScreen(
                     }
 
                     if (favoriteCleanupError) {
-                        item(span = fullSpan) { Text("Não foi possível apagar ou restaurar favoritos. Tente sair novamente.", color = MaterialTheme.colorScheme.error) }
+                        item(span = fullSpan) {
+                            Text(
+                                "Não foi possível apagar ou restaurar favoritos. Tente sair novamente.",
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.politeLiveRegion(),
+                            )
+                        }
                     }
                     if (sessionStorageError) {
-                        item(span = fullSpan) { Text("Não foi possível encerrar a sessão segura. Tente sair novamente.", color = MaterialTheme.colorScheme.error) }
+                        item(span = fullSpan) {
+                            Text(
+                                "Não foi possível encerrar a sessão segura. Tente sair novamente.",
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.politeLiveRegion(),
+                            )
+                        }
                     }
 
                     if (loading && repositories.isEmpty()) {
                         item(span = fullSpan) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.politeLiveRegion(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                 Text("Carregando repositórios…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -894,13 +910,21 @@ internal fun GitHubRepositoriesScreen(
                                 when {
                                     favoritesLoadError -> {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Não foi possível carregar favoritos", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                                            Text(
+                                                "Não foi possível carregar favoritos",
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.weight(1f).politeLiveRegion(),
+                                            )
                                             TextButton(onClick = { favoritesRetry++ }) { Text("Tentar novamente") }
                                         }
                                     }
 
                                     favoritesWriteError -> {
-                                        Text("Não foi possível salvar o favorito", color = MaterialTheme.colorScheme.error)
+                                        Text(
+                                            "Não foi possível salvar o favorito",
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.politeLiveRegion(),
+                                        )
                                     }
 
                                     advancedFiltersExpanded && favoriteIds == null -> {
@@ -908,6 +932,7 @@ internal fun GitHubRepositoriesScreen(
                                             "Carregando favoritos…",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 12.sp,
+                                            modifier = Modifier.politeLiveRegion(),
                                         )
                                     }
                                 }

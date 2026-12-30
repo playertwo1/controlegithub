@@ -746,7 +746,14 @@ internal fun ControleApp(
                                     session?.let { TextButton(onClick = { logoutConfirm = true }) { Text("Sair da conta") } }
                                     if (sessionRestoring) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                     if (sessionRetry) TextButton(onClick = onRetrySession) { Text("Tentar restaurar sessão") }
-                                    if (sessionStorageError) Text("A sessão saiu da tela, mas o armazenamento seguro informou falha.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                    if (sessionStorageError) {
+                                        Text(
+                                            "A sessão saiu da tela, mas o armazenamento seguro informou falha.",
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.politeLiveRegion(),
+                                        )
+                                    }
                                     if (sessionStorageError) TextButton(onClick = onRetrySessionCleanup) { Text("Tentar limpar a sessão") }
                                     if (session == null) Text("Modo demonstração · dados fictícios", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                 }
@@ -1097,16 +1104,32 @@ internal fun Welcome(
         Column {
             Spacer(Modifier.height(16.dp))
             if (sessionRestoring) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.politeLiveRegion(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text("Restaurando sessão segura…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (sessionRetry) {
-                Text("Não foi possível validar a sessão agora. Ela continua protegida no dispositivo.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text(
+                    "Não foi possível validar a sessão agora. Ela continua protegida no dispositivo.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.politeLiveRegion(),
+                )
                 TextButton(onClick = onRetrySession) { Text("Tentar novamente") }
             }
-            if (sessionStorageError) Text("Não foi possível atualizar o armazenamento seguro da sessão.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            if (sessionStorageError) {
+                Text(
+                    "Não foi possível atualizar o armazenamento seguro da sessão.",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp,
+                    modifier = Modifier.politeLiveRegion(),
+                )
+            }
             if (sessionStorageError) TextButton(onClick = onRetrySessionCleanup) { Text("Tentar limpar a sessão") }
             GitHubSignIn(onConnected, enabled = !sessionRestoring)
             Spacer(Modifier.height(12.dp))
@@ -1134,7 +1157,13 @@ private fun LogoutConfirmation(
                 TextButton(onClick = {
                     openExternalUriSafely(context, "https://github.com/settings/connections/applications/${BuildConfig.GITHUB_OAUTH_CLIENT_ID}")
                 }) { Text("Abrir autorizações do GitHub") }
-                if (storageError) Text("O armazenamento seguro informou uma falha na operação anterior.", color = MaterialTheme.colorScheme.error)
+                if (storageError) {
+                    Text(
+                        "O armazenamento seguro informou uma falha na operação anterior.",
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.politeLiveRegion(),
+                    )
+                }
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Sair") } },
