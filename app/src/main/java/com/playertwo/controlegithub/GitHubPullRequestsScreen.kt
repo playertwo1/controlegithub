@@ -1,6 +1,11 @@
 package com.playertwo.controlegithub
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +50,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -723,12 +731,17 @@ internal fun GitHubPullRequestDetailScreen(
         )
     }
 
+    val detailListState = rememberLazyListState()
+    val detailListTop = remember { floatArrayOf(0f) }
+    val density = LocalDensity.current
     LazyColumn(
         modifier =
             modifier
                 .fillMaxSize()
                 .imePadding()
+                .onPlaced { detailListTop[0] = it.positionInRoot().y }
                 .testTag("pr_detail_list"),
+        state = detailListState,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1076,6 +1089,9 @@ internal fun GitHubPullRequestDetailScreen(
                                         inlineComposerTarget = InlineReviewCommentTarget.ThreadReply(thread)
                                     }
                                 },
+                                onSelectedLineShown = { y ->
+                                    scope.launch { detailListState.keepAboveSheet(y - detailListTop[0], density) }
+                                },
                             ),
                     )
                 }
@@ -1124,7 +1140,7 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                 }
                 itemsIndexed(checks, key = { index, check -> "pr_check_${check.id}_$index" }) { _, check ->
-                    PullRequestCheckCard(check)
+                    PullRequestCheckCard(check, arrivalMotion())
                 }
                 checksError?.let { error ->
                     item(key = "pr_checks_error") {
@@ -1158,7 +1174,7 @@ internal fun GitHubPullRequestDetailScreen(
                     }
                 }
                 itemsIndexed(statuses, key = { index, status -> "pr_status_${status.id}_$index" }) { _, status ->
-                    PullRequestCommitStatusCard(status)
+                    PullRequestCommitStatusCard(status, arrivalMotion())
                 }
                 statusesError?.let { error ->
                     item(key = "pr_statuses_error") {
@@ -1755,6 +1771,7 @@ internal data class PullRequestFileInlineState(
     val selectedAnchor: DiffLineAnchor? = null,
     val onLineClick: ((DiffLineAnchor) -> Unit)? = null,
     val onReplyClick: ((PullRequestInlineThread) -> Unit)? = null,
+    val onSelectedLineShown: ((Float) -> Unit)? = null,
 )
 
 @Composable
@@ -1776,20 +1793,23 @@ internal fun PullRequestFileCard(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp)) {
             PullRequestFileCardHeader(
                 file = file,
                 expanded = expanded,
                 threadCount = inlineState.fileThreads?.totalThreadCount ?: 0,
                 onToggle = onToggle,
             )
-            if (expanded) {
-                PullRequestFileDiffBody(
-                    file = file,
-                    visiblePatch = visiblePatch,
-                    partitionedThreads = partitionedThreads,
-                    inlineState = inlineState,
-                )
+            // O corpo abre inteiro, de uma vez: só a altura visível muda, nunca linha por linha.
+            ExpandingNotice(Unit.takeIf { expanded }) {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PullRequestFileDiffBody(
+                        file = file,
+                        visiblePatch = visiblePatch,
+                        partitionedThreads = partitionedThreads,
+                        inlineState = inlineState,
+                    )
+                }
             }
         }
     }
@@ -1857,6 +1877,7 @@ private fun PullRequestFileDiffBody(
                     selectedAnchor = inlineState.selectedAnchor,
                     onLineClick = inlineState.onLineClick,
                     onReplyClick = inlineState.onReplyClick,
+                    onSelectedLineShown = inlineState.onSelectedLineShown,
                 ),
         )
         if (truncated) {
@@ -1962,8 +1983,11 @@ private fun OutdatedInlineThreadsSection(
 }
 
 @Composable
-private fun PullRequestCheckCard(check: GitHubPullRequestCheck) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+private fun PullRequestCheckCard(
+    check: GitHubPullRequestCheck,
+    modifier: Modifier,
+) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(check.name, fontWeight = FontWeight.SemiBold)
             Text(check.conclusion?.let(::checkConclusionLabel) ?: checkStatusLabel(check.status), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1972,8 +1996,11 @@ private fun PullRequestCheckCard(check: GitHubPullRequestCheck) {
 }
 
 @Composable
-private fun PullRequestCommitStatusCard(status: GitHubCommitStatus) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+private fun PullRequestCommitStatusCard(
+    status: GitHubCommitStatus,
+    modifier: Modifier,
+) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(status.context, fontWeight = FontWeight.SemiBold)
             Text("${commitStateLabel(status.state)}${status.description?.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2043,8 +2070,38 @@ private fun PullRequestLoadError(
     )
 }
 
+private val PullRequestCiHeaderState.kind: Any
+    get() =
+        when (this) {
+            PullRequestCiHeaderState.Loading, is PullRequestCiHeaderState.Unavailable -> this::class
+            is PullRequestCiHeaderState.Resolved -> verdict
+        }
+
+private val PullRequestCiHeaderState.isBadNews: Boolean
+    get() =
+        this is PullRequestCiHeaderState.Unavailable ||
+            this == PullRequestCiHeaderState.Resolved(PullRequestCiVerdict.FAILING)
+
+/** A situação da CI troca no próprio lugar; falha aparece na hora, sem transição. */
 @Composable
-private fun PullRequestCiVerdictRow(
+internal fun PullRequestCiVerdictRow(
+    state: PullRequestCiHeaderState,
+    onRetry: (retryChecks: Boolean, retryStatuses: Boolean) -> Unit,
+) = SwapContent(
+    target = state,
+    contentKey = { it.kind },
+    movement = {
+        if (targetState.isBadNews) {
+            EnterTransition.None togetherWith ExitTransition.None using null
+        } else {
+            fadeIn(AppMotion.content()) togetherWith fadeOut(AppMotion.exit())
+        }
+    },
+) { PullRequestCiVerdictText(it, onRetry) }
+
+@Suppress("LongMethod")
+@Composable
+private fun PullRequestCiVerdictText(
     state: PullRequestCiHeaderState,
     onRetry: (retryChecks: Boolean, retryStatuses: Boolean) -> Unit,
 ) {
@@ -2069,6 +2126,7 @@ private fun PullRequestCiVerdictRow(
                     modifier =
                         Modifier
                             .weight(1f, fill = false)
+                            .politeLiveRegion()
                             .testTag("pr_ci_verdict"),
                 )
                 if (state.retryChecks || state.retryStatuses) {
@@ -2103,7 +2161,7 @@ private fun PullRequestCiVerdictRow(
                         PullRequestCiVerdict.FAILING -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                modifier = Modifier.testTag("pr_ci_verdict"),
+                modifier = Modifier.politeLiveRegion().testTag("pr_ci_verdict"),
             )
         }
     }

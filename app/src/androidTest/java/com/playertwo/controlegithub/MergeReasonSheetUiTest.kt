@@ -2,10 +2,14 @@ package com.playertwo.controlegithub
 
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import com.playertwo.controlegithub.PullRequestMergeAndDiffUiTest.PrActionsMockServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
@@ -128,6 +133,34 @@ class MergeReasonSheetUiTest {
             compose.onNodeWithText("Sem conexão e sem leitura salva.").assertExists()
             assertEquals(0, server.requests.size)
         }
+    }
+
+    private fun isReadable(tag: String): Boolean {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val provider = (node.root as ViewRootForTest).view.accessibilityNodeProvider
+        return compose.runOnUiThread { provider.createAccessibilityNodeInfo(node.id)!!.isVisibleToUser }
+    }
+
+    /** Diferença entre o ponto mais claro e o mais escuro: quase nada quando só há fundo. */
+    private fun contrast(tag: String): Float {
+        val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+        val lights = (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { y -> pixels[x, y].luminance() } }
+        return lights.max() - lights.min()
+    }
+
+    @Test
+    fun rulesAreDrawnInOrderButTheConclusionCanBeReadFromTheStart() {
+        compose.mainClock.autoAdvance = false
+        show(MergeReadingPhase.Loaded(snapshot(ready)))
+        compose.mainClock.advanceTimeBy(350)
+        val first = "merge_rule_${MergeRule.entries.first().name.lowercase()}"
+        val last = "merge_rule_${MergeRule.entries.last().name.lowercase()}"
+        assertTrue(isReadable("merge_reason_conclusion") && isReadable(first))
+        val early = listOf(contrast(first), contrast("merge_reason_conclusion"))
+        assertTrue("a primeira regra já aparece, a conclusão não: $early", early[0] > 0.2f && early[1] < 0.1f)
+        compose.onNodeWithTag(last).assertExists()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue(contrast("merge_reason_conclusion") > 0.2f)
     }
 
     @Test

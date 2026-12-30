@@ -2,7 +2,6 @@ package com.playertwo.controlegithub
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +50,8 @@ internal data class UnifiedDiffInlineState(
     val selectedAnchor: DiffLineAnchor? = null,
     val onLineClick: ((DiffLineAnchor) -> Unit)? = null,
     val onReplyClick: ((PullRequestInlineThread) -> Unit)? = null,
+    /** Altura da linha escolhida na tela, para quem abre a folha não a cobrir. */
+    val onSelectedLineShown: ((Float) -> Unit)? = null,
 )
 
 internal fun UnifiedDiffLine.toCommentAnchor(): DiffLineAnchor? =
@@ -208,6 +209,7 @@ internal fun UnifiedDiffBlock(
                                         diffColors = diffColors,
                                         selected = anchor != null && anchor == inlineState.selectedAnchor,
                                         onClick = rowClick,
+                                        onShown = inlineState.onSelectedLineShown,
                                     )
                                 }
                             }
@@ -345,12 +347,14 @@ private fun resolveDiffRowStyle(
         }
     }
 
+@Suppress("LongParameterList")
 @Composable
 private fun UnifiedDiffRow(
     line: UnifiedDiffLine,
     diffColors: DiffColors,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onShown: ((Float) -> Unit)? = null,
 ) {
     val style = resolveDiffRowStyle(line.kind, diffColors)
     val isHunk = line.kind == DiffLineKind.HUNK_HEADER
@@ -369,7 +373,7 @@ private fun UnifiedDiffRow(
         Modifier
             .fillMaxWidth()
             .background(style.background)
-            .then(if (selected) Modifier.border(2.dp, highlightColor) else Modifier)
+            .then(if (selected) Modifier.litLine(highlightColor, onShown) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(

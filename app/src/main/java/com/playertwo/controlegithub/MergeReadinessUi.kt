@@ -170,7 +170,24 @@ private fun MergeReasonBody(
         }
         return
     }
-    MergeConclusionCard(summary.conclusion, summary.message)
+    val rules =
+        phase.snapshot
+            ?.verdict
+            ?.rules
+            .orEmpty()
+    // A leitura salva e a nova têm horas diferentes; reler com o mesmo resultado também mostra a avaliação.
+    val cascade =
+        rememberCascade(
+            load = phase.snapshot?.fetchedAt ?: phase::class,
+            isReady = true,
+            pace = CascadePace(items = rules.size + 1, stepMillis = AppMotion.RULE_MILLIS),
+            playsWhenReady = true,
+        )
+    MergeConclusionCard(
+        conclusion = summary.conclusion,
+        message = summary.message,
+        modifier = Modifier.arriving(cascade, order = rules.size),
+    )
     if (phase is MergeReadingPhase.Failed) {
         GitHubErrorBanner(
             message = phase.error.userMessage,
@@ -185,7 +202,9 @@ private fun MergeReasonBody(
         val background = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
         Surface(shape = RoundedCornerShape(20.dp), color = background) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                snapshot.verdict.rules.forEach { MergeRuleRow(it) }
+                rules.forEachIndexed { order, rule ->
+                    MergeRuleRow(rule, Modifier.arriving(cascade, order))
+                }
             }
         }
     }
@@ -206,6 +225,7 @@ private fun MergeReadingTime(fetchedAt: Instant) {
 private fun MergeConclusionCard(
     conclusion: MergeConclusion,
     message: String,
+    modifier: Modifier = Modifier,
 ) {
     val color =
         when (conclusion) {
@@ -216,7 +236,7 @@ private fun MergeConclusionCard(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, color.copy(alpha = 0.6f)),
-        modifier = Modifier.fillMaxWidth().testTag("merge_reason_conclusion").politeLiveRegion(),
+        modifier = modifier.fillMaxWidth().testTag("merge_reason_conclusion").politeLiveRegion(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(conclusion.label, color = color, fontWeight = FontWeight.SemiBold)
@@ -243,11 +263,14 @@ private val MergeRuleOutcome.spoken: String
         }
 
 @Composable
-private fun MergeRuleRow(result: MergeRuleResult) {
+private fun MergeRuleRow(
+    result: MergeRuleResult,
+    modifier: Modifier = Modifier,
+) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {}
                 .testTag("merge_rule_${result.rule.name.lowercase()}"),

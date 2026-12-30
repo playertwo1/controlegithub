@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -272,6 +273,40 @@ class PullRequestInlineCommentsUiTest {
         )
         assertEquals(0f, secondValueAfterScroll, 0.01f)
         compose.onNodeWithText(tailMarker, substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun commentedLineStaysAboveTheRealSheet() {
+        InlineCommentsMockServer().use { server ->
+            compose.setContent {
+                ControleTheme(AppThemeMode.LIGHT) {
+                    GitHubPullRequestDetailScreen(
+                        modifier = Modifier,
+                        client = server.client(),
+                        session = fixtureSession(),
+                        pullRequest = fixturePullRequest(),
+                        onBack = {},
+                        onSessionExpired = {},
+                        onAppearance = {},
+                        isOffline = false,
+                    )
+                }
+            }
+            openDiffLineInlineComposer()
+            compose.waitForIdle()
+
+            val line = compose.onNodeWithTag("diff_row_addition").fetchSemanticsNode().boundsInRoot
+            val list = compose.onNodeWithTag("pr_detail_list").fetchSemanticsNode().boundsInRoot
+            val limit = with(compose.density) { 96.dp.toPx() }
+            assertTrue("linha em ${line.top}, lista em ${list.top}", line.height > 0f && line.top - list.top <= limit)
+            val lineOnScreen = compose.onNodeWithTag("diff_row_addition").fetchSemanticsNode()
+            val lineBottom = lineOnScreen.positionOnScreen.y + lineOnScreen.size.height
+            // A marca da folha fica no contêiner do Material, que começa no topo da tela. A borda visível está acima do
+            // título: 48 dp da alça e 12 dp de margem.
+            val title = compose.onNodeWithTag("pr_inline_comment_title").fetchSemanticsNode()
+            val sheetTop = title.positionOnScreen.y - with(compose.density) { 60.dp.toPx() }
+            assertTrue("a linha termina em $lineBottom e a folha começa em $sheetTop", lineBottom <= sheetTop)
+        }
     }
 
     @Test
