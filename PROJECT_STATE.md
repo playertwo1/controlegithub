@@ -1,5 +1,10 @@
 # Estado do projeto
 
+## Não publicado — Integrar pela fila (C34.2, 2026-12-29)
+
+- Botão de segurar no próximo PR da fila, com nova leitura antes do envio, commit preso e "Integrado" só depois da resposta do GitHub. "Atualizar branch" traz a base para um PR atrasado. Detalhes e limites em `docs/evidence/C34.2.md`.
+- Merge e atualização de branch em repositório real, TalkBack em aparelho e vibração: **NOT_RUN**.
+
 ## Não publicado — Movimento na navegação (C41.1, 2026-12-29)
 
 - Durações e curvas em `AppMotion.kt`. O indicador do menu desliza, o detalhe entra pela direita e Voltar faz o caminho inverso. Com a escala de animação em 0, tudo vai direto ao fim. Detalhes e limites em `docs/evidence/C41.1.md`.

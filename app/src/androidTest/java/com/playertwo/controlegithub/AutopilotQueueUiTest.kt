@@ -235,7 +235,7 @@ class AutopilotQueueUiTest {
             restoration.emulateSavedInstanceStateRestore()
             awaitTag("autopilot_time")
             compose.onNodeWithTag("pull_dashboard_side_autopilot").assertIsSelected()
-            compose.onNodeWithTag(LIST).performScrollToNode(hasText("Modo observação"))
+            compose.onNodeWithTag(LIST).performScrollToNode(hasText("Fila de integração"))
         }
     }
 }

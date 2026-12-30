@@ -20,12 +20,39 @@ private val commitPattern = Regex("[0-9a-f]{40}|[0-9a-f]{64}")
 
 private const val MERGE_READINESS_QUERY =
     "query(\$owner:String!,\$name:String!,\$number:Int!,\$after:String){repository(owner:\$owner,name:\$name){" +
+        "mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod " +
         "pullRequest(number:\$number){state isDraft mergeable mergeStateStatus reviewDecision headRefOid baseRefName " +
+        "isMergeQueueEnabled autoMergeRequest{enabledAt} " +
         "baseRef{refUpdateRule{requiredStatusCheckContexts}} " +
         "commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:$PAGE_SIZE,after:\$after){" +
         "pageInfo{hasNextPage endCursor} nodes{__typename " +
         "... on CheckRun{name status conclusion isRequired(pullRequestNumber:\$number) checkSuite{app{databaseId}}} " +
         "... on StatusContext{context state isRequired(pullRequestNumber:\$number)}}}}}}}}}}"
+
+/** O próprio GitHub vai integrar este PR: o app não compete com ele. */
+internal enum class GitHubMergeAutomation(
+    val message: String,
+) {
+    MERGE_QUEUE("Esta base usa a fila de merge do GitHub. A integração é feita por ela."),
+    AUTO_MERGE("O auto-merge do GitHub está ligado neste PR. O app não integra junto."),
+}
+
+private fun mergeAutomation(pullRequest: JSONObject): GitHubMergeAutomation? =
+    when {
+        pullRequest.optBoolean("isMergeQueueEnabled") -> GitHubMergeAutomation.MERGE_QUEUE
+        pullRequest.optJSONObject("autoMergeRequest") != null -> GitHubMergeAutomation.AUTO_MERGE
+        else -> null
+    }
+
+private fun mergeMethods(repository: JSONObject?): List<PullRequestMergeMethod> {
+    val allowed =
+        listOf(
+            PullRequestMergeMethod.MERGE to "mergeCommitAllowed",
+            PullRequestMergeMethod.SQUASH to "squashMergeAllowed",
+            PullRequestMergeMethod.REBASE to "rebaseMergeAllowed",
+        ).filter { (_, field) -> repository?.optBoolean(field) == true }.map { it.first }
+    return allowed.sortedByDescending { it.name == repository?.text("viewerDefaultMergeMethod") }
+}
 
 internal data class MergeReadinessSnapshot(
     val headSha: String,
@@ -33,6 +60,9 @@ internal data class MergeReadinessSnapshot(
     val reading: MergeReading,
     val fetchedAt: Instant,
     val fromCache: Boolean = false,
+    val automation: GitHubMergeAutomation? = null,
+    /** Métodos que o repositório aceita, com o preferido primeiro. Vazio quando não foi possível ler. */
+    val methods: List<PullRequestMergeMethod> = emptyList(),
 ) {
     val verdict: MergeVerdict = evaluateMergeReadiness(reading)
 }
@@ -187,6 +217,8 @@ internal fun parseMergeReadiness(
             ),
         fetchedAt = fetchedAt,
         fromCache = fromCache,
+        automation = mergeAutomation(pullRequest),
+        methods = mergeMethods(root.optJSONObject("repository")),
     )
 }
 
@@ -314,6 +346,7 @@ internal class MergeReadinessLoader(
     ): PullRequestPages {
         val contexts = JSONArray()
         var first: JSONObject? = null
+        var settings: JSONObject? = null
         var complete = true
         var cursor: String? = null
         var pages = 0
@@ -337,7 +370,8 @@ internal class MergeReadinessLoader(
                     }
                 }
             val errors = root.optJSONArray("errors").objects()
-            val node = root.optJSONObject("data")?.optJSONObject("repository")?.optJSONObject("pullRequest")
+            val repositoryNode = root.optJSONObject("data")?.optJSONObject("repository")
+            val node = repositoryNode?.optJSONObject("pullRequest")
             if (node == null) return PullRequestPages.Failed(MergeReadinessResult.Failed(graphQlFailure(errors)))
             val page = node.checkContexts()
             val head = node.text("headRefOid")
@@ -345,7 +379,11 @@ internal class MergeReadinessLoader(
             val firstHead = (first ?: node).text("headRefOid")
             val sameCommit = head == node.lastCommit()?.text("oid") && head == firstHead
             complete = complete && errors.isEmpty() && sameCommit
-            if (first == null) first = node
+            if (first == null) {
+                first = node
+                repositoryNode.remove("pullRequest")
+                settings = repositoryNode
+            }
             page?.optJSONArray("nodes").objects().forEach(contexts::put)
             cursor = page?.optJSONObject("pageInfo")?.takeIf { it.optBoolean("hasNextPage") }?.text("endCursor")
             pages++
@@ -353,6 +391,7 @@ internal class MergeReadinessLoader(
         return PullRequestPages.Read(
             JSONObject()
                 .put("pullRequest", first)
+                .put("repository", settings)
                 .put("contexts", contexts)
                 .put("complete", complete && cursor == null),
         )

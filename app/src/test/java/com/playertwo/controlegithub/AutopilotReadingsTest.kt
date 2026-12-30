@@ -77,6 +77,7 @@ class AutopilotReadingsTest {
 
     private fun withReadings(
         respond: (Int) -> Pair<Int, String>,
+        branchUpdates: Map<String, BranchUpdate> = emptyMap(),
         block: suspend (AutopilotReadings) -> Unit,
     ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -112,7 +113,7 @@ class AutopilotReadingsTest {
                     GitHubUser("conta-exemplo", "https://github.com/conta-exemplo"),
                     SessionCredentials("fixture-token"),
                 )
-            runBlocking { block(AutopilotReadings(MergeReadinessLoader(client), session) { expired++ }) }
+            runBlocking { block(AutopilotReadings(MergeReadinessLoader(client), session, branchUpdates) { expired++ }) }
         } finally {
             server.stop(0)
         }
@@ -151,6 +152,26 @@ class AutopilotReadingsTest {
             val snapshot = snapshot(item(1), *(2..60).map { item(it, "FAILURE") }.toTypedArray())
             readings.read(snapshot, snapshot.mergeQueues(), isOffline = false)
             assertEquals((1..31).toList(), readNumbers.toList())
+        }
+    }
+
+    @Test
+    fun `branch atualizada espera o commit novo por um prazo`() {
+        val id = item(1).pullRequest.identity
+        val updates = mutableMapOf<String, BranchUpdate>()
+        withReadings({ 200 to pullRequest("SUCCESS") }, updates) { readings ->
+            val snapshot = snapshot(item(1), item(2))
+            readings.read(snapshot, snapshot.mergeQueues(), isOffline = false)
+            val readAt = readings.snapshotOf(id)!!.fetchedAt
+
+            updates[id] = BranchUpdate(head, readAt.plusSeconds(1))
+            assertEquals(QueueReadingState.STOPPED, readings.readings.getValue(id).state)
+            assertEquals(CI_RUNNING_LABEL, readings.readings.getValue(id).label)
+
+            updates[id] = BranchUpdate("b".repeat(40), readAt.plusSeconds(1))
+            assertEquals("o commit mudou", QueueReadingState.READY, readings.readings.getValue(id).state)
+            updates[id] = BranchUpdate(head, readAt)
+            assertEquals("o prazo passou", QueueReadingState.READY, readings.readings.getValue(id).state)
         }
     }
 
