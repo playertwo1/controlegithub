@@ -177,6 +177,7 @@ internal fun GitHubIssuesScreen(
         mutableStateOf<GitHubIssue?>(null)
     }
     var kanbanMapping by remember(session?.user?.login) { mutableStateOf(emptyMap<String, KanbanColumn>()) }
+    var movedIssue by remember(session?.user?.login) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(session?.user?.login, activeKanbanStore) {
@@ -222,6 +223,7 @@ internal fun GitHubIssuesScreen(
                                                 target,
                                             )
                                         }
+                                    movedIssue = issueToMove.identity
                                     kanbanMapping = updated
                                 }
                             },
@@ -294,6 +296,7 @@ internal fun GitHubIssuesScreen(
             retryAt = retryAt,
             hasNext = hasNext,
             kanbanMapping = kanbanMapping,
+            movedIssue = movedIssue,
             onScopeChange = { selectedScope = it },
             onStateChange = { selectedState = it },
             onFilterChange = { workFilter = it },
@@ -308,6 +311,8 @@ internal fun GitHubIssuesScreen(
             onMoveIssue = { issue -> movingIssue = issue },
         )
     } else {
+        val offlineNotice = rememberOfflineNotice(isOfflineCache, cachedAtMillis)
+        val errorNotice = rememberNotice(retryNotice(errorMessage, retryAt))
         LazyColumn(
             modifier.fillMaxSize(),
             state = listState,
@@ -393,7 +398,7 @@ internal fun GitHubIssuesScreen(
                         }
                     }
                     item(key = "issues-offline-cache") {
-                        OfflineCacheNotice(isOfflineCache, cachedAtMillis)
+                        NoticeSlot(offlineNotice) { OfflineCacheBadge(it.cachedAtMillis) }
                     }
                     item(key = "issues-filters") {
                         GitHubIssueFilterGroups(
@@ -426,7 +431,7 @@ internal fun GitHubIssuesScreen(
                         }
                     }
                     item(key = "issues-error") {
-                        ExpandingNotice(retryNotice(errorMessage, retryAt)) { failure ->
+                        NoticeSlot(errorNotice) { failure ->
                             GitHubErrorBanner(
                                 message = failure.message,
                                 retryAtEpochMillis = failure.retryAtEpochMillis,
@@ -435,28 +440,35 @@ internal fun GitHubIssuesScreen(
                             )
                         }
                     }
+                    val canSlide = !offlineNotice.isMoving && !errorNotice.isMoving
                     item(key = "issues-empty") {
                         if (loaded && visibleIssues.isEmpty() && errorMessage == null) {
-                            WorkListEmptyState(
-                                hasActiveFilters = workFilter.hasActiveFilters,
-                                defaultMessage = "Nenhuma issue encontrada com estes filtros.",
-                                filteredMessage = "Nenhuma issue corresponde à busca ou aos filtros ativos.",
-                                onClearFilters = { workFilter = workFilter.cleared() },
-                                tagPrefix = "issues",
-                            )
+                            Box(itemMotion(canSlide = canSlide)) {
+                                WorkListEmptyState(
+                                    hasActiveFilters = workFilter.hasActiveFilters,
+                                    defaultMessage = "Nenhuma issue encontrada com estes filtros.",
+                                    filteredMessage = "Nenhuma issue corresponde à busca ou aos filtros ativos.",
+                                    onClearFilters = { workFilter = workFilter.cleared() },
+                                    tagPrefix = "issues",
+                                )
+                            }
                         } else {
                             Spacer(Modifier.height(0.dp))
                         }
                     }
                     items(visibleIssues, key = GitHubIssue::identity) { issue ->
-                        GitHubIssueCard(issue) { openIssueDetail(issue) }
+                        GitHubIssueCard(
+                            issue = issue,
+                            modifier = itemMotion(canSlide = canSlide),
+                            onClick = { openIssueDetail(issue) },
+                        )
                     }
                     item(key = "issues-more") {
                         if (hasNext && errorMessage == null) {
                             TextButton(
                                 onClick = { scope.launch { issuesState.loadNext() } },
                                 enabled = !loading,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = itemMotion(canSlide = canSlide).fillMaxWidth(),
                             ) {
                                 if (loading) {
                                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -608,6 +620,7 @@ private fun GitHubIssuesKanbanView(
     retryAt: Long?,
     hasNext: Boolean,
     kanbanMapping: Map<String, KanbanColumn>,
+    movedIssue: String?,
     onScopeChange: (GitHubIssueScope) -> Unit,
     onStateChange: (GitHubIssueState) -> Unit,
     onFilterChange: (WorkListFilter) -> Unit,
@@ -848,6 +861,7 @@ private fun GitHubIssuesKanbanView(
                             showEmptyState = errorMessage == null && !loading,
                             onOpenIssue = onOpenIssue,
                             onMoveIssue = onMoveIssue,
+                            movedIssue = movedIssue,
                             modifier =
                                 Modifier
                                     .width(280.dp)
@@ -878,14 +892,16 @@ private fun GitHubIssuesKanbanView(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod")
 @Composable
-private fun KanbanColumnCard(
+internal fun KanbanColumnCard(
     column: KanbanColumn,
     issues: List<GitHubIssue>,
     showEmptyState: Boolean,
     onOpenIssue: (GitHubIssue) -> Unit,
     onMoveIssue: (GitHubIssue) -> Unit,
     modifier: Modifier = Modifier,
+    movedIssue: String? = null,
 ) {
     Surface(
         modifier = modifier,
@@ -917,38 +933,29 @@ private fun KanbanColumnCard(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp,
                 ) {
-                    Text(
-                        "${issues.size}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-
-            if (issues.isEmpty()) {
-                if (showEmptyState) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    RollingCount(issues.size.toLong()) { count ->
                         Text(
-                            "Nenhuma issue",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
+                            "$count",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
                 }
-            } else {
+            }
+
+            // A lista existe mesmo vazia: sem ela, o primeiro cartão a chegar não teria de onde entrar.
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
                 LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                    modifier = Modifier.fillMaxSize(),
+                    state = rememberListStuckToTop(issues.firstOrNull()?.identity),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(issues, key = GitHubIssue::identity) { issue ->
@@ -956,25 +963,35 @@ private fun KanbanColumnCard(
                             issue = issue,
                             onOpen = { onOpenIssue(issue) },
                             onMove = { onMoveIssue(issue) },
+                            modifier = cardMotion(isJustMoved = issue.identity == movedIssue),
                         )
                     }
+                }
+                if (issues.isEmpty() && showEmptyState) {
+                    Text(
+                        "Nenhuma issue",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
                 }
             }
         }
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun KanbanIssueCard(
     issue: GitHubIssue,
     onOpen: () -> Unit,
     onMove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -1039,9 +1056,11 @@ private fun KanbanIssueCard(
 private fun GitHubIssueCard(
     issue: GitHubIssue,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     AccessibleClickableCard(
         onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,

@@ -1005,10 +1005,10 @@
       "depends_on": [
         "C41.1"
       ],
-      "status": "READY",
+      "status": "DONE",
       "acceptance": "Filtro, comentário, reação e mudança de coluna animam sem antecipar resultado, com caminho acessível para mover cartão.",
       "contract": "plan/contracts/C41.4.md",
-      "evidence": null,
+      "evidence": "docs/evidence/C41.4.md",
       "blocked_reason": null
     },
     {

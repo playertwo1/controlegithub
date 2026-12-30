@@ -48,6 +48,9 @@ internal object AppMotion {
         return tween(CONTENT_MILLIS, delayMillis, standard)
     }
 
+    /** Entrada de um cartão que chega de outra lista: espera a lista abrir o espaço. */
+    fun <T> land(): FiniteAnimationSpec<T> = tween(CONTENT_MILLIS, EXIT_MILLIS, standard)
+
     /** Mola curta, só para confirmar um toque. */
     fun <T> pop(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
 
