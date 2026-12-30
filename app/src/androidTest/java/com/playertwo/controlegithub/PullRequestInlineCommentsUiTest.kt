@@ -301,11 +301,10 @@ class PullRequestInlineCommentsUiTest {
             assertTrue("linha em ${line.top}, lista em ${list.top}", line.height > 0f && line.top - list.top <= limit)
             val lineOnScreen = compose.onNodeWithTag("diff_row_addition").fetchSemanticsNode()
             val lineBottom = lineOnScreen.positionOnScreen.y + lineOnScreen.size.height
-            val sheetTop =
-                compose
-                    .onNodeWithTag("pr_inline_comment_sheet")
-                    .fetchSemanticsNode()
-                    .positionOnScreen.y
+            // A marca da folha fica no contêiner do Material, que começa no topo da tela. A borda visível está acima do
+            // título: 48 dp da alça e 12 dp de margem.
+            val title = compose.onNodeWithTag("pr_inline_comment_title").fetchSemanticsNode()
+            val sheetTop = title.positionOnScreen.y - with(compose.density) { 60.dp.toPx() }
             assertTrue("a linha termina em $lineBottom e a folha começa em $sheetTop", lineBottom <= sheetTop)
         }
     }
