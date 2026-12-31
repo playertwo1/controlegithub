@@ -4,9 +4,12 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -67,15 +72,19 @@ internal fun HoldToMergeButton(
     // Sem animação, a barra cheia de uma vez pareceria concluída: só o texto muda.
     val motionOff = isMotionOff()
     val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = FILL_ALPHA)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(26.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(26.dp))
+                .clip(shape)
                 .background(MaterialTheme.colorScheme.primaryContainer)
                 .drawBehind { if (!motionOff) drawRect(fillColor, size = Size(size.width * fill.value, size.height)) }
+                .focusBorder(isFocused, MaterialTheme.colorScheme.primary, shape)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     onClick(label = "Abrir a confirmação") {
@@ -86,7 +95,7 @@ internal fun HoldToMergeButton(
                     val confirms = event.key in confirmKeys
                     if (confirms && event.type == KeyEventType.KeyUp) onAccessibleClick()
                     confirms
-                }.focusable()
+                }.focusable(interactionSource = interactionSource)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -110,6 +119,12 @@ internal fun HoldToMergeButton(
         )
     }
 }
+
+private fun Modifier.focusBorder(
+    focused: Boolean,
+    color: Color,
+    shape: Shape,
+): Modifier = if (focused) border(2.dp, color, shape) else this
 
 /** Termina quando o dedo sobe ou sai do botão. */
 private suspend fun AwaitPointerEventScope.awaitRelease(pointer: PointerId) {

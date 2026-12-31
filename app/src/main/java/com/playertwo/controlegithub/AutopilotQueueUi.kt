@@ -135,14 +135,27 @@ private fun AutopilotIntro(
         )
         Text("Leitura de $readAt", color = secondary, fontSize = 13.sp, modifier = Modifier.testTag("autopilot_time"))
         if (!view.snapshot.hasAllBranches) {
-            Text("Falta a branch de alguns PRs. Atualize para completar a fila.", color = secondary, fontSize = 13.sp)
+            Text(
+                "Falta a branch de alguns PRs. Atualize para completar a fila.",
+                color = secondary,
+                fontSize = 13.sp,
+                modifier = Modifier.politeLiveRegion(),
+            )
         }
         if (view.snapshot.items.isEmpty()) {
-            Text("Nenhum PR aberto para colocar na fila.", modifier = Modifier.testTag("autopilot_empty"))
+            Text(
+                "Nenhum PR aberto para colocar na fila.",
+                modifier = Modifier.politeLiveRegion().testTag("autopilot_empty"),
+            )
         } else {
             repositoryPicker()
             if (view.queues.isEmpty() && view.snapshot.hasAllBranches) {
-                Text("Nenhum PR aberto neste repositório.", color = secondary, fontSize = 13.sp)
+                Text(
+                    "Nenhum PR aberto neste repositório.",
+                    color = secondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.politeLiveRegion(),
+                )
             }
         }
         view.failure?.let { failure ->
@@ -208,13 +221,22 @@ private fun AutopilotQueueCard(
         }
         Text(entry.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         if (entry.position == QueuePosition.NEXT) {
-            Button(onClick = onAct, modifier = Modifier.testTag("autopilot_merge_$id")) { Text("Integrar") }
+            Button(
+                onClick = onAct,
+                modifier = Modifier.minTouchTargetHeight().testTag("autopilot_merge_$id"),
+            ) { Text("Integrar") }
         } else if (entry.canUpdateBranch) {
-            OutlinedButton(onClick = onAct, modifier = Modifier.testTag("autopilot_update_$id")) {
+            OutlinedButton(
+                onClick = onAct,
+                modifier = Modifier.minTouchTargetHeight().testTag("autopilot_update_$id"),
+            ) {
                 Text("Atualizar branch")
             }
         }
-        TextButton(onClick = onShowReasons, modifier = Modifier.testTag("autopilot_reasons_$id")) {
+        TextButton(
+            onClick = onShowReasons,
+            modifier = Modifier.minTouchTargetHeight().testTag("autopilot_reasons_$id"),
+        ) {
             Text(if (entry.position == QueuePosition.STOPPED) "Por que parou" else "Ver regras")
         }
     }

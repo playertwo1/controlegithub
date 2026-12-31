@@ -1,9 +1,19 @@
 package com.playertwo.controlegithub
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -15,9 +25,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.playertwo.controlegithub.PullRequestMergeAndDiffUiTest.PrActionsMockServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -236,6 +248,109 @@ class AutopilotQueueUiTest {
             awaitTag("autopilot_time")
             compose.onNodeWithTag("pull_dashboard_side_autopilot").assertIsSelected()
             compose.onNodeWithTag(LIST).performScrollToNode(hasText("Fila de integração"))
+        }
+    }
+
+    @Test
+    fun introDynamicNoticesUsePoliteLiveRegion() {
+        val items = parsePullDashboardItems(JSONArray(nodes))
+        val emptyView =
+            AutopilotView(
+                snapshot = PullDashboardSnapshot(emptyList(), 0, Instant.EPOCH),
+                queues = emptyList(),
+                entries = emptyMap(),
+                failure = null,
+            )
+        val missingBranchesView =
+            AutopilotView(
+                snapshot = PullDashboardSnapshot(listOf(items.first().copy(branches = null)), 1, Instant.EPOCH),
+                queues = emptyList(),
+                entries = emptyMap(),
+                failure = null,
+            )
+        val emptyRepoView =
+            AutopilotView(
+                snapshot = PullDashboardSnapshot(items, items.size, Instant.EPOCH),
+                queues = emptyList(),
+                entries = emptyMap(),
+                failure = null,
+            )
+        var currentView by mutableStateOf(emptyView)
+        compose.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                LazyColumn {
+                    autopilotQueues(
+                        view = currentView,
+                        actions = PullDashboardActions({}, {}, {}, {}, {}),
+                        repositoryPicker = {},
+                    )
+                }
+            }
+        }
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNodeWithTag("autopilot_empty").assertIsDisplayed().assert(polite)
+
+        compose.runOnIdle { currentView = missingBranchesView }
+        compose.waitForIdle()
+        compose
+            .onNodeWithText("Falta a branch de alguns PRs. Atualize para completar a fila.")
+            .assertIsDisplayed()
+            .assert(polite)
+
+        compose.runOnIdle { currentView = emptyRepoView }
+        compose.waitForIdle()
+        compose
+            .onNodeWithText("Nenhum PR aberto neste repositório.")
+            .assertIsDisplayed()
+            .assert(polite)
+    }
+
+    @Test
+    fun queueCardActionButtonsMeetMinimumTouchTarget() {
+        val items = parsePullDashboardItems(JSONArray(nodes))
+        val snapshot = PullDashboardSnapshot(items, items.size, Instant.EPOCH)
+        val queue = snapshot.mergeQueues().first { it.baseBranch == "main" }
+        val nextSlot = queue.slots.first()
+        val updateSlot = queue.slots[1]
+        val entries =
+            listOf(
+                QueueEntry(nextSlot, QueuePosition.NEXT, "Próximo", "Todas as regras passaram."),
+                QueueEntry(
+                    updateSlot,
+                    QueuePosition.STOPPED,
+                    "Parado",
+                    "Branch atrasada.",
+                    canUpdateBranch = true,
+                ),
+            )
+        val view =
+            AutopilotView(
+                snapshot = snapshot,
+                queues = listOf(queue),
+                entries = mapOf(queue to entries),
+                failure = null,
+            )
+        compose.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                LazyColumn(Modifier.testTag(LIST)) {
+                    autopilotQueues(
+                        view = view,
+                        actions = PullDashboardActions({}, {}, {}, {}, {}),
+                        repositoryPicker = {},
+                    )
+                }
+            }
+        }
+        val nextId = nextSlot.candidate.id
+        val updateId = updateSlot.candidate.id
+        listOf(
+            "autopilot_merge_$nextId",
+            "autopilot_reasons_$nextId",
+            "autopilot_update_$updateId",
+            "autopilot_reasons_$updateId",
+        ).forEach { tag ->
+            compose.onNodeWithTag(LIST).performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
     }
 }
