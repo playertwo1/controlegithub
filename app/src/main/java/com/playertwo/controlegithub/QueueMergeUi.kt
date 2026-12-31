@@ -26,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,7 +140,7 @@ private fun QueueMergeApproval(
     approval: QueueApproval,
     actions: QueueMergeActions,
 ) {
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     val methods = approval.snapshot.methods.ifEmpty { PullRequestMergeMethod.entries }
     if (methods.size > 1) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,7 +160,10 @@ private fun QueueMergeApproval(
         onAccessibleClick = { confirming = true },
         modifier = Modifier.testTag("queue_merge_hold"),
     )
-    OutlinedButton(onClick = actions.onClose, modifier = Modifier.fillMaxWidth().testTag("queue_merge_cancel")) {
+    OutlinedButton(
+        onClick = actions.onClose,
+        modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("queue_merge_cancel"),
+    ) {
         Text("Agora não")
     }
     if (confirming) {
@@ -227,11 +230,17 @@ private fun QueueMergeResult(
         modifier = Modifier.politeLiveRegion().testTag("queue_merge_result"),
     )
     if (outcome == QueueMergeOutcome.Unconfirmed) {
-        Button(onClick = actions.onCheck, modifier = Modifier.fillMaxWidth().testTag("queue_merge_check")) {
+        Button(
+            onClick = actions.onCheck,
+            modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("queue_merge_check"),
+        ) {
             Text("Conferir no GitHub")
         }
     }
-    OutlinedButton(onClick = actions.onClose, modifier = Modifier.fillMaxWidth().testTag("queue_merge_close")) {
+    OutlinedButton(
+        onClick = actions.onClose,
+        modifier = Modifier.fillMaxWidth().minTouchTargetHeight().testTag("queue_merge_close"),
+    ) {
         Text("Voltar à fila")
     }
 }

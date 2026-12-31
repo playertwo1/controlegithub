@@ -92,31 +92,35 @@ internal fun ReleaseDownloadActions(
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (shown.step) {
             ReleaseDownloadStep.IDLE -> {
-                Button(onClick = onDownload) { Text("Baixar") }
+                Button(onClick = onDownload, modifier = Modifier.minTouchTargetHeight()) { Text("Baixar") }
             }
 
             ReleaseDownloadStep.RUNNING -> {
-                Button(onClick = onCancel) { Text("Cancelar") }
+                Button(onClick = onCancel, modifier = Modifier.minTouchTargetHeight()) { Text("Cancelar") }
             }
 
             ReleaseDownloadStep.DONE -> {
                 Text(
                     shown.message.orEmpty(),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.politeLiveRegion(),
                 )
-                Button(onClick = onInstall) { Text("Instalar") }
+                Button(onClick = onInstall, modifier = Modifier.minTouchTargetHeight()) { Text("Instalar") }
             }
 
             ReleaseDownloadStep.FAILED -> {
                 Text(
                     shown.message.orEmpty(),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.politeLiveRegion(),
                 )
-                if (shown.canRetry) Button(onClick = onDownload) { Text("Tentar novamente") }
+                if (shown.canRetry) {
+                    Button(onClick = onDownload, modifier = Modifier.minTouchTargetHeight()) {
+                        Text("Tentar novamente")
+                    }
+                }
             }
         }
     }
@@ -138,7 +142,7 @@ internal fun ReleaseDownloadBar(progress: ReleaseDownloadProgress?) =
                     LinearProgressIndicator(progress = { followed }, modifier = bar)
                 }
             }
-            Text(shown.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shown.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 

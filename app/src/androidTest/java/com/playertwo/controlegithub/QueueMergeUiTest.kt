@@ -11,10 +11,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -184,6 +187,53 @@ class QueueMergeResultUiTest {
         compose.onNodeWithTag("queue_merge_check").performScrollTo().performClick()
         compose.onNodeWithTag("queue_merge_close").performScrollTo().performClick()
         assertEquals(listOf("conferir", "fechar"), calls)
+    }
+
+    @Test
+    fun confirmationDialogSurvivesStateRestoration() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ControleTheme(AppThemeMode.DARK) {
+                QueueMergeContent(
+                    approval = approval,
+                    step = QueueMergeStep.Approving,
+                    actions = QueueMergeActions({}, {}, {}, {}),
+                )
+            }
+        }
+        compose.onNodeWithTag("queue_merge_hold").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("queue_merge_dialog_confirm").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithTag("queue_merge_dialog_confirm").assertIsDisplayed()
+    }
+
+    @Test
+    fun approvalAndResultControlsMeetAccessibilityRequirements() {
+        var step by mutableStateOf<QueueMergeStep>(QueueMergeStep.Approving)
+        compose.setContent {
+            ControleTheme(AppThemeMode.LIGHT) {
+                QueueMergeContent(
+                    approval = approval,
+                    step = step,
+                    actions = QueueMergeActions({}, {}, {}, {}),
+                )
+            }
+        }
+        compose
+            .onNodeWithTag("queue_merge_hold")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        compose.onNodeWithTag("queue_merge_hold").assertIsFocused()
+        compose.onNodeWithTag("queue_merge_cancel").performScrollTo().assertHeightIsAtLeast(48.dp)
+
+        compose.runOnIdle { step = QueueMergeStep.Finished(QueueMergeOutcome.Unconfirmed) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("queue_merge_check").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("queue_merge_close").performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 }
 
